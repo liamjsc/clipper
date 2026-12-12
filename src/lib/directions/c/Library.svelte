@@ -175,6 +175,7 @@
 										<a class="gname" href="/sessions/{s.id}">{s.name}</a>
 										<span class="gwhen mono">{formatWhen(s.startsAt)}</span>
 										<span class="faint">{count(s.videos.length, 'video')}</span>
+										{#if s.facts.clips}<a class="ghl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights ›</a>{/if}
 									</div>
 								</td>
 								<td class="num mono">{formatClock(s.durationS)}</td>
@@ -325,6 +326,8 @@
 	.gname { font-weight: 600; text-decoration: none; }
 	.gname:hover { color: var(--accent); }
 	.gwhen { font-size: 12px; color: var(--ink-soft); }
+	.ghl { font-size: 12px; color: var(--ink-soft); text-decoration: none; }
+	.ghl:hover { color: var(--accent); }
 	.row { cursor: default; }
 	.row:hover td { background: var(--raised); }
 	.row.on td { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }

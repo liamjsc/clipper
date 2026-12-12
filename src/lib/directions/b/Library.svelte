@@ -88,6 +88,7 @@
 					<div class="title">
 						<h2>{s.name}</h2>
 						<a class="more" href="/sessions/{s.id}">Session, export ›</a>
+						{#if s.facts.clips}<a class="more" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights ›</a>{/if}
 					</div>
 					<p class="meta">
 						<span class="mono">{formatWhen(s.startsAt)}</span>

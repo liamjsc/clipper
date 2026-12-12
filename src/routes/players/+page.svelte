@@ -26,6 +26,7 @@
 							{#each PLAYER_HOTKEYS as k (k)}<option value={k}>{k}</option>{/each}
 						</select>
 						<button class="btn small">Save</button>
+						<a class="btn small" href="/highlights?player={p.id}" data-highlights={p.id}>Highlights</a>
 						<button class="btn small danger" formaction="?/deletePlayer" formnovalidate>Delete</button>
 					</form>
 				</li>

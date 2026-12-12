@@ -180,6 +180,7 @@
 		<div class="clips-head">
 			<h2>Clips <span class="faint">{data.clips.length}</span></h2>
 			<span class="spacer"></span>
+			{#if data.clips.length}<a class="btn" href="/highlights?session={session.id}" data-highlights={session.id}>Highlights</a>{/if}
 			<label class="toggle" title="Re-encode for frame-accurate cuts. Copy is fast but may start up to a keyframe early.">
 				<input type="checkbox" bind:checked={exact} /> Exact
 			</label>

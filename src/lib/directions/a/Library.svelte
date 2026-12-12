@@ -110,6 +110,7 @@
 						{/if}
 					</div>
 				</a>
+				{#if s.facts.clips}<a class="hl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights ›</a>{/if}
 			</li>
 		{/each}
 	</ul>
@@ -156,6 +157,20 @@
 		grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
 		gap: 18px;
 	}
+	.cards > li { position: relative; }
+	.hl {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		padding: 2px 10px;
+		border: 1px solid var(--line-strong);
+		border-radius: 12px;
+		background: rgb(11 12 14 / 75%);
+		font-size: 12px;
+		color: var(--ink);
+		text-decoration: none;
+	}
+	.hl:hover { color: var(--accent); border-color: var(--accent); }
 	.card {
 		display: flex;
 		flex-direction: column;
