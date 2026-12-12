@@ -15,6 +15,7 @@ Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. P
 | `npm run db:generate` | `drizzle-kit generate` after a schema change. The server runs new migrations at startup. |
 | `scripts/make-test-footage.sh` | Writes the barcode test footage into the library's `raw/`. See Test footage. |
 | `node scripts/verify-scrub.mjs <editor url> [--barcode]` | Measures the scrubber in Chrome. See Verify a change. |
+| `node --experimental-strip-types scripts/verify-reel-sync.mjs [dir] [encoder]` | Renders a reel from generated footage and measures audio against video at every join. See Reels. |
 
 Install with `npm ci`. To add a package, run `npx npm@11.21.1 install <pkg>` (npm 11.4 crashes).
 ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variables.
@@ -37,6 +38,7 @@ is missing and runs new migrations.
 | `proxy/<sourceId>.mp4` | clipper | 720p scrubbing proxy |
 | `thumbs/<sourceId>.jpg`, `.json` | clipper | Sprite sheet and its index (`SpriteIndex` in `src/lib/ffmpeg.ts`) |
 | `clips/<date>-<name>/` | clipper | Exports |
+| `reels/<slug>-<yyyymmdd>.mp4` | clipper | Rendered reels. See Reels. |
 | `clipper.db` | clipper | SQLite, WAL mode |
 
 Never write, move, or delete anything in a footage folder or in a file added on its own. The one
@@ -77,6 +79,8 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `actions` | `key` (one letter, unique), `label`, `sort`. Seeded with Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. The Players page edits them. |
 | `players`, `gyms` | `players` has `name` and `hotkey`, a unique digit, and nothing about teams. When teams come back they belong to a session. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
+| `reels` | A highlight video: `name`, `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `title_card`, `captions`, `audio` (`original`, `none`), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at` |
+| `reel_clips` | A reel's snapshot: `reel_id`, `clip_id`, `position`, and the padded `in_s` and `out_s` it renders. Keyed on `(reel_id, position)`. |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
 count is `out - in`. A clip never crosses a chapter boundary.
@@ -117,6 +121,9 @@ writes. drizzle-kit asks about renames and fails without a terminal, so run `npm
 in a terminal. Test a migration on a copy of a real `clipper.db` (with its `-wal` and `-shm`) and
 compare every row before and after.
 
+`drizzle/0004_reels.sql` only creates `reels` and `reel_clips`. Its SQL is drizzle-kit's, reordered
+so `reels` comes first, with the boolean defaults written as `1`.
+
 `drizzle/0003_sessions.sql` renames `games` to `sessions` first, so SQLite rewrites the foreign
 keys in `sources` and `clips`, then renames `game_id` and rebuilds `sessions` without `date`. Its
 snapshot came from `drizzle-kit generate` run with an empty `out` folder, which asks nothing, with
@@ -140,7 +147,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
 | `clips.ts`, `sprite.ts` | Clip order, timeline lanes, and clip names (`clipName`), sprite tile CSS |
 | `actions.ts` | Checks an action's key and name (`parseAction`) |
-| `ffmpeg.ts` | Every ffmpeg argument list, and `-progress` parsing |
+| `ffmpeg.ts` | Every ffmpeg argument list (reel parts, title card, and concat included), filtergraph escaping (`filterValue`), and `-progress` parsing |
+| `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
 | `facts.ts` | Each video's and session's facts, and the Library's sessions built from rows (`groupSessions`) |
 | `library.ts` | Wording and layout helpers the Library directions share: counts, the tally line, thumbnail moments, clip spans, and the table's clip filter (`matchClips`) |
@@ -152,16 +160,19 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/library.ts`, `server/switch.ts` | Open the library and hold it, and switch libraries while the server runs |
 | `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview` |
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | New sessions and `settleSessions`, the upload check against the open library, and the footage list |
+| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, saving and queueing a reel with its snapshot (`queueReel`), and the reel render job (`renderReel`) |
 
 Routes: `/` is the Library in one of three directions, `/sessions/[id]` is the session page with
 its videos and export, `/sessions/[id]/sources/[sid]` is the editor, `/import` is the import page
-(direction C links to it), and `/players` manages players, actions, and gyms. `/games/...` redirects
+(direction C links to it), `/highlights` builds and lists reels, and `/players` manages players,
+actions, and gyms. `/games/...` redirects
 to `/sessions/...`. The Library's form actions in `src/routes/+page.server.ts` (rename, move,
 footage folders, library path) are posted to `/?/<action>` from any page. JSON endpoints are under
 `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
-its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` streams files with `Range` support, which
-seeking depends on.
+its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
+`Range` support, which seeking depends on. The reel endpoints are `GET /api/reels/preview`,
+`GET` and `POST /api/reels`, and `POST` (re-render) and `DELETE /api/reels/<id>`.
 
 ## The job queue
 
@@ -172,6 +183,10 @@ encode never slows the editor.
   isn't missing. When a library opens, its `running` rows go back to `pending`.
 - Exports are in memory. They run before pending proxies but wait for a running one. A restart
   drops queued exports. The `exports` table keeps finished ones.
+- Reels are durable, like proxies. The queue takes the lowest-id reel with `status = 'queued'`
+  after exports and before proxies. When a library opens, its `rendering` reels go back to
+  `queued`, and a stopped render does the same. `stopReel` stops a reel only if it is the one
+  running.
 - A proxy job runs two ffmpeg passes. The first writes the proxy. The second reads only the
   proxy's keyframes to build the sprite.
 - Outputs go to `.part` files and are renamed when ffmpeg exits 0.
@@ -181,6 +196,59 @@ encode never slows the editor.
 The open library, the queue state, and the running scan are `globalThis` singletons, so Vite's
 hot reload never opens a second database or starts a second queue. If you change the shape of any
 of them, restart the dev server.
+
+## Reels
+
+A reel is a filter over every clip in the library, rendered as one video. The Highlights page
+previews it live (`GET /api/reels/preview`), and Render saves it with `queueReel`.
+
+**Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
+spans. The job renders the snapshot, so a render that restarts after a library switch or a server
+restart cuts the same spans. Re-render (`POST /api/reels/<id>`) saves the page's spec over the reel,
+takes a fresh snapshot from the filter, and stops its render if one is running, so the queue picks
+it up again. `excludeClipIds` lives in the filter, so a clip removed by hand stays out on re-render.
+Captions and the title card's dates are read when the job runs. Delete removes the row first, then
+stops the render, then deletes the file, so the stopped job finds no row to requeue.
+
+**Matching and padding.** A clip matches when one of its tags has a chosen player and a chosen
+action (empty lists match everything), the same rule as direction C's chips. `padSpan` widens a clip
+by the padding, rounds each end to a whole source frame, and clamps it to the source file, which is
+one chapter. Padded clips can overlap, and the overlap plays twice.
+
+**Render pipeline** (`renderReel` in `src/lib/server/render.ts`):
+
+1. Each part is encoded into a temp folder from `mkdtemp`. The title card (`reelTitleArgs`) is 2.5 s
+   of `color` with two `drawtext`s. Every clip (`reelClipArgs`) is cut from the original. A clip seeks
+   to the start of its in frame, truncated to the microsecond, and writes `partFrames` whole frames
+   at 30 fps (`fps=30`, then scale and pad to 1920x1080, limited range, BT.709 tags), so its first frame
+   is the padded in frame. Audio is resampled to 48 kHz stereo PCM, padded, and cut to the same
+   length. A source with no audio gets silence from `anullsrc`.
+2. The concat demuxer joins the parts (`reelConcatArgs`). It copies the video and encodes the audio
+   to AAC 160k once, into `<slug>-<yyyymmdd>.part.mp4`, which is renamed when ffmpeg exits 0. A name
+   another file holds gets `-2`, `-3`. A re-render deletes the reel's previous file.
+3. The temp folder is deleted whether the render worked or not.
+
+Progress is by part. The parts take 97% and the concat the rest. `GET /api/reels` reports the
+running part, and the page shows it as the title card, "Clip 3 of 14", or joining.
+
+Why the parts look like this:
+
+- **PCM, not AAC, in the parts.** Every AAC part carries 1024 priming samples, and joining AAC parts
+  with `-c copy` delays the audio at every join. On `verify-reel-sync.mjs` that put the audio 40 ms
+  late after the title card and 169 ms late after five clips. PCM parts hold every join within 6 ms.
+  The rise inside each clip, about 1 ms a second, is 29.97 fps footage played at 30.
+- **One encoder per reel.** VideoToolbox goes first. On an M1 Pro it encoded an 8-second part in
+  1.55 to 1.67 s where `libx264 -crf 18 -preset fast` took 1.8 to 2.4 s, at the same SSIM against
+  the source (0.9912 and 0.9913), with files 27% to 55% larger. Parts from one encoder share their
+  H.264 parameter sets whatever the source, but the two encoders' sets differ, so if a part fails
+  the whole reel starts again on libx264.
+- **Rate.** On 2026-12-12 a 14-clip, 2:11 reel of Liam's 1080p30 footage rendered in 28.4 s
+  (4.62 times real time) at nice 10. About a third of each part is decoding.
+
+Captions and titles go through `filterValue`, which escapes a value for the filter option and then
+for the filtergraph, with `expansion=none` so `%` is literal. The font is
+`/System/Library/Fonts/Supplemental/Arial Bold.ttf` (`REEL_FONT`). The title shrinks for a long name
+(`titleFontSize`).
 
 ## The editor and frame math
 
@@ -310,10 +378,12 @@ To keep one direction and remove the other two:
    their tests.
 2. Render the winner directly in `src/routes/+page.svelte`, and delete `src/lib/ui.svelte.ts` and
    the switch in `src/routes/+layout.svelte`.
-3. Delete any shared piece only the losers used: `spreadMoments` (A), `clipSpans` (B),
+3. Each direction links its sessions to `/highlights?session=<id>`, and the winner keeps its
+   link. The layout switch is hidden on `/highlights` too, so drop that condition with it.
+4. Delete any shared piece only the losers used: `spreadMoments` (A), `clipSpans` (B),
    `tallyLine` (B), the `rail` variant of `ImportZone` and `FootagePanel` (B), and the `/import`
    link in the layout's `current()` (C).
-4. Update the README's Library layouts section and where it says the library path lives.
+5. Update the README's Library layouts section and where it says the library path lives.
 
 ## Undo
 
@@ -382,6 +452,11 @@ skips files that already exist.
    Known traps for the sprite strip.
 5. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
    must write `out - in` frames, and the first frame's barcode must equal the in frame.
+6. For reel changes, run `scripts/verify-reel-sync.mjs` (every part's audio samples must equal its
+   frames × 1600, and no join may be more than 20 ms off). Then render the test footage session with
+   captions off, which would cover the barcode, and read the barcodes. The first frame of each clip
+   must be its padded in frame, and 60 fps footage steps by 2. In ffprobe, the reel's frames must
+   equal the title card's 75 plus each part's `partFrames`.
 
 To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
 on another port. To test the settings file itself, set `HOME` to a scratch folder instead. That
@@ -415,3 +490,8 @@ To test a failed write, run the production build
   change.
 - A proxy encode slows copies: a 1.4 GB upload took 1.1 s with no encode running, and 4 to 7 s
   while two ran.
+- ffmpeg's input `-ss` keeps the first frame that starts at or after the target, so seeking to the
+  middle of frame n (as `seekTime` does for Chrome) gives frame n+1. To pull frame n out of a file
+  with ffmpeg, seek to its start.
+- Headless Chrome leaves an unmuted `<video>` at its start with `paused` false. Mute it to check
+  playback there.

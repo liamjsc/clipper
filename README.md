@@ -32,6 +32,7 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 | `raw/` | Videos you drop on the Library are copied here. It is also a footage folder, so clipper reads any video you put here yourself. |
 | `proxy/`, `thumbs/` | Small copies for smooth scrubbing, made by clipper. |
 | `clips/` | Exported clips, one folder per session. |
+| `reels/` | Highlight videos, one file each. See Make a highlight. |
 | `clipper.db` | Your sessions, clips, tags, and players, and where your footage is. |
 
 Back up or move the library as one thing. To use a different library, press **Change** next to
@@ -188,3 +189,32 @@ go to `clips/<date>-<session name>/` in your library, named like `03-04-23-score
   takes about 2 seconds.
 
 Exporting a clip again replaces its earlier file.
+
+## Make a highlight
+
+A highlight is one video made from a set of clips, such as Thursday's run or every play Andrew
+was tagged in. Open **Highlights** in the top bar. **Highlights** on a session, or next to a player
+on the Players page, opens it with that session or player already picked.
+
+1. Pick sessions, players, and actions. A kind with nothing picked takes everything. A clip
+   matches when one of its tags has a picked player and a picked action, so Andrew and Steal
+   finds Andrew's steals.
+2. The right side lists the matching clips in order with the reel's length. Click a thumbnail to
+   play the clip as the reel will cut it. Press × to leave a clip out of this reel. It moves to
+   **Left out**, where a click puts it back.
+3. Set the padding. Each clip runs this long before and after your marks, 1.5 seconds each by
+   default, which leaves room to cut to music later. **Order** sorts by time, groups by player,
+   or shuffles. A shuffle keeps its order until the clips change.
+4. Name the reel or keep the suggested name, and press **Render**.
+
+The reel renders in the background, clip by clip, and plays on the page when it is ready. On an
+M1 Pro it renders about 4.5 times faster than it plays, so a 2-minute reel takes about 30
+seconds. It is saved as `reels/<name>-<date>.mp4` in your library, 1080p at 30 frames a second.
+It opens with a 2.5-second title card showing its name and date, and each clip's name shows in the
+lower left for its first 2 seconds. Turn off the title card, the captions, or the sound before you
+render if you don't want them. Footage shot at 60 frames a second plays at 30 in a reel.
+
+A reel keeps the clips and spans it rendered. **Re-render** saves what the page shows into the
+reel and renders it again, so clips marked or tagged since then join it. **New reel** starts
+another reel from the same picks. The **Reels** list opens, plays, reveals, and deletes past reels.
+Deleting a reel deletes its file too.
