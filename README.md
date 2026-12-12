@@ -29,17 +29,17 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 
 | Folder | What's in it |
 |---|---|
-| `raw/` | Videos you drop on the Library are copied here. It is also a footage folder, so clipper reads any video you put here yourself. |
+| `raw/` | Videos you import are copied here. It is also a footage folder, so clipper reads any video you put here yourself. Keep the files here. A video you move or rename outside clipper shows as missing until the file is back. |
 | `proxy/`, `thumbs/` | Small copies for smooth scrubbing, made by clipper. |
-| `clips/` | Exported clips, one folder per session. |
+| `clips/` | Exported clips, one folder per session, named by its date. |
 | `reels/` | Highlight videos, one file each. See Make a highlight. |
 | `clipper.db` | Your sessions, clips, tags, and players, and where your footage is. |
 
-Back up or move the library as one thing. To use a different library, press **Change** next to
-its path and choose a folder. The path is under **Footage and library** in layout A, in the left
-rail in layout B, and on the Import page in layout C. clipper switches to it at once, creates what
-it needs there, and opens it again the next time it starts. Each library has its own sessions and
-clips, so switching back shows the old ones again.
+Back up or move the library as one thing. **Settings** in the top bar shows every one of these
+folders with **Reveal in Finder**, and the free space on the library's disk. To use a different
+library, press **Change** there, or next to the path on the Import page, and choose a folder.
+clipper switches to it at once, creates what it needs there, and opens it again the next time it
+starts. Each library has its own sessions and clips, so switching back shows the old ones again.
 
 Chrome can't tell clipper which folder you picked in its own file picker, so clipper has its own
 folder browser. It has shortcuts for Home, Desktop, Downloads, Movies, and each drive, and a box
@@ -51,18 +51,16 @@ There are two ways in. Copy videos into the library, or read a folder of them wh
 
 ### Copy them in
 
-Drag videos from Finder, or straight off a camera's SD card, anywhere onto the Library, or press
-**Choose videos**. clipper copies each one into the library's `raw/` folder and imports it. Each
-file shows its progress, then the session it went to. Once every file says **Added**, the card is
-safe to eject.
+Press **Import videos** on the Library, then drag videos from Finder, or straight off a camera's SD
+card, onto the page, or press **Choose videos**. clipper copies each one into the library's `raw/`
+folder and imports it. Each file shows its progress, then the session it went to. Once every file
+says **Added**, the card is safe to eject.
 
 - Only `.mp4` and `.mov` files are copied. A file clipper already has is skipped.
 - Nothing is copied unless every file fits on the library's disk with 1 GB to spare.
-- On a session's page, **Add videos to this session** puts them in that session whenever they
-  were recorded. The Import page (layout C) lets you choose: by recording time, one new
-  session, or a session you already have.
-- A different file with a name `raw/` already has is refused, as happens when two cards both
-  count from `GX010001.MP4`. Rename it and drop it again.
+- File names are unique in a library, whatever their case. A different file with a name the library
+  already has is refused, as happens when two cards both count from `GX010001.MP4`. Rename it and
+  drop it again.
 - On an M1 Pro a 1.4 GB file copies in about 2 seconds when no proxy is being made. An SD card
   reader is usually slower than that.
 
@@ -78,39 +76,47 @@ clipper looks:
   until you add the folder or file again.
 
 Each time you open the Library or press **Rescan**, clipper reads every footage folder and imports
-the new files.
+the new files. A file with a name the library already has is skipped, and the Library says where
+the other one is.
 
 If a file disappears, for example because its drive is unplugged, clipper marks it missing and
-keeps its clips. It comes back on its own the next time clipper finds the file. Add each run's
-files only once. Copies of the same files in two folders show up twice.
+keeps its clips. It comes back on its own the next time clipper finds the file.
 
 ### Sessions
 
-clipper groups a recording's chapters (`GX010042.MP4`, `GX020042.MP4`, ...) together, and puts
-videos recorded within 3 hours of each other into one session, such as your Thursday night run or
-your Sunday morning run. A new session is named after the weekday and time it started. It is
-"Thursday night run" from 6 pm, "Sunday morning run" before noon, and "Friday afternoon run"
-otherwise. Click the
-name on the session's page to rename it. Each video's row there can move it to another session or
-a new one.
+A session is one night's videos. clipper puts each video in the session of the day the camera
+recorded it, and a video recorded before 4 am counts toward the day before, so a run that crosses
+midnight stays together. A session is named after its date, such as "Thursday, July 9, 2026".
+
+The camera's clock can be wrong, so you can fix a session on its page:
+
+- Click the name to rename it. Clear the name to go back to the date.
+- Change its **Date**, **Gym**, or **Notes** and press **Save**. A session you haven't named follows
+  its new date.
+- To split off a second run on the same day, choose **Move to a new session** on a video. Move the
+  rest of that run's videos into it from their own rows.
+
+Videos you import later from the same day join the session that holds that day's other videos,
+even after you change its date.
 
 Each video then gets a scrubbing proxy in the background, and the Library shows its progress. On
 an M1 Pro, a 1080p file takes about 4 to 6 seconds per minute of footage, so a 20-minute file is
-ready in under 2 minutes. Then click its row to open it in the editor.
+ready in under 2 minutes. Then double-click its row to open it in the editor. A video's address is
+its file name, such as `http://127.0.0.1:5173/videos/GX010092.MP4`.
 
-## Library layouts
+## The Library
 
-The Library comes in three layouts while Liam picks one. Switch with **Layout** at the top right,
-or add `?ui=a`, `?ui=b`, or `?ui=c` to the address. clipper remembers the last one in this
-browser.
+The Library is one table of every video, grouped by session, newest first. Each session's rows
+share a color so a night reads as one block, and its header row links to the session's page and to
+**Highlights**. Click a column header to sort, and click a player or an action to show only the
+clips tagged with them. The panel on the right lists the selected video's clips.
 
-- **A, Cards.** One card per session with four frames from its videos, its clip and untagged
-  counts, and the players tagged in it. A card opens the session's page.
-- **B, Feed.** Every video on one page, newest session first, each with its clip count, a tally
-  of who is tagged, and a map of where its clips are. The rail on the left jumps between sessions.
-- **C, Table.** Every video in one table that sorts by any column, with chips that filter by
-  player or action. The panel on the right lists the selected video's clips. **Import videos**
-  opens the Import page.
+## Delete a video
+
+Press **Delete** on the video's row in the Library, or **Delete video** at the top of its editor.
+clipper asks first, naming the file and how many clips go with it. The video file goes to the
+Trash, where you can put it back, and its clips and their tags are deleted. Exported clips and
+rendered reels stay. A session with no videos left is deleted too.
 
 ## Keys
 
@@ -118,28 +124,39 @@ In a file's editor:
 
 | Key | Does |
 |---|---|
-| K or Space | Play or pause |
-| J, L | Shuttle back or forward. Press again for 2x, 4x, 8x. K stops. |
+| K or Space | Play or pause. With a clip looping, play or pause the loop. |
+| J, L | Shuttle back or forward. Press again for 2x, 4x, 8x. K stops. A looping clip stops looping and stays selected. |
 | ← → | One frame back or forward |
 | Shift + ← → | One second |
 | ↓ ↑ | Ten seconds back or forward |
 | I, O | Mark the in and out of a new clip at the playhead. O with no in marks the in 8 seconds earlier. |
+| Shift + I, Shift + O | Go to the in or out mark, or with no marks, to the selected clip's in or out |
 | [ ] | Move the mark nearest the playhead one frame |
 | Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. |
 | E | Edit the selected clip's in and out |
 | S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move |
 | 1 to 9, 0 | After an action key, the player with that hotkey |
 | + | Add a player. After an action key, the new player gets the tag. |
-| Esc | Save a waiting tag with no player, cancel an edit, or clear the marks and the selection |
+| Esc | Save a waiting tag with no player, cancel an edit, or clear the marks and deselect the clip |
 | Delete | Delete the selected clip |
 | Cmd + Z | Undo the last change to a mark, a clip, a tag, or a player added while tagging. Ctrl + Z works too. |
 | Cmd + Shift + Z | Redo |
 
-You can also drag on the timeline to scrub, hover it to preview, and click a clip in the list to
-select it. On the timeline, saved clips are green bands with their number at the left end. Hover
-one to see its name and times, and click its number or its bottom bar to select it. The in and out
-you are marking are the purple I and O handles, which you can drag. The status line, at the top
-of the tag box in the clip list, says what the next key does.
+You can also drag on the timeline to scrub and hover it to preview. The clip list shows the clips
+in the open file, numbered from 1 in that file. On the timeline, saved clips are green bands with
+their number at the left end. Hover one to see its name and times. The in and out you are marking
+are the purple I and O handles, which you can drag. The status line, at the top of the tag box in
+the clip list, says what the next key does.
+
+## Select a clip
+
+Click a clip in the list, its ▶, or its number or bottom bar on the timeline. The clip plays from
+its in to its out over and over, and never runs past its out. K pauses it, and K again plays on from
+where it stopped. Dragging the playhead stays inside the clip while it is selected.
+
+To go back to plain scrubbing, press Esc, press **Done · Esc** on the clip's row, or click the
+timeline outside the clip's band. The loop stops and the playhead stays where it is, or moves to
+where you clicked.
 
 Undo history lasts until you reload the page or open another file.
 
@@ -181,7 +198,8 @@ you let go, and Cmd + Z undoes the whole drag.
 ## Export
 
 On a session's page, press **Export all**, or check some clips and press **Export selected**. Files
-go to `clips/<date>-<session name>/` in your library, named like `03-04-23-score3-liam_assist-ben.mp4`.
+go to `clips/<date>/` in your library, or `clips/<date>-<name>/` for a session you named, and are
+named like `03-04-23-score3-liam_assist-ben.mp4`.
 
 - **Copy** is the default. It keeps the original quality and takes about a second per clip. It
   cuts at the camera's keyframes, so a clip can start up to 2 seconds before your in point.
@@ -209,10 +227,9 @@ on the Players page, opens it with that session or player already picked.
 
 The reel renders in the background, clip by clip, and plays on the page when it is ready. On an
 M1 Pro it renders about 4.5 times faster than it plays, so a 2-minute reel takes about 30
-seconds. It is saved as `reels/<name>-<date>.mp4` in your library, 1080p at 30 frames a second.
-It opens with a 2.5-second title card showing its name and date, and each clip's name shows in the
-lower left for its first 2 seconds. Turn off the title card, the captions, or the sound before you
-render if you don't want them. Footage shot at 60 frames a second plays at 30 in a reel.
+seconds. It is saved as `reels/<name>-<date>.mp4` in your library, 1080p at 30 frames a second. A reel is
+the padded clips joined end to end, with nothing drawn on them. Set **Audio** to **None** before you
+render to leave the sound out. Footage shot at 60 frames a second plays at 30 in a reel.
 
 A reel keeps the clips and spans it rendered. **Re-render** saves what the page shows into the
 reel and renders it again, so clips marked or tagged since then join it. **New reel** starts
