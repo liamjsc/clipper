@@ -14,7 +14,11 @@
 		required
 		spellcheck="false"
 		onchange={(e) => e.currentTarget.form?.requestSubmit()}
-		onkeydown={(e) => e.key === 'Escape' && (e.currentTarget.value = name, e.currentTarget.blur())}
+		onkeydown={(e) => {
+			if (e.key !== 'Escape') return;
+			e.currentTarget.value = name;
+			e.currentTarget.blur();
+		}}
 	/>
 </form>
 

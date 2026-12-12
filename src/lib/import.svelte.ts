@@ -129,41 +129,58 @@ export class Importer {
 	}
 }
 
+/** How many mounted drop zones use each importer. Only the first one listens on the window. */
+const mounted = new WeakMap<Importer, { count: number; detach: () => void }>();
+
 /**
  * While `node` is on the page, files dragged anywhere over the window can be dropped to import
- * them. A drop that misses would otherwise make Chrome open the video in place of clipper.
+ * them. A drop that misses would otherwise make Chrome open the video in place of clipper. Two
+ * zones for one importer share one set of listeners, so a drop is offered once.
  */
 export function dropFiles(_node: HTMLElement, importer: Importer) {
-	let depth = 0;
-	const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
-	const enter = (e: DragEvent) => {
-		if (!files(e)) return;
-		e.preventDefault();
-		depth++;
-		importer.dragging = true;
-	};
-	const over = (e: DragEvent) => {
-		if (!files(e)) return;
-		e.preventDefault();
-		e.dataTransfer!.dropEffect = 'copy';
-	};
-	const leave = (e: DragEvent) => {
-		if (!files(e)) return;
-		depth = Math.max(0, depth - 1);
-		if (depth === 0) importer.dragging = false;
-	};
-	const drop = (e: DragEvent) => {
-		if (!files(e)) return;
-		e.preventDefault();
-		depth = 0;
-		importer.dragging = false;
-		void importer.offer([...e.dataTransfer!.files]);
-	};
-	const events = { dragenter: enter, dragover: over, dragleave: leave, drop } as const;
-	for (const [name, fn] of Object.entries(events)) window.addEventListener(name, fn as EventListener);
+	const held = mounted.get(importer);
+	if (held) held.count++;
+	else mounted.set(importer, { count: 1, detach: listen(importer) });
 	return {
 		destroy() {
-			for (const [name, fn] of Object.entries(events)) window.removeEventListener(name, fn as EventListener);
+			const h = mounted.get(importer)!;
+			if (--h.count > 0) return;
+			h.detach();
+			mounted.delete(importer);
 		}
+	};
+}
+
+function listen(importer: Importer): () => void {
+	let depth = 0;
+	const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
+	const events: Record<string, (e: DragEvent) => void> = {
+		dragenter: (e) => {
+			if (!files(e)) return;
+			e.preventDefault();
+			depth++;
+			importer.dragging = true;
+		},
+		dragover: (e) => {
+			if (!files(e)) return;
+			e.preventDefault();
+			e.dataTransfer!.dropEffect = 'copy';
+		},
+		dragleave: (e) => {
+			if (!files(e)) return;
+			depth = Math.max(0, depth - 1);
+			if (depth === 0) importer.dragging = false;
+		},
+		drop: (e) => {
+			if (!files(e)) return;
+			e.preventDefault();
+			depth = 0;
+			importer.dragging = false;
+			void importer.offer([...e.dataTransfer!.files]);
+		}
+	};
+	for (const [name, fn] of Object.entries(events)) window.addEventListener(name, fn as EventListener);
+	return () => {
+		for (const [name, fn] of Object.entries(events)) window.removeEventListener(name, fn as EventListener);
 	};
 }
