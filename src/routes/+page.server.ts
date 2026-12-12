@@ -1,12 +1,13 @@
 import { fail } from '@sveltejs/kit';
-import { and, asc, eq, isNull } from 'drizzle-orm';
-import { existsSync, statSync } from 'node:fs';
+import { and, eq, isNull } from 'drizzle-orm';
+import { statSync } from 'node:fs';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { isVideoFile } from '$lib/gopro';
 import { clips, db, folders, sessions, sources } from '$lib/server/db/index';
 import { importFile, importFootage, importSettled, type ImportResult } from '$lib/server/importer';
 import { pump } from '$lib/server/jobs';
-import { checkTools, library, PINNED } from '$lib/server/library';
+import { checkTools } from '$lib/server/library';
+import { footageView } from '$lib/server/footage';
 import { sessionOverview } from '$lib/server/queries';
 import { createSession, settleSessions } from '$lib/server/sessions';
 import { switchLibrary } from '$lib/server/switch';
@@ -15,24 +16,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async () => {
 	const tools = checkTools();
 	const imported: ImportResult = tools.ffprobe ? await importFootage() : { added: [], failed: [] };
-	const allSources = db().select().from(sources).orderBy(asc(sources.recordedAt)).all();
-	return {
-		library: { root: library().root, pinned: PINNED },
-		tools,
-		imported,
-		footage: {
-			folders: db()
-				.select()
-				.from(folders)
-				.orderBy(asc(folders.id))
-				.all()
-				.map((f) => ({ ...f, found: existsSync(f.path), files: allSources.filter((s) => s.folderId === f.id).length })),
-			files: allSources
-				.filter((s) => s.folderId === null && s.missing !== 'removed')
-				.map(({ id, path, missing }) => ({ id, path, missing }))
-		},
-		sessions: await sessionOverview()
-	};
+	return { ...footageView(tools), imported, sessions: await sessionOverview() };
 };
 
 /** A path from the folder browser, checked to be the kind of thing the action wants. */

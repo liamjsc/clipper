@@ -1,20 +1,29 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import { clipName, firstName } from '$lib/clips';
+	import ImportZone from '$lib/components/ImportZone.svelte';
+	import SessionName from '$lib/components/SessionName.svelte';
+	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
-	import { formatWhen } from '$lib/format';
-	import { clipName } from '$lib/clips';
+	import { formatBytes, formatFps, formatWhen } from '$lib/format';
+	import { Importer } from '$lib/import.svelte';
+	import { ProxyWatch } from '$lib/jobs.svelte';
+	import { count } from '$lib/library';
 	import { tagLabel } from '$lib/tags';
 	import { formatClock, formatTimecode, toFrame } from '$lib/timecode';
 
 	let { data, form } = $props();
 
-	const sourceOf = (id: number) => data.sources.find((s) => s.id === id)!;
-	const gym = $derived(data.gyms.find((g) => g.id === data.session.gymId)?.name);
+	const session = $derived(data.session);
+	const videoOf = (id: number) => session.videos.find((v) => v.id === id)!;
 	const names = $derived.by(() => {
 		const tags = data.clips.flatMap((c) => c.tags);
 		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
 	});
+
+	const importer = new Importer(() => session.id, () => invalidateAll());
+	const watch = new ProxyWatch(() => session.videos);
 
 	let exact = $state(false);
 	let picked = $state<number[]>([]);
@@ -47,7 +56,7 @@
 		await fetch('/api/exports', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ sessionId: data.session.id, clipIds, mode: exact ? 'encode' : 'copy' })
+			body: JSON.stringify({ sessionId: session.id, clipIds, mode: exact ? 'encode' : 'copy' })
 		});
 		picked = [];
 		await poll();
@@ -68,45 +77,104 @@
 		if (s?.status === 'failed') return 'failed';
 		return '';
 	}
+
+	const submit = (e: Event) => (e.currentTarget as HTMLElement).closest('form')?.requestSubmit();
 </script>
 
-<svelte:head><title>{data.session.name} · clipper</title></svelte:head>
+<svelte:head><title>{session.name} · clipper</title></svelte:head>
 
 <main class="page">
-	<header>
-		<p class="date">{formatWhen(data.session.startsAt)}{gym ? ` · ${gym}` : ''}</p>
-		<h1>{data.session.name}</h1>
+	<a class="back soft" href="/">‹ Library</a>
+	<header class="head">
+		<p class="when">{formatWhen(session.startsAt)}{session.gym ? ` · ${session.gym}` : ''}</p>
+		<h1><SessionName id={session.id} name={session.name} /></h1>
+		<p class="counts">
+			<span><b class="mono">{session.videos.length}</b> {session.videos.length === 1 ? 'video' : 'videos'}</span>
+			<span><b class="mono green">{session.facts.clips}</b> {session.facts.clips === 1 ? 'clip' : 'clips'}</span>
+			<span class:due={session.facts.untagged > 0}><b class="mono">{session.facts.untagged}</b> untagged</span>
+			<span><b class="mono">{formatClock(session.durationS)}</b> of footage</span>
+			<span><b class="mono">{formatClock(session.facts.markedS)}</b> in clips</span>
+		</p>
+		{#if session.facts.players.length}
+			<ul class="tally" aria-label="Tagged players">
+				{#each session.facts.players as p (p.id)}<li class="chip">{firstName(p.label)} <span class="mono">{p.count}</span></li>{/each}
+				{#each session.facts.actions as a (a.id)}<li class="chip action">{a.label} <span class="mono">{a.count}</span></li>{/each}
+			</ul>
+		{/if}
 	</header>
 
-	<form method="POST" action="?/save" use:enhance={() => async ({ update }) => update({ reset: false })} class="details">
-		<label>Name <input class="field" name="name" value={data.session.name} required /></label>
-		<label>
-			Gym
-			<select class="field" name="gymId" value={data.session.gymId ? String(data.session.gymId) : ''}>
-				<option value="">none</option>
-				{#each data.gyms as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
-			</select>
-		</label>
-		<label class="notes">Notes <textarea class="field" name="notes" rows="2">{data.session.notes ?? ''}</textarea></label>
-		<div class="actions">
-			<button class="btn primary">Save session</button>
-			<a class="soft" href="/players">Add gyms</a>
-			{#if form?.error}<span class="err">{form.error}</span>{:else if form?.saved}<span class="ok">Saved</span>{/if}
-		</div>
-	</form>
+	<ImportZone
+		{importer}
+		title="Add videos to this session"
+		hint="Drop them here or choose them. They join this session whenever they were recorded, and an SD card is safe to eject once they’re copied."
+	/>
 
 	<section>
-		<h2>Footage</h2>
-		<ul class="sources">
-			{#each data.sources as s (s.id)}
-				<li>
-					<a href="/sessions/{data.session.id}/sources/{s.id}" class="mono">{s.fileName}</a>
-					<span class="faint">recording {s.chapterGroup} · chapter {s.chapterIndex} · {formatClock(s.durationS)}</span>
-					{#if s.proxyStatus !== 'ready'}<span class="faint">proxy {s.proxyStatus}</span>{/if}
+		<h2>Videos <span class="faint">{session.videos.length}</span></h2>
+		<ul class="videos">
+			{#each session.videos as v (v.id)}
+				<li class="video {v.state}" data-source={v.id}>
+					<Thumb id={v.id} sprite={v.sprite} height={72} dim={v.state !== 'ready'} />
+					<span class="text">
+						{#if v.state === 'ready'}
+							<a class="filename mono" href="/sessions/{session.id}/sources/{v.id}">{v.fileName}</a>
+						{:else}
+							<span class="filename mono">{v.fileName}</span>
+						{/if}
+						<span class="facts">
+							<b class:none={v.facts.clips === 0}>{count(v.facts.clips, 'clip')}</b>
+							{#if v.facts.untagged}<span class="due">{v.facts.untagged} untagged</span>{/if}
+							<span class="mono faint">{formatClock(v.durationS)} · {v.height}p {formatFps(v.fps)} · {formatBytes(v.sizeBytes)}</span>
+						</span>
+						{#if v.facts.players.length}
+							<span class="players">
+								{#each v.facts.players as p (p.id)}<span class="chip small">{firstName(p.label)} <span class="mono">{p.count}</span></span>{/each}
+							</span>
+						{/if}
+					</span>
+					<span class="status">
+						{#if v.state === 'ready'}
+							<span class="cue">Open ›</span>
+						{:else if v.state === 'encoding'}
+							<span class="bar"><span style:width="{watch.percent(v.id)}%"></span></span>
+							<span class="mono">{watch.percent(v.id)}%</span>
+						{:else if v.state === 'failed'}
+							<form method="POST" action="/?/retryProxy" use:enhance>
+								<input type="hidden" name="sourceId" value={v.id} />
+								<span class="err" title={v.error}>failed</span>
+								<button class="btn small">Retry</button>
+							</form>
+						{:else if v.state === 'missing'}
+							<span class="err" title={v.missing === 'removed' ? 'Its folder or file was removed from Footage.' : `Not found at ${v.path}`}>missing</span>
+						{:else}
+							<span class="faint">queued</span>
+						{/if}
+					</span>
+					<form method="POST" action="/?/moveSource" use:enhance class="move">
+						<input type="hidden" name="sourceId" value={v.id} />
+						<select class="field" name="sessionId" value={String(session.id)} onchange={submit} aria-label="Move to session">
+							{#each data.sessions as g (g.id)}<option value={String(g.id)}>{g.id === session.id ? 'In this session' : `Move to ${g.name}`}</option>{/each}
+							<option value="new">Move to a new session</option>
+						</select>
+					</form>
 				</li>
 			{/each}
 		</ul>
 	</section>
+
+	<form method="POST" action="?/save" use:enhance={() => async ({ update }) => update({ reset: false })} class="details">
+		<label>
+			Gym
+			<select class="field" name="gymId" value={session.gymId ? String(session.gymId) : ''} onchange={submit}>
+				<option value="">none</option>
+				{#each data.gyms as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
+			</select>
+		</label>
+		<label class="notes">Notes <input class="field" name="notes" value={session.notes ?? ''} placeholder="Who ran, the score, anything to remember" /></label>
+		<button class="btn">Save</button>
+		{#if form?.saved}<span class="ok">Saved</span>{/if}
+		<a class="faint add-gym" href="/players">Gyms are added on the Players page</a>
+	</form>
 
 	<section>
 		<div class="clips-head">
@@ -121,19 +189,17 @@
 		<p class="faint folder mono">{data.folder}</p>
 		<ol class="clips">
 			{#each data.clips as clip, i (clip.id)}
-				{@const s = sourceOf(clip.sourceId)}
+				{@const v = videoOf(clip.sourceId)}
 				{@const done = exported.get(clip.id)}
 				{@const state = live.get(clip.id)}
 				<li data-clip-row={clip.id}>
 					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select clip {i + 1}" />
 					<span class="n mono">{i + 1}</span>
-					<a class="name" href="/sessions/{data.session.id}/sources/{s.id}?clip={clip.id}">{names.get(clip.id)}</a>
-					<span class="faint mono">{s.fileName} {formatTimecode(toFrame(clip.inS, s.fps), s.fps)} → {formatTimecode(toFrame(clip.outS, s.fps), s.fps)}</span>
+					<a class="name" href="/sessions/{session.id}/sources/{v.id}?clip={clip.id}">{names.get(clip.id)}</a>
+					<span class="faint mono">{v.fileName} {formatTimecode(toFrame(clip.inS, v.fps), v.fps)} → {formatTimecode(toFrame(clip.outS, v.fps), v.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 					<span class="chips">
-						{#each clip.tags as tag (tag.id)}
-							<span class="chip">{tagLabel(tag)}</span>
-						{/each}
+						{#each clip.tags as tag (tag.id)}<span class="chip">{tagLabel(tag)}</span>{/each}
 					</span>
 					<span class="spacer"></span>
 					<span class="export" data-export-status={state?.status ?? (done ? 'done' : '')}>
@@ -147,45 +213,80 @@
 					</span>
 				</li>
 			{:else}
-				<li class="soft">No clips yet. Open a file above to mark some.</li>
+				<li class="soft">No clips yet. Open a video above to mark some.</li>
 			{/each}
 		</ol>
 	</section>
 </main>
 
 <style>
-	.page { max-width: 1000px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 24px; }
-	.date { color: var(--accent); font-size: 13px; }
-	h1 { font-size: 22px; }
-	h2 { font-size: 16px; margin-bottom: 8px; }
-	.details {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-		gap: 10px;
-		padding: 14px;
+	.page { max-width: 1100px; margin: 0 auto; padding: 20px 16px 64px; display: grid; gap: 22px; }
+	.back { font-size: 13px; text-decoration: none; width: max-content; }
+	.back:hover { color: var(--ink); }
+	.head { display: grid; gap: 8px; }
+	.when { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+	h1 { font-size: 28px; font-weight: 700; }
+	h2 { font-size: 15px; margin-bottom: 10px; }
+	.counts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-soft); }
+	.counts b { font-size: 15px; color: var(--ink); }
+	.counts b.green { color: var(--clip); }
+	.counts .due b { color: var(--accent); }
+	.tally { display: flex; flex-wrap: wrap; gap: 6px; }
+	.tally .chip .mono, .players .chip .mono { color: var(--ink-faint); font-size: 11px; }
+	.tally .action { background: transparent; }
+
+	.videos { display: grid; gap: 8px; }
+	.video {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		padding: 8px 12px 8px 8px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius);
 		background: var(--surface);
 	}
-	label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
-	label .field { color: var(--ink); font-size: 14px; }
-	.notes { grid-column: 1 / -1; }
-	.actions { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; }
-	.ok { color: var(--ok); }
+	.video :global(.thumb) { border-radius: 5px; }
+	.video.ready:has(.filename:hover) { background: var(--raised); border-color: var(--line-strong); box-shadow: inset 3px 0 0 var(--accent); }
+	.video:has(.filename:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.text { flex: 1; min-width: 0; display: grid; gap: 4px; }
+	.filename { font-size: 14px; text-decoration: none; outline: none; }
+	.video:not(.ready) .filename { color: var(--ink-soft); }
+	.filename::after { content: ''; position: absolute; inset: 0; }
+	.facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; align-items: baseline; }
+	.facts b { color: var(--clip); font-weight: 600; }
+	.facts b.none { color: var(--ink-faint); font-weight: 400; }
+	.facts .mono { font-size: 12px; }
+	.due { color: var(--accent); }
+	.players { display: flex; flex-wrap: wrap; gap: 4px; }
+	.status { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 110px; font-size: 12px; }
+	.status form { display: flex; gap: 6px; align-items: center; }
+	.cue { color: var(--ink-soft); font-size: 13px; }
+	.video.ready:has(.filename:hover) .cue { color: var(--accent); }
+	.move { position: relative; flex: none; }
+	.move select { width: 170px; height: 26px; font-size: 12px; color: var(--ink-soft); }
+	.bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+	.bar span { display: block; height: 100%; background: var(--accent); }
 	.err { color: var(--danger); }
-	.sources, .clips { display: grid; gap: 6px; }
-	.sources li, .clips li { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
-	.clips li { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+
+	.details { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+	.details label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+	.details label .field { color: var(--ink); font-size: 13px; }
+	.details .notes { flex: 1; min-width: 260px; }
+	.add-gym { font-size: 12px; align-self: center; margin-left: auto; }
+	.ok { color: var(--ok); align-self: center; font-size: 13px; }
+
+	.clips, .clips li { display: grid; gap: 6px; }
+	.clips li { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
 	.n { color: var(--clip); min-width: 20px; }
-	.name { font-weight: 600; }
+	.name { font-weight: 600; text-decoration: none; }
+	.name:hover { text-decoration: underline; }
 	.clips-head { display: flex; align-items: center; gap: 10px; }
 	.clips-head h2 { margin: 0; }
 	.spacer { flex: 1; }
-	.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+	.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 	.folder { font-size: 12px; margin: 4px 0 8px; }
 	.export { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 	.file { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.chips { display: flex; gap: 4px; flex-wrap: wrap; }
-	a { text-decoration: none; }
-	a:hover { text-decoration: underline; }
 </style>
