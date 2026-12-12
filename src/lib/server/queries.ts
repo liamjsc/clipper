@@ -7,13 +7,13 @@ export type TagView = ClipTag & { playerName: string | null };
 export type ClipView = Clip & { tags: TagView[] };
 
 export function gameSources(gameId: number) {
-	return orderSources(db.select().from(sources).where(eq(sources.gameId, gameId)).all());
+	return orderSources(db().select().from(sources).where(eq(sources.gameId, gameId)).all());
 }
 
 export function gameClips(gameId: number, sourceOrder: number[]): ClipView[] {
-	const rows = db.select().from(clips).where(eq(clips.gameId, gameId)).all();
+	const rows = db().select().from(clips).where(eq(clips.gameId, gameId)).all();
 	const tags = rows.length
-		? db
+		? db()
 				.select({ tag: clipTags, playerName: players.name })
 				.from(clipTags)
 				.leftJoin(players, eq(players.id, clipTags.playerId))

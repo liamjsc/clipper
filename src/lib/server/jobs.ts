@@ -6,19 +6,21 @@ import { exportFileName, exportFolder } from '../exportName.ts';
 import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
 import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
-import { clips, db, exports, games, sources, type Source } from './db/index.ts';
+import { clips, exports, games, sources, type Source } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
-import { paths } from './library.ts';
+import { library, type Library } from './library.ts';
 import { gameClips, gameSources } from './queries.ts';
 
 type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode };
 
 export type Running = { kind: Job['kind']; id: number; fraction: number };
 
-
 type State = {
-	started: boolean;
 	running: Running | null;
+	/** Aborts the running job and resolves once it has settled. */
+	stop: (() => Promise<void>) | null;
+	/** While held, no job starts. A library switch holds the queue. */
+	held: boolean;
 	encoder: Encoder | null;
 	exportQueue: { clipId: number; mode: ExportMode }[];
 	/** In memory only: a restart drops queued exports; the exports table keeps finished ones. */
@@ -27,20 +29,13 @@ type State = {
 
 const cache = globalThis as { clipperJobs?: State };
 const state: State = (cache.clipperJobs ??= {
-	started: false,
 	running: null,
+	stop: null,
+	held: false,
 	encoder: null,
 	exportQueue: [],
 	exportState: new Map()
 });
-
-/** Starts the queue once per process. A job that was running when the server died runs again. */
-export function startJobs(): void {
-	if (state.started) return;
-	state.started = true;
-	db.update(sources).set({ proxyStatus: 'pending' }).where(eq(sources.proxyStatus, 'running')).run();
-	pump();
-}
 
 export function running(): Running | null {
 	return state.running;
@@ -61,10 +56,10 @@ export function queueExports(clipIds: number[], mode: ExportMode): void {
 	pump();
 }
 
-function takeNext(): Job | null {
+function takeNext(lib: Library): Job | null {
 	const exp = state.exportQueue.shift();
 	if (exp) return { kind: 'export', ...exp };
-	const source = db
+	const source = lib.db
 		.select()
 		.from(sources)
 		.where(eq(sources.proxyStatus, 'pending'))
@@ -73,31 +68,54 @@ function takeNext(): Job | null {
 	return source ? { kind: 'proxy', source } : null;
 }
 
-/** Runs the next job if nothing is running. Safe to call any time. */
+/**
+ * Runs the next job of the open library if nothing is running. Safe to call any time. A job
+ * keeps the library it started on, so it never writes into one opened later.
+ */
 export function pump(): void {
-	if (state.running) return;
-	const job = takeNext();
+	if (state.held || state.running) return;
+	const lib = library();
+	const job = takeNext(lib);
 	if (!job) return;
+	const abort = new AbortController();
 	state.running = { kind: job.kind, id: job.kind === 'proxy' ? job.source.id : job.clipId, fraction: 0 };
-	(job.kind === 'proxy' ? runProxy(job.source) : runExport(job.clipId, job.mode))
+	const done = (job.kind === 'proxy' ? runProxy(lib, job.source, abort.signal) : runExport(lib, job.clipId, job.mode, abort.signal))
 		.catch((e) => console.error('clipper job failed', e))
 		.finally(() => {
 			state.running = null;
+			state.stop = null;
 			pump();
 		});
+	state.stop = () => {
+		abort.abort();
+		return done;
+	};
+}
+
+/** Holds the queue, drops queued exports, and stops the running job. A stopped proxy goes back to pending. */
+export async function holdJobs(): Promise<void> {
+	state.held = true;
+	state.exportQueue = [];
+	state.exportState.clear();
+	await state.stop?.();
+}
+
+export function releaseJobs(): void {
+	state.held = false;
+	pump();
 }
 
 function encoderOrder(): Encoder[] {
 	return state.encoder ? [state.encoder, ...ENCODERS.filter((e) => e !== state.encoder)] : [...ENCODERS];
 }
 
-async function runProxy(source: Source): Promise<void> {
-	db.update(sources).set({ proxyStatus: 'running', error: null }).where(eq(sources.id, source.id)).run();
+async function runProxy(lib: Library, source: Source, signal: AbortSignal): Promise<void> {
+	lib.db.update(sources).set({ proxyStatus: 'running', error: null }).where(eq(sources.id, source.id)).run();
 	const index = spriteIndex(source.durationS, source.width, source.height);
-	const proxy = join(paths.proxy, `${source.id}.mp4`);
-	const sprite = join(paths.thumbs, `${source.id}.jpg`);
-	const partProxy = join(paths.proxy, `${source.id}.part.mp4`);
-	const partSprite = join(paths.thumbs, `${source.id}.part.jpg`);
+	const proxy = join(lib.proxy, `${source.id}.mp4`);
+	const sprite = join(lib.thumbs, `${source.id}.jpg`);
+	const partProxy = join(lib.proxy, `${source.id}.part.mp4`);
+	const partSprite = join(lib.thumbs, `${source.id}.part.jpg`);
 
 	const started = performance.now();
 	const report = (from: number, span: number) => (f: number) => {
@@ -106,28 +124,30 @@ async function runProxy(source: Source): Promise<void> {
 	let error = '';
 	let used: Encoder | null = null;
 	for (const encoder of encoderOrder()) {
-		const result = await runFfmpeg(proxyArgs({ input: source.path, output: partProxy, encoder }), source.durationS, report(0, 0.97));
+		const result = await runFfmpeg(proxyArgs({ input: source.path, output: partProxy, encoder }), source.durationS, report(0, 0.97), signal);
 		if (result.ok) {
 			used = encoder;
 			break;
 		}
 		error = result.error;
+		if (signal.aborted) break;
 	}
 	if (used) {
 		state.encoder = used;
-		const result = await runFfmpeg(spriteArgs({ proxy: partProxy, output: partSprite, index }), source.durationS, report(0.97, 0.03));
+		const result = await runFfmpeg(spriteArgs({ proxy: partProxy, output: partSprite, index }), source.durationS, report(0.97, 0.03), signal);
 		if (!result.ok) error = result.error;
 	}
 
 	if (!used || error) {
 		await Promise.all([rm(partProxy, { force: true }), rm(partSprite, { force: true })]);
-		db.update(sources).set({ proxyStatus: 'failed', error }).where(eq(sources.id, source.id)).run();
+		const outcome = signal.aborted ? { proxyStatus: 'pending' as const, error: null } : { proxyStatus: 'failed' as const, error };
+		lib.db.update(sources).set(outcome).where(eq(sources.id, source.id)).run();
 		return;
 	}
 	await rename(partProxy, proxy);
 	await rename(partSprite, sprite);
-	await writeFile(join(paths.thumbs, `${source.id}.json`), JSON.stringify(index));
-	db.update(sources)
+	await writeFile(join(lib.thumbs, `${source.id}.json`), JSON.stringify(index));
+	lib.db.update(sources)
 		.set({ proxyStatus: 'ready', proxyPath: proxy, thumbsPath: sprite, thumbsCount: index.count, error: null })
 		.where(eq(sources.id, source.id))
 		.run();
@@ -139,21 +159,21 @@ async function runProxy(source: Source): Promise<void> {
 	);
 }
 
-function exportTarget(clipId: number) {
-	const clip = db.select().from(clips).where(eq(clips.id, clipId)).get();
+function exportTarget(lib: Library, clipId: number) {
+	const clip = lib.db.select().from(clips).where(eq(clips.id, clipId)).get();
 	if (!clip) return null;
-	const game = db.select().from(games).where(eq(games.id, clip.gameId)).get()!;
+	const game = lib.db.select().from(games).where(eq(games.id, clip.gameId)).get()!;
 	const order = gameSources(game.id);
 	const source = order.find((s) => s.id === clip.sourceId)!;
 	const all = gameClips(game.id, order.map((s) => s.id));
 	const index = all.findIndex((c) => c.id === clipId);
 	const clock = (sourceOffsets(order).get(source.id) ?? 0) + clip.inS;
 	const name = exportFileName(index + 1, all.length, clock, all[index].tags);
-	return { clip, source, output: join(paths.clips, exportFolder(game), name) };
+	return { clip, source, output: join(lib.clips, exportFolder(game), name) };
 }
 
-async function runExport(clipId: number, mode: ExportMode): Promise<void> {
-	const target = exportTarget(clipId);
+async function runExport(lib: Library, clipId: number, mode: ExportMode, signal: AbortSignal): Promise<void> {
+	const target = exportTarget(lib, clipId);
 	if (!target) {
 		state.exportState.delete(clipId);
 		return;
@@ -166,26 +186,32 @@ async function runExport(clipId: number, mode: ExportMode): Promise<void> {
 	let error = 'not run';
 	for (const encoder of encoders) {
 		const args = exportArgs({ input: source.path, output: part, inS: clip.inS, outS: clip.outS, fps: source.fps, mode, encoder });
-		const result = await runFfmpeg(args, clip.outS - clip.inS, (f) => {
-			if (state.running) state.running.fraction = f;
-		});
+		const result = await runFfmpeg(
+			args,
+			clip.outS - clip.inS,
+			(f) => {
+				if (state.running) state.running.fraction = f;
+			},
+			signal
+		);
 		if (result.ok) {
 			error = '';
 			break;
 		}
 		error = result.error;
+		if (signal.aborted) break;
 	}
 	if (error) {
 		await rm(part, { force: true });
-		state.exportState.set(clipId, { mode, status: 'failed', error });
+		if (!signal.aborted) state.exportState.set(clipId, { mode, status: 'failed', error });
 		return;
 	}
 	await rename(part, output);
-	const previous = db.select().from(exports).where(eq(exports.clipId, clipId)).all();
+	const previous = lib.db.select().from(exports).where(eq(exports.clipId, clipId)).all();
 	for (const old of previous) {
-		if (old.path !== output && old.path.startsWith(paths.clips)) await rm(old.path, { force: true });
+		if (old.path !== output && old.path.startsWith(lib.clips)) await rm(old.path, { force: true });
 	}
-	db.transaction((tx) => {
+	lib.db.transaction((tx) => {
 		tx.delete(exports).where(eq(exports.clipId, clipId)).run();
 		tx.insert(exports).values({ clipId, path: output, mode }).run();
 	});

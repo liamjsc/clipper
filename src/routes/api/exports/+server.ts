@@ -10,7 +10,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const body = await readJson(request);
 	const mode = body.mode as ExportMode;
 	if (!EXPORT_MODES.includes(mode)) error(400, 'Mode is copy or encode');
-	const inGame = db
+	const inGame = db()
 		.select({ id: clips.id })
 		.from(clips)
 		.where(eq(clips.gameId, Number(body.gameId)))

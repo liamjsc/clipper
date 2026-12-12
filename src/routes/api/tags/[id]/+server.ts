@@ -5,7 +5,7 @@ import { clipTags, db, players } from '$lib/server/db/index';
 import type { RequestHandler } from './$types';
 
 function find(id: string) {
-	const tag = db.select().from(clipTags).where(eq(clipTags.id, Number(id))).get();
+	const tag = db().select().from(clipTags).where(eq(clipTags.id, Number(id))).get();
 	if (!tag) error(404, 'No such tag');
 	return tag;
 }
@@ -22,15 +22,15 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	}
 	if ('playerId' in body) {
 		const playerId = optionalId(body.playerId);
-		if (playerId && !db.select({ id: players.id }).from(players).where(eq(players.id, playerId)).get()) {
+		if (playerId && !db().select({ id: players.id }).from(players).where(eq(players.id, playerId)).get()) {
 			error(404, 'No such player');
 		}
 		patch.playerId = playerId;
 	}
-	return json(db.update(clipTags).set(patch).where(eq(clipTags.id, tag.id)).returning().get());
+	return json(db().update(clipTags).set(patch).where(eq(clipTags.id, tag.id)).returning().get());
 };
 
 export const DELETE: RequestHandler = ({ params }) => {
-	db.delete(clipTags).where(eq(clipTags.id, find(params.id).id)).run();
+	db().delete(clipTags).where(eq(clipTags.id, find(params.id).id)).run();
 	return new Response(null, { status: 204 });
 };

@@ -7,7 +7,7 @@ import { gameClips, gameSources } from '$lib/server/queries';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const game = db.select().from(games).where(eq(games.id, Number(params.id))).get();
+	const game = db().select().from(games).where(eq(games.id, Number(params.id))).get();
 	if (!game) error(404, 'No such game');
 	const sources = gameSources(game.id);
 	const source = sources.find((s) => s.id === Number(params.sid));
@@ -33,6 +33,6 @@ export const load: PageServerLoad = async ({ params }) => {
 		})),
 		sprite,
 		clips: gameClips(game.id, sources.map((s) => s.id)),
-		players: db.select().from(players).all()
+		players: db().select().from(players).all()
 	};
 };

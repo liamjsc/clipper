@@ -1,10 +1,24 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { deserialize, enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import FolderBrowser from '$lib/components/FolderBrowser.svelte';
 	import { formatBytes, formatFps, formatGameDate, formatRecorded } from '$lib/format';
 	import { formatClock } from '$lib/timecode';
 
-	let { data } = $props();
+	let { data, form } = $props();
+
+	let browsing = $state<'library' | null>(null);
+
+	/** Runs one of this page's form actions from script. Throws the action's error message. */
+	async function act(action: string, fields: Record<string, string>) {
+		const body = new FormData();
+		for (const [key, value] of Object.entries(fields)) body.set(key, value);
+		const res = await fetch(`?/${action}`, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+		const result = deserialize(await res.text());
+		if (result.type === 'failure') throw new Error(String(result.data?.error ?? 'That didn’t work.'));
+		if (result.type === 'error') throw new Error(result.error?.message ?? 'That didn’t work.');
+		await invalidateAll();
+	}
 
 	const submit = (e: Event) => (e.currentTarget as HTMLElement).closest('form')?.requestSubmit();
 
@@ -34,7 +48,13 @@
 	<div class="head">
 		<div>
 			<h1>Library</h1>
-			<p class="soft mono">{data.library}</p>
+			<p class="where">
+				<span class="mono soft">{data.library.root}</span>
+				<button class="btn small" onclick={() => (browsing = 'library')}>Change</button>
+			</p>
+			{#if data.library.pinned}
+				<p class="faint note">Set by <code>CLIPPER_LIBRARY</code>, so a change here lasts until clipper restarts.</p>
+			{/if}
 		</div>
 		<form method="POST" action="?/rescan" use:enhance>
 			<button class="btn">Rescan raw/</button>
@@ -49,6 +69,21 @@
 		</p>
 	{/if}
 
+	{#if browsing === 'library'}
+		<FolderBrowser
+			mode="folder"
+			title="Choose the library folder"
+			hint="clipper keeps its database, proxies, and exports here. Your footage can live anywhere."
+			onchoose={async (path) => {
+				await act('useLibrary', { path });
+				browsing = null;
+			}}
+			onclose={() => (browsing = null)}
+		/>
+	{/if}
+
+	{#if form?.error}<p class="banner">{form.error}</p>{/if}
+
 	{#each data.imported.failed as f (f.fileName)}
 		<p class="banner">Couldn't read <span class="mono">{f.fileName}</span>: {f.error}</p>
 	{/each}
@@ -56,7 +91,7 @@
 	{#if data.games.length === 0}
 		<div class="empty">
 			<p>No footage yet.</p>
-			<p class="soft">Copy a game's GoPro files into <span class="mono">{data.library}/raw</span>, then press Rescan.</p>
+			<p class="soft">Copy a game's GoPro files into <span class="mono">{data.library.root}/raw</span>, then press Rescan.</p>
 		</div>
 	{/if}
 
@@ -148,6 +183,8 @@
 	}
 	.head { display: flex; justify-content: space-between; align-items: end; }
 	h1 { font-size: 20px; }
+	.where { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+	.note { font-size: 12px; margin-top: 4px; }
 	.empty { padding: 40px; text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius); }
 	.game {
 		border: 1px solid var(--line);

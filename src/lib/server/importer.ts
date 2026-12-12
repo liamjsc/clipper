@@ -5,8 +5,8 @@ import { promisify } from 'node:util';
 import { gameDate, pickGame } from '../games.ts';
 import { chapterInfo, isVideoFile, type ChapterInfo } from '../gopro.ts';
 import { parseProbe, type Probe } from '../probe.ts';
-import { db, games, sources } from './db/index.ts';
-import { FFPROBE, paths } from './library.ts';
+import { games, sources } from './db/index.ts';
+import { FFPROBE, library } from './library.ts';
 
 const run = promisify(execFile);
 
@@ -22,14 +22,15 @@ async function probe(path: string): Promise<Probe> {
 }
 
 async function scan(): Promise<ImportResult> {
+	const { db, raw } = library();
 	const known = new Set(db.select({ path: sources.path }).from(sources).all().map((s) => s.path));
-	const names = (await readdir(paths.raw)).filter(isVideoFile).sort();
-	const fresh = names.filter((n) => !known.has(join(paths.raw, n)));
+	const names = (await readdir(raw)).filter(isVideoFile).sort();
+	const fresh = names.filter((n) => !known.has(join(raw, n)));
 
 	const failed: ImportResult['failed'] = [];
 	const probed: { fileName: string; path: string; info: Probe; recordedAt: string; chapter: ChapterInfo }[] = [];
 	for (const fileName of fresh) {
-		const path = join(paths.raw, fileName);
+		const path = join(raw, fileName);
 		try {
 			const info = await probe(path);
 			const recordedAt = info.recordedAt ?? (await stat(path)).mtime.toISOString();
@@ -85,4 +86,9 @@ export function importRaw(): Promise<ImportResult> {
 		state.clipperImport = undefined;
 	});
 	return state.clipperImport;
+}
+
+/** Resolves once no scan is running. */
+export async function importSettled(): Promise<void> {
+	await state.clipperImport?.catch(() => undefined);
 }

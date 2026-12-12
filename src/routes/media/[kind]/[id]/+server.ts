@@ -22,7 +22,7 @@ const TYPES: Record<string, string> = {
 
 export const GET: RequestHandler = async ({ params, request }) => {
 	const pick = FILES[params.kind];
-	const source = db.select().from(sources).where(eq(sources.id, Number(params.id))).get();
+	const source = db().select().from(sources).where(eq(sources.id, Number(params.id))).get();
 	const path = pick && source ? pick(source) : null;
 	if (!path) error(404, 'Not found');
 	const info = await stat(path).catch(() => null);

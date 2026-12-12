@@ -13,11 +13,16 @@ process.once('exit', () => {
 
 /**
  * Runs ffmpeg at low CPU priority so a proxy encode never starves the scrubber, reporting
- * progress as a fraction of `durationS`.
+ * progress as a fraction of `durationS`. Aborting `signal` kills it.
  */
-export function runFfmpeg(args: string[], durationS: number, onFraction: (f: number) => void): Promise<RunResult> {
+export function runFfmpeg(
+	args: string[],
+	durationS: number,
+	onFraction: (f: number) => void,
+	signal: AbortSignal
+): Promise<RunResult> {
 	return new Promise((resolve) => {
-		const child = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+		const child = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'], signal });
 		live.add(child);
 		try {
 			if (child.pid) setPriority(child.pid, 10);

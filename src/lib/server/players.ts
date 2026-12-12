@@ -17,7 +17,7 @@ export function parsePlayer(raw: Record<string, unknown>): PlayerInput {
 
 /** Saves a player. A hotkey already held by someone else moves to this player. */
 export function savePlayer(input: PlayerInput, id?: number): Player {
-	return db.transaction((tx) => {
+	return db().transaction((tx) => {
 		if (input.hotkey) tx.update(players).set({ hotkey: null }).where(eq(players.hotkey, input.hotkey)).run();
 		return id
 			? tx.update(players).set(input).where(eq(players.id, id)).returning().get()
