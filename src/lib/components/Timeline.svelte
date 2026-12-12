@@ -126,7 +126,7 @@
 		else if (drag.kind === 'mark') onmark(drag.which, frame);
 		else if (resized) {
 			resized = drag.which === 'in' ? { ...resized, in: Math.min(frame, resized.out - 1) } : { ...resized, out: Math.max(frame, resized.in + 1) };
-			player.scrubTo(resized[drag.which]);
+			player.scrubEdge(resized[drag.which]);
 		}
 	}
 

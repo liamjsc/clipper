@@ -38,6 +38,8 @@
 	let tagStep = $state.raw<TagStep>(IDLE);
 	/** The quick-add field's text. A failed add keeps it, so Enter retries. */
 	let newName = $state('');
+	/** The clip playing over and over: the clip `loop` last started, until it is no longer the selected clip. */
+	let looping = $state<number | null>(null);
 
 	type ClipRow = (typeof data.clips)[number];
 	type PlayerRow = (typeof data.players)[number];
@@ -98,7 +100,8 @@
 		if (isRange(marks)) return { text: 'In and out set. Enter saves a new clip, Esc clears.', tone: 'info' };
 		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
 		if (selected !== null) {
-			return { text: `Clip ${numberOf(selected)} selected. ${actionKeys} tag it, E edits its span, Del deletes, Esc deselects.`, tone: 'info' };
+			const state = looping === selected ? 'looping, K pauses' : 'selected';
+			return { text: `Clip ${numberOf(selected)} ${state}. ${actionKeys} tag it, E edits its span, Del deletes, Esc deselects.`, tone: 'info' };
 		}
 		const n = here.length;
 		const count = n === 0 ? 'No clips in this file yet' : `${n} ${n === 1 ? 'clip' : 'clips'} in this file, all saved`;
@@ -112,12 +115,46 @@
 			const query = page.url.searchParams;
 			const clip = data.clips.find((c) => c.id === Number(query.get('clip')));
 			if (!clip) return;
-			select(clip);
-			if (query.get('edit')) edit();
-			if (query.get('play')) player.playRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
+			if (!query.get('edit')) loop(clip);
+			else {
+				select(clip);
+				edit();
+			}
 		});
 		return detach;
 	});
+
+	/** Selects a clip and plays it in a loop, in to out. A clip in another file opens that file, where it loops. */
+	function loop(clip: ClipRow) {
+		select(clip);
+		if (clip.sourceId !== source.id) return;
+		looping = clip.id;
+		player.loopRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
+	}
+
+	/**
+	 * The loop follows its clip's span when the clip is resized, and stops (pausing playback) once
+	 * the clip is no longer the selected one: Esc, another clip, E, a new clip saved, or a delete.
+	 */
+	$effect(() => {
+		if (looping === null) return;
+		const clip = focus.kind === 'selected' && focus.id === looping ? data.clips.find((c) => c.id === looping) : undefined;
+		untrack(() => {
+			if (clip) player.setLoop(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
+			else {
+				looping = null;
+				player.endLoop();
+				player.pause();
+			}
+		});
+	});
+
+	/** J and L shuttle out of the loop and keep the clip selected. */
+	function shuttle(key: 'j' | 'l') {
+		looping = null;
+		player.endLoop();
+		player.press(key);
+	}
 
 	/** Keeps the selected clip's row, which holds the tag palette, in view in the clip panel. */
 	$effect(() => {
@@ -327,15 +364,6 @@
 		say(`Clip ${n} now ${formatTimecode(inFrame, fps)} to ${formatTimecode(outFrame, fps)}.`);
 	}
 
-	function play(clip: ClipRow) {
-		if (clip.sourceId !== source.id) {
-			goto(`${clipUrl(clip)}&play=1`);
-			return;
-		}
-		select(clip);
-		player.playRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
-	}
-
 	function deselect() {
 		settleTag();
 		if (editing !== null) marks = NO_MARKS;
@@ -506,9 +534,9 @@
 
 	const keys: Record<string, (e: KeyboardEvent) => void> = {
 		' ': (e) => e.repeat || player.press('k'),
-		j: (e) => e.repeat || player.press('j'),
+		j: (e) => e.repeat || shuttle('j'),
 		k: (e) => e.repeat || player.press('k'),
-		l: (e) => e.repeat || player.press('l'),
+		l: (e) => e.repeat || shuttle('l'),
 		ArrowLeft: (e) => player.step(e.shiftKey ? -second : -1),
 		ArrowRight: (e) => player.step(e.shiftKey ? second : 1),
 		ArrowUp: () => player.step(10 * second),
@@ -618,7 +646,7 @@
 				{flash}
 				onselect={(id) => {
 					const clip = data.clips.find((c) => c.id === id);
-					if (clip) select(clip);
+					if (clip) loop(clip);
 				}}
 				onresize={resize}
 				onmark={(which, frame) => {
@@ -734,8 +762,8 @@
 				{@const cfps = chapterOf(clip.sourceId)?.fps ?? fps}
 				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
 					<div class="row">
-						<button class="play" aria-label="Play clip {i + 1}" onmousedown={(e) => e.preventDefault()} onclick={() => play(clip)}>▶</button>
-						<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : select(clip))}>
+						<button class="play" aria-label="Play clip {i + 1}" onmousedown={(e) => e.preventDefault()} onclick={() => loop(clip)}>▶</button>
+						<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : loop(clip))}>
 							<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
 							<span class="meta">
 								<span class="n mono">{i + 1}</span>

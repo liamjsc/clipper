@@ -18,6 +18,8 @@ export class Player {
 	scrubbing = $state(false);
 
 	#video: Seekable | null = null;
+	/** The span [from, to) that 1x playback wraps around and scrubbing stays inside, while a clip loops. */
+	#loop: { from: number; to: number } | null = null;
 	#target: number | null = null;
 	#inFlight = false;
 	#raf = 0;
@@ -94,7 +96,14 @@ export class Player {
 		this.scrubbing = true;
 	}
 
+	/** Moves the playhead while dragging. While a clip loops, it stays inside the loop. */
 	scrubTo(frame: number): void {
+		const loop = this.#loop;
+		this.#moveTo(loop ? Math.max(loop.from, Math.min(loop.to - 1, frame)) : frame);
+	}
+
+	/** Shows the frame at a dragged band edge, which may be outside the loop. */
+	scrubEdge(frame: number): void {
 		this.#moveTo(frame);
 	}
 
@@ -104,21 +113,26 @@ export class Player {
 		this.#flush();
 	}
 
-	/** Plays [from, to) once at 1x, then stops on the clip's last frame. */
-	playRange(from: number, to: number): void {
-		const v = this.#video;
-		if (!v) return;
+	/**
+	 * Plays [from, to) at 1x from `from`, over and over, until `endLoop`. K pauses it and K plays it
+	 * again from the current frame, and scrubbing stays inside it.
+	 */
+	loopRange(from: number, to: number): void {
+		this.#loop = { from, to };
 		this.seek(from);
 		this.#apply({ kind: 'forward', rate: 1 });
-		const stop = () => {
-			if (this.transport.kind !== 'forward') return;
-			if (this.frame >= to - 1) {
-				this.seek(to - 1);
-				return;
-			}
-			this.#raf = requestAnimationFrame(stop);
-		};
-		this.#raf = requestAnimationFrame(stop);
+	}
+
+	/** Moves the loop's ends, as when its clip is resized, without seeking or playing. */
+	setLoop(from: number, to: number): void {
+		if (this.#loop) this.#loop = { from, to };
+	}
+
+	/** Stops looping and pauses. */
+	endLoop(): void {
+		if (!this.#loop) return;
+		this.#loop = null;
+		this.pause();
 	}
 
 	#moveTo(frame: number): void {
@@ -145,6 +159,7 @@ export class Player {
 		if (next.kind === 'forward' && next.rate === 1) {
 			v.playbackRate = 1;
 			if (v.paused) v.play().catch(() => (this.transport = { kind: 'paused' }));
+			if (this.#loop) this.#wrap();
 			return;
 		}
 		if (!v.paused) {
@@ -152,6 +167,20 @@ export class Player {
 			this.frame = this.shown;
 		}
 		if (next.kind !== 'paused') this.#walk(next.kind === 'forward' ? next.rate : -next.rate);
+	}
+
+	/**
+	 * While a loop plays, goes back to its first frame once its last frame is on screen, so the
+	 * frame after the clip never shows. A seek in flight is waited out, so one wrap seeks once.
+	 */
+	#wrap(): void {
+		const tick = () => {
+			const loop = this.#loop;
+			if (!loop || this.transport.kind !== 'forward') return;
+			if (!this.#inFlight && this.frame >= loop.to - 1) this.#moveTo(loop.from);
+			this.#raf = requestAnimationFrame(tick);
+		};
+		this.#raf = requestAnimationFrame(tick);
 	}
 
 	/**
