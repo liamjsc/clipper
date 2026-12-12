@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { exportArgs, progressSeconds, proxyArgs, spriteArgs, spriteIndex } from './ffmpeg.ts';
+import {
+	concatList,
+	exportArgs,
+	filterValue,
+	progressSeconds,
+	proxyArgs,
+	reelClipArgs,
+	reelConcatArgs,
+	reelTitleArgs,
+	spriteArgs,
+	spriteIndex,
+	titleFontSize
+} from './ffmpeg.ts';
 
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 
@@ -95,5 +107,84 @@ describe('progressSeconds', () => {
 		const chunk = 'frame=10\nout_time_us=1500000\nprogress=continue\nframe=20\nout_time_us=3250000\nprogress=continue\n';
 		expect(progressSeconds(chunk)).toBe(3.25);
 		expect(progressSeconds('frame=1\n')).toBeNull();
+	});
+});
+
+describe('filterValue', () => {
+	it('escapes for the option and then for the filtergraph, as ffmpeg-filters shows', () => {
+		expect(filterValue("this is a 'string': may contain one, or more, special characters")).toBe(
+			"this is a \\\\\\'string\\\\\\'\\\\: may contain one\\, or more\\, special characters"
+		);
+		expect(filterValue('Andrew Steal 2')).toBe('Andrew Steal 2');
+		expect(filterValue('[a];b')).toBe('\\[a\\]\\;b');
+	});
+});
+
+describe('reelClipArgs', () => {
+	const base = { input: '/r/GX010092.MP4', output: '/t/001.mov', inS: 262.095, outS: 270.036, fps: 30000 / 1001, encoder: 'libx264' as const, font: '/f/Arial Bold.ttf' };
+
+	it('seeks to the in frame and writes whole 30 fps frames with audio of the same length', () => {
+		const args = reelClipArgs({ ...base, caption: null, audio: 'source' });
+		expect(after(args, '-ss')).toBe('262.095166');
+		expect(args.indexOf('-ss')).toBeLessThan(args.indexOf('-i'));
+		expect(after(args, '-frames:v')).toBe('238');
+		expect(after(args, '-t')).toBe('7.933333');
+		expect(args.filter((a, i) => args[i - 1] === '-map')).toEqual(['0:v:0', '0:a:0']);
+		expect(after(args, '-c:a')).toBe('pcm_s16le');
+		expect(after(args, '-ar')).toBe('48000');
+		expect(after(args, '-vf')).toMatch(/^fps=30,scale=1920:1080:force_original_aspect_ratio=decrease:out_range=tv,pad=1920:1080/);
+		expect(after(args, '-crf')).toBe('18');
+		expect(after(args, '-preset')).toBe('fast');
+		expect(after(args, '-color_range')).toBe('tv');
+		expect(after(args, '-f')).toBe('mov');
+	});
+
+	it('burns the caption in the lower left for its first two seconds', () => {
+		const vf = after(reelClipArgs({ ...base, caption: "Dan's Score 1", audio: 'source' }), '-vf');
+		expect(vf).toContain("drawtext=fontfile=/f/Arial Bold.ttf:expansion=none:text=Dan\\\\\\'s Score 1:");
+		expect(vf).toContain('x=64:y=h-th-72');
+		expect(vf).toContain('enable=lt(t\\,2)');
+	});
+
+	it('fills a source with no audio with silence, and leaves audio out when asked', () => {
+		const silent = reelClipArgs({ ...base, caption: null, audio: 'silence' });
+		expect(silent).toContain('anullsrc=r=48000:cl=stereo');
+		expect(silent.filter((a, i) => silent[i - 1] === '-map')).toEqual(['0:v:0', '1:a:0']);
+		const none = reelClipArgs({ ...base, caption: null, audio: 'none' });
+		expect(none).toContain('-an');
+		expect(none).not.toContain('-c:a');
+	});
+});
+
+describe('reelTitleArgs', () => {
+	it('draws the name and dates on a dark 2.5 s card with silent audio', () => {
+		const args = reelTitleArgs({ name: 'Thursday run highlights', dates: 'Thursday, July 9, 2026', output: '/t/000.mov', audio: true, encoder: 'h264_videotoolbox', font: '/f/a.ttf' });
+		expect(args).toContain('color=c=0x0b0c0e:s=1920x1080:r=30');
+		expect(after(args, '-frames:v')).toBe('75');
+		expect(after(args, '-t')).toBe('2.500000');
+		expect(after(args, '-vf')).toContain('text=Thursday run highlights:fontsize=96');
+		expect(after(args, '-vf')).toContain('text=Thursday\\, July 9\\, 2026:fontsize=40');
+		expect(after(args, '-c:v')).toBe('h264_videotoolbox');
+	});
+
+	it('shrinks a long name to fit', () => {
+		expect(titleFontSize('Andrew highlights')).toBe(96);
+		expect(titleFontSize('Andrew, Ben & Dan highlights · Friday afternoon run')).toBe(54);
+	});
+});
+
+describe('reelConcatArgs', () => {
+	it('copies video and encodes the audio once', () => {
+		const args = reelConcatArgs({ list: '/t/list.txt', output: '/l/reels/a.part.mp4', audio: true });
+		expect(after(args, '-f')).toBe('concat');
+		expect(after(args, '-c:v')).toBe('copy');
+		expect(after(args, '-c:a')).toBe('aac');
+		expect(after(args, '-b:a')).toBe('160k');
+		expect(after(args, '-movflags')).toBe('+faststart');
+		expect(reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: false })).not.toContain('-c:a');
+	});
+
+	it('quotes each part path for the list', () => {
+		expect(concatList(['/t/000.mov', "/t/it's.mov"])).toBe("file '/t/000.mov'\nfile '/t/it'\\''s.mov'\n");
 	});
 });

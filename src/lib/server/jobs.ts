@@ -6,14 +6,16 @@ import { exportFileName, exportFolder } from '../exportName.ts';
 import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
 import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
-import { clips, exports, sessions, sources, type Source } from './db/index.ts';
+import { clips, exports, reels, sessions, sources, type Source } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { library, type Library } from './library.ts';
 import { sessionClips, sessionSources } from './queries.ts';
+import { renderReel } from './render.ts';
 
-type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode };
+type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode } | { kind: 'reel'; reelId: number };
 
-export type Running = { kind: Job['kind']; id: number; fraction: number };
+/** The running job. A reel also says which of its parts is encoding. */
+export type Running = { kind: Job['kind']; id: number; fraction: number; part?: number; parts?: number };
 
 type State = {
 	running: Running | null;
@@ -56,9 +58,17 @@ export function queueExports(clipIds: number[], mode: ExportMode): void {
 	pump();
 }
 
+/** Stops a reel's render if it is the running job. Its row decides what happens next: a queued reel renders again. */
+export async function stopReel(reelId: number): Promise<void> {
+	if (state.running?.kind === 'reel' && state.running.id === reelId) await state.stop?.();
+}
+
+/** Exports first, then reels, then proxies, each in the order they were asked for. */
 function takeNext(lib: Library): Job | null {
 	const exp = state.exportQueue.shift();
 	if (exp) return { kind: 'export', ...exp };
+	const reel = lib.db.select({ id: reels.id }).from(reels).where(eq(reels.status, 'queued')).orderBy(asc(reels.id)).get();
+	if (reel) return { kind: 'reel', reelId: reel.id };
 	const source = lib.db
 		.select()
 		.from(sources)
@@ -78,8 +88,15 @@ export function pump(): void {
 	const job = takeNext(lib);
 	if (!job) return;
 	const abort = new AbortController();
-	state.running = { kind: job.kind, id: job.kind === 'proxy' ? job.source.id : job.clipId, fraction: 0 };
-	const done = (job.kind === 'proxy' ? runProxy(lib, job.source, abort.signal) : runExport(lib, job.clipId, job.mode, abort.signal))
+	const running: Running = { kind: job.kind, id: job.kind === 'proxy' ? job.source.id : job.kind === 'export' ? job.clipId : job.reelId, fraction: 0 };
+	state.running = running;
+	const work =
+		job.kind === 'proxy'
+			? runProxy(lib, job.source, abort.signal)
+			: job.kind === 'export'
+				? runExport(lib, job.clipId, job.mode, abort.signal)
+				: renderReel(lib, job.reelId, abort.signal, (fraction, part, parts) => Object.assign(running, { fraction, part, parts }));
+	const done = work
 		.catch((e) => console.error('clipper job failed', e))
 		.finally(() => {
 			state.running = null;

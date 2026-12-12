@@ -19,6 +19,7 @@ export type Library = {
 	proxy: string;
 	thumbs: string;
 	clips: string;
+	reels: string;
 	db: Db;
 	close: () => void;
 };
@@ -30,7 +31,13 @@ export const PINNED = Boolean(process.env.CLIPPER_LIBRARY);
 
 /** Creates whatever is missing at `root`, opens its database, and runs new migrations. */
 export function openLibrary(root: string): Library {
-	const dirs = { raw: join(root, 'raw'), proxy: join(root, 'proxy'), thumbs: join(root, 'thumbs'), clips: join(root, 'clips') };
+	const dirs = {
+		raw: join(root, 'raw'),
+		proxy: join(root, 'proxy'),
+		thumbs: join(root, 'thumbs'),
+		clips: join(root, 'clips'),
+		reels: join(root, 'reels')
+	};
 	for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
 	const sqlite = new Database(join(root, 'clipper.db'));
 	try {
@@ -44,8 +51,9 @@ export function openLibrary(root: string): Library {
 			db.insert(schema.folders).values({ path: dirs.raw }).onConflictDoNothing().run();
 			sqlite.pragma('user_version = 1');
 		}
-		// No job runs on a library that is just opening, so a running proxy was cut off.
+		// No job runs on a library that is just opening, so a running proxy or reel was cut off.
 		db.update(schema.sources).set({ proxyStatus: 'pending' }).where(eq(schema.sources.proxyStatus, 'running')).run();
+		db.update(schema.reels).set({ status: 'queued', progress: 0 }).where(eq(schema.reels.status, 'rendering')).run();
 		return { root, ...dirs, db, close: () => sqlite.close() };
 	} catch (e) {
 		sqlite.close();

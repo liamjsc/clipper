@@ -1,4 +1,5 @@
 import type { ExportMode } from './domain.ts';
+import { CAPTION_S, partFrames, REEL_FPS, TITLE_S } from './reels.ts';
 
 export const ENCODERS = ['libx264', 'h264_videotoolbox'] as const;
 export type Encoder = (typeof ENCODERS)[number];
@@ -114,6 +115,145 @@ export function exportArgs(o: {
 		...maps,
 		...encode, '-pix_fmt', 'yuv420p',
 		'-c:a', 'copy',
+		...MP4,
+		o.output
+	];
+}
+
+/** VideoToolbox first: on an M1 Pro it encoded a reel part 1.2 to 1.4 times faster than libx264 at the same SSIM. */
+export const REEL_ENCODERS: readonly Encoder[] = ['h264_videotoolbox', 'libx264'];
+
+const reelCodec: Record<Encoder, string[]> = {
+	libx264: ['-c:v', 'libx264', '-crf', '18', '-preset', 'fast'],
+	h264_videotoolbox: ['-c:v', 'h264_videotoolbox', '-q:v', '75']
+};
+
+export const REEL_FONT = '/System/Library/Fonts/Supplemental/Arial Bold.ttf';
+
+/**
+ * Every part of a reel is 1080p30 limited-range BT.709 H.264 with 48 kHz stereo PCM, whatever
+ * its source. The parts then share their H.264 parameter sets, so the concat can copy the video,
+ * and the audio is one continuous run of samples that the concat encodes to AAC once.
+ */
+const REEL_FIT = `fps=${REEL_FPS},scale=1920:1080:force_original_aspect_ratio=decrease:out_range=tv,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
+const REEL_COLOR = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
+const REEL_PCM = ['-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2'];
+const SILENCE = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
+
+/** A filter option's value escaped for the option, then for the filtergraph (ffmpeg-filters, "Notes on filtergraph escaping"). */
+export function filterValue(s: string): string {
+	return s.replace(/[\\':]/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+}
+
+function drawtext(o: Record<string, string | number>): string {
+	return `drawtext=${Object.entries(o)
+		.map(([k, v]) => `${k}=${filterValue(String(v))}`)
+		.join(':')}`;
+}
+
+/** Where a reel part's audio comes from: the clip's source, generated silence (a source with no audio), or nowhere. */
+export type PartAudio = 'source' | 'silence' | 'none';
+
+function partAudio(audio: PartAudio, frames: number, from: string): string[] {
+	if (audio === 'none') return ['-an'];
+	return ['-map', from, '-af', 'aresample=48000,apad', ...REEL_PCM, '-t', (frames / REEL_FPS).toFixed(6)];
+}
+
+/**
+ * One clip of a reel, cut from the original. It seeks to the start of the in frame (truncated to
+ * the microsecond, as exact exports do) and writes whole 30 fps frames, so the part starts on the
+ * padded in point and its audio and video are the same length. A caption names the clip in the
+ * lower left for its first seconds.
+ */
+export function reelClipArgs(o: {
+	input: string;
+	output: string;
+	inS: number;
+	outS: number;
+	fps: number;
+	caption: string | null;
+	audio: PartAudio;
+	encoder: Encoder;
+	font: string;
+}): string[] {
+	const frames = partFrames(o.inS, o.outS);
+	const start = Math.floor((Math.round(o.inS * o.fps) / o.fps) * 1e6) / 1e6;
+	const caption = o.caption
+		? [
+				drawtext({
+					fontfile: o.font,
+					expansion: 'none',
+					text: o.caption,
+					fontsize: 52,
+					fontcolor: 'white',
+					x: 64,
+					y: 'h-th-72',
+					box: 1,
+					boxcolor: 'black@0.55',
+					boxborderw: 18,
+					enable: `lt(t,${CAPTION_S})`
+				})
+			]
+		: [];
+	return [
+		...COMMON,
+		'-ss', start.toFixed(6),
+		'-i', o.input,
+		...(o.audio === 'silence' ? SILENCE : []),
+		'-map', '0:v:0',
+		'-vf', [REEL_FIT, ...caption].join(','),
+		...reelCodec[o.encoder], ...REEL_COLOR,
+		'-frames:v', String(frames),
+		...partAudio(o.audio, frames, o.audio === 'silence' ? '1:a:0' : '0:a:0'),
+		'-f', 'mov',
+		o.output
+	];
+}
+
+/** The title's size: 96 px, smaller for a long name so it fits the frame. */
+export function titleFontSize(name: string): number {
+	return Math.max(40, Math.min(96, Math.floor(1680 / (0.6 * Math.max(1, name.length)))));
+}
+
+/** The title card: the reel's name and its dates on the app's dark background for TITLE_S seconds. */
+export function reelTitleArgs(o: { name: string; dates: string; output: string; audio: boolean; encoder: Encoder; font: string }): string[] {
+	const frames = TITLE_S * REEL_FPS;
+	const text = { fontfile: o.font, expansion: 'none', x: '(w-tw)/2' };
+	return [
+		...COMMON,
+		'-f', 'lavfi',
+		'-i', `color=c=0x0b0c0e:s=1920x1080:r=${REEL_FPS}`,
+		...(o.audio ? SILENCE : []),
+		'-map', '0:v:0',
+		'-vf',
+		[
+			'format=yuv420p',
+			'drawbox=x=912:y=400:w=96:h=6:color=0xffb224:t=fill',
+			drawtext({ ...text, text: o.name, fontsize: titleFontSize(o.name), fontcolor: 'white', y: '520-ascent' }),
+			drawtext({ ...text, text: o.dates, fontsize: 40, fontcolor: '0x9ba2ac', y: '600-ascent' })
+		].join(','),
+		...reelCodec[o.encoder], ...REEL_COLOR,
+		'-frames:v', String(frames),
+		...partAudio(o.audio ? 'source' : 'none', frames, '1:a:0'),
+		'-f', 'mov',
+		o.output
+	];
+}
+
+/** The concat demuxer's list: one quoted path per part. */
+export function concatList(paths: readonly string[]): string {
+	return paths.map((p) => `file '${p.replace(/'/g, "'\\''")}'\n`).join('');
+}
+
+/** Joins the parts: the video is copied, and the audio is encoded to AAC once over the whole reel. */
+export function reelConcatArgs(o: { list: string; output: string; audio: boolean }): string[] {
+	return [
+		...COMMON,
+		'-f', 'concat', '-safe', '0',
+		'-i', o.list,
+		'-map', '0:v:0',
+		'-c:v', 'copy',
+		...(o.audio ? ['-map', '0:a:0', '-c:a', 'aac', '-b:a', '160k'] : []),
 		...MP4,
 		o.output
 	];

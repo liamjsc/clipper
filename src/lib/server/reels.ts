@@ -1,6 +1,6 @@
-import { asc, desc } from 'drizzle-orm';
+import { asc, count, desc, eq } from 'drizzle-orm';
 import { reelDates, reelDuration, reelLines, reelName, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
-import { actions, db, players, sessions } from './db/index.ts';
+import { actions, db, players, reelClips, reels, sessions } from './db/index.ts';
 import { sessionOverview } from './queries.ts';
 
 /** The sessions, players, and actions a reel's name and filter chips draw on. */
@@ -50,3 +50,49 @@ export async function previewReel(spec: ReelSpec) {
 		dates: reelDates(lines.map((l) => l.clip.sessionStart))
 	};
 }
+
+/**
+ * Saves a reel (a new one, or `id` again) with `spec`, snapshots the clips and padded spans it
+ * renders, and queues it. Re-rendering takes a fresh snapshot from the filter.
+ */
+export async function queueReel(name: string, spec: ReelSpec, id?: number): Promise<{ id: number } | { error: string; status: number }> {
+	const { lines } = reelLines(spec, await reelCandidates());
+	if (lines.length === 0) return { error: 'No clips match this filter.', status: 400 };
+	const values = {
+		name: name.trim() || reelName(spec.filter, known()),
+		filter: spec.filter,
+		padBeforeS: spec.padBeforeS,
+		padAfterS: spec.padAfterS,
+		order: spec.order,
+		titleCard: spec.titleCard,
+		captions: spec.captions,
+		audio: spec.audio,
+		status: 'queued' as const,
+		progress: 0,
+		error: null
+	};
+	return db().transaction((tx) => {
+		let reelId = id;
+		if (reelId === undefined) reelId = tx.insert(reels).values(values).returning({ id: reels.id }).get().id;
+		else if (tx.update(reels).set(values).where(eq(reels.id, reelId)).run().changes === 0) return { error: 'No such reel', status: 404 };
+		tx.delete(reelClips).where(eq(reelClips.reelId, reelId)).run();
+		tx.insert(reelClips)
+			.values(lines.map((l, position) => ({ reelId: reelId!, clipId: l.clip.id, position, inS: l.inS, outS: l.outS })))
+			.run();
+		return { id: reelId };
+	});
+}
+
+/** Every reel, newest first, with how many clips its snapshot holds. */
+export function listReels() {
+	return db()
+		.select({ reel: reels, clips: count(reelClips.clipId) })
+		.from(reels)
+		.leftJoin(reelClips, eq(reelClips.reelId, reels.id))
+		.groupBy(reels.id)
+		.orderBy(desc(reels.id))
+		.all()
+		.map((r) => ({ ...r.reel, clips: r.clips }));
+}
+
+export type ReelRow = ReturnType<typeof listReels>[number];
