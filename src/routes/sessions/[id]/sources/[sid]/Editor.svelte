@@ -29,6 +29,7 @@
 	const NO_FOCUS: Focus = { kind: 'none' };
 
 	let video = $state<HTMLVideoElement>();
+	let panel = $state<HTMLElement>();
 	let marks = $state.raw<Marks>(NO_MARKS);
 	let focus = $state.raw<Focus>(NO_FOCUS);
 	let flash = $state<number | null>(null);
@@ -113,6 +114,12 @@
 			if (query.get('play')) player.playRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
 		});
 		return detach;
+	});
+
+	/** Keeps the selected clip's row, which holds the tag palette, in view in the clip panel. */
+	$effect(() => {
+		if (selected === null) return;
+		panel?.querySelector(`[data-clip-row="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
 	});
 
 	function say(text: string, tone: Status['tone'] = 'info') {
@@ -613,11 +620,56 @@
 				}}
 			/>
 
+			<dl class="keys" data-testid="keys">
+				<dt>Play</dt>
+				<dd>
+					<span><kbd>K</kbd><kbd>Space</kbd> play</span>
+					<span><kbd>J</kbd><kbd>L</kbd> shuttle</span>
+					<span><kbd>←</kbd><kbd>→</kbd> frame</span>
+					<span><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd> 1 s</span>
+					<span><kbd>↓</kbd><kbd>↑</kbd> 10 s</span>
+				</dd>
+				<dt>Mark</dt>
+				<dd>
+					<span><kbd>I</kbd><kbd>O</kbd> new clip</span>
+					<span><kbd>[</kbd><kbd>]</kbd> nudge</span>
+					<span><kbd>Enter</kbd> save</span>
+					<span><kbd>Esc</kbd> clear</span>
+				</dd>
+				<dt>Clip</dt>
+				<dd>
+					<span><kbd>E</kbd> edit selected</span>
+					<span><kbd>Del</kbd> delete</span>
+					<span><kbd>⌘</kbd><kbd>Z</kbd> undo</span>
+					<span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Z</kbd> redo</span>
+				</dd>
+			</dl>
+		{:else}
+			<div class="waiting">
+				{#if source.missing}
+					<p>This file is missing, and it has no scrubbing proxy.</p>
+					<p class="soft">
+						{#if source.missing === 'removed'}
+							Add its folder or the file back on the <a href="/">Library</a> page.
+						{:else}
+							Put it back at <span class="mono">{source.path}</span>, then open the <a href="/">Library</a> page.
+						{/if}
+						clipper rebuilds the proxy then. Its clips are kept.
+					</p>
+				{:else}
+					<p>The scrubbing proxy for this file is {source.proxyStatus}.</p>
+					<p class="soft">Progress shows on the <a href="/">Library</a> page.</p>
+				{/if}
+			</div>
+		{/if}
+	</section>
+
+	{#snippet tagbox()}
+		<div class="tagbox" data-testid="tagbox">
 			<div class="statusline">
 				<p class="status {status.tone}" data-testid="status">{status.text}</p>
 				{#if saved}<span class="saved" data-testid="saved">✓ Saved</span>{/if}
 			</div>
-
 			<div class="palette" data-testid="palette">
 				<div class="prow" class:live={tagStep.kind === 'idle' && selected !== null} data-row="actions">
 					<span class="plabel">Tag</span>
@@ -657,43 +709,12 @@
 					{/if}
 				</div>
 			</div>
+		</div>
+	{/snippet}
 
-			<ul class="legend">
-				<li><kbd>K</kbd><kbd>Space</kbd> play</li>
-				<li><kbd>J</kbd><kbd>L</kbd> shuttle</li>
-				<li><kbd>←</kbd><kbd>→</kbd> frame</li>
-				<li><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd> 1 s</li>
-				<li><kbd>↓</kbd><kbd>↑</kbd> 10 s</li>
-				<li><kbd>I</kbd><kbd>O</kbd> new clip</li>
-				<li><kbd>Enter</kbd> save</li>
-				<li><kbd>E</kbd> edit selected</li>
-				<li><kbd>[</kbd><kbd>]</kbd> nudge</li>
-				<li><kbd>Esc</kbd> clear</li>
-				<li><kbd>Del</kbd> delete</li>
-				<li><kbd>⌘</kbd><kbd>Z</kbd> undo</li>
-			</ul>
-		{:else}
-			<div class="waiting">
-				{#if source.missing}
-					<p>This file is missing, and it has no scrubbing proxy.</p>
-					<p class="soft">
-						{#if source.missing === 'removed'}
-							Add its folder or the file back on the <a href="/">Library</a> page.
-						{:else}
-							Put it back at <span class="mono">{source.path}</span>, then open the <a href="/">Library</a> page.
-						{/if}
-						clipper rebuilds the proxy then. Its clips are kept.
-					</p>
-				{:else}
-					<p>The scrubbing proxy for this file is {source.proxyStatus}.</p>
-					<p class="soft">Progress shows on the <a href="/">Library</a> page.</p>
-				{/if}
-			</div>
-		{/if}
-	</section>
-
-	<aside class="panel">
+	<aside class="panel" bind:this={panel}>
 		<h2>Clips <span class="faint">{data.clips.length}</span></h2>
+		{#if selected === null}{@render tagbox()}{/if}
 		<ol class="clips">
 			{#each data.clips as clip, i (clip.id)}
 				{@const cfps = chapterOf(clip.sourceId)?.fps ?? fps}
@@ -732,6 +753,7 @@
 							{/if}
 						</div>
 					{/if}
+					{#if clip.id === selected}{@render tagbox()}{/if}
 				</li>
 			{:else}
 				<li class="empty soft">No clips yet. Mark an in and an out, then press Enter.</li>
@@ -798,34 +820,39 @@
 	}
 	.save.shown { visibility: visible; }
 	.save kbd { background: none; border-color: var(--mark-ink); color: var(--mark-ink); }
-	.statusline {
-		display: flex;
-		gap: 12px;
+	/* The status line and the tag palette used to sit under the timeline. This block keeps their
+	   132 px, so the video keeps the size and place it had. */
+	.keys {
 		flex: none;
-	}
-	.saved, .row-saved { color: var(--ok); white-space: nowrap; }
-	.saved { font-size: 13px; line-height: 20px; }
-	.status {
-		flex: 1;
-		min-width: 0;
-		height: 20px;
-		font-size: 13px;
-		line-height: 20px;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.status.hint { color: var(--ink-faint); }
-	.status.error { color: var(--danger); }
-	.legend {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px 12px;
-		flex: none;
+		height: 132px;
+		margin: 0;
+		display: grid;
+		grid-template-columns: 44px 1fr;
+		align-content: start;
+		gap: 8px 12px;
+		padding-top: 4px;
 		font-size: 12px;
 		color: var(--ink-soft);
 	}
-	.legend kbd { margin-right: 2px; }
+	.keys dt { color: var(--ink-faint); line-height: 20px; }
+	.keys dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; line-height: 20px; }
+	.keys kbd { margin-right: 2px; }
+	.tagbox {
+		display: grid;
+		gap: 8px;
+		margin: 2px 6px 6px;
+		padding: 8px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-sm);
+		background: var(--surface);
+	}
+	.panel > .tagbox { margin: 0 0 10px; }
+	.statusline { display: flex; align-items: baseline; gap: 10px; }
+	.saved, .row-saved { color: var(--ok); white-space: nowrap; }
+	.saved { font-size: 12px; }
+	.status { flex: 1; min-width: 0; font-size: 13px; line-height: 18px; }
+	.status.hint { color: var(--ink-faint); }
+	.status.error { color: var(--danger); }
 	.waiting { margin: auto; text-align: center; }
 	.panel {
 		border-left: 1px solid var(--line);
@@ -869,14 +896,13 @@
 	.palette {
 		display: grid;
 		gap: 4px;
-		flex: none;
 	}
 	.prow {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 4px;
-		padding: 4px 6px;
+		padding: 4px;
 		border: 1px solid transparent;
 		border-radius: var(--radius-sm);
 		opacity: 0.6;
@@ -887,8 +913,8 @@
 		opacity: 1;
 	}
 	.plabel {
-		width: 48px;
-		font-size: 12px;
+		width: 100%;
+		font-size: 11px;
 		color: var(--ink-soft);
 	}
 	.pbtn {
