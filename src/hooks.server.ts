@@ -1,6 +1,6 @@
 import type { ServerInit } from '@sveltejs/kit';
-import { db } from '$lib/server/db/index';
+import { startJobs } from '$lib/server/jobs';
 
 export const init: ServerInit = () => {
-	void db;
+	startJobs();
 };

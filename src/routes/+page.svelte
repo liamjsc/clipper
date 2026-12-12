@@ -1,11 +1,33 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { formatBytes, formatFps, formatGameDate, formatRecorded } from '$lib/format';
 	import { formatClock } from '$lib/timecode';
 
 	let { data } = $props();
 
 	const submit = (e: Event) => (e.currentTarget as HTMLElement).closest('form')?.requestSubmit();
+
+	type Jobs = { running: { kind: string; id: number; fraction: number } | null; sources: { id: number; proxyStatus: string }[] };
+	let jobs = $state<Jobs | null>(null);
+
+	const busy = $derived(
+		data.games.some((g) => g.groups.some((gr) => gr.chapters.some((c) => c.proxyStatus === 'pending' || c.proxyStatus === 'running')))
+	);
+
+	$effect(() => {
+		if (!busy) return;
+		const timer = setInterval(async () => {
+			const next: Jobs = await fetch('/api/jobs').then((r) => r.json());
+			jobs = next;
+			const shown = new Map(data.games.flatMap((g) => g.groups.flatMap((gr) => gr.chapters.map((c) => [c.id, c.proxyStatus]))));
+			if (next.sources.some((s) => shown.get(s.id) !== s.proxyStatus)) await invalidateAll();
+		}, 1000);
+		return () => clearInterval(timer);
+	});
+
+	const percent = (id: number) =>
+		jobs?.running?.kind === 'proxy' && jobs.running.id === id ? Math.floor(jobs.running.fraction * 100) : 0;
 </script>
 
 <main class="library">
@@ -79,7 +101,22 @@
 									<td class="mono">{formatClock(s.durationS)}</td>
 									<td class="mono soft">{s.width}×{s.height} · {formatFps(s.fps)} fps · {s.codec}</td>
 									<td class="mono soft">{formatBytes(s.sizeBytes)}</td>
-									<td class="mono">{s.proxyStatus}</td>
+									<td class="mono proxy">
+										{#if s.proxyStatus === 'ready'}
+											<a class="btn small" href="/games/{game.id}/sources/{s.id}">Open ▸</a>
+										{:else if s.proxyStatus === 'running'}
+											<span class="bar"><span style:width="{percent(s.id)}%"></span></span>
+											<span class="pct">{percent(s.id)}%</span>
+										{:else if s.proxyStatus === 'failed'}
+											<form method="POST" action="?/retryProxy" use:enhance>
+												<input type="hidden" name="sourceId" value={s.id} />
+												<span class="failed" title={s.error}>failed</span>
+												<button class="btn small">Retry</button>
+											</form>
+										{:else}
+											<span class="faint">queued</span>
+										{/if}
+									</td>
 									<td>
 										<form method="POST" action="?/moveSource" use:enhance>
 											<input type="hidden" name="sourceId" value={s.id} />
@@ -136,4 +173,18 @@
 	td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
 	td select { max-width: 160px; height: 26px; }
 	.missing { margin-left: 6px; color: var(--danger); font-size: 11px; }
+	.proxy { white-space: nowrap; width: 150px; }
+	.proxy form { display: flex; gap: 6px; align-items: center; }
+	.bar {
+		display: inline-block;
+		width: 80px;
+		height: 6px;
+		border-radius: 3px;
+		background: var(--sunk);
+		vertical-align: middle;
+		overflow: hidden;
+	}
+	.bar span { display: block; height: 100%; background: var(--accent); transition: width 0.9s linear; }
+	.pct { margin-left: 6px; font-size: 12px; }
+	.failed { color: var(--danger); }
 </style>

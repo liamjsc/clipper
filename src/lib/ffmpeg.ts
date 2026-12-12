@@ -1,0 +1,121 @@
+import type { ExportMode } from './domain.ts';
+
+export const ENCODERS = ['libx264', 'h264_videotoolbox'] as const;
+export type Encoder = (typeof ENCODERS)[number];
+
+export const SPRITE = { columns: 10, tileWidth: 160, intervalS: 1 } as const;
+
+export type SpriteIndex = {
+	count: number;
+	columns: number;
+	tileWidth: number;
+	tileHeight: number;
+	intervalS: number;
+};
+
+/** One tile per started second: the first frame of each second. */
+export function spriteIndex(durationS: number, width: number, height: number): SpriteIndex {
+	const tileHeight = 2 * Math.round((SPRITE.tileWidth * height) / width / 2);
+	return {
+		count: Math.max(1, Math.ceil(durationS - 1e-6)),
+		columns: SPRITE.columns,
+		tileWidth: SPRITE.tileWidth,
+		tileHeight,
+		intervalS: SPRITE.intervalS
+	};
+}
+
+const COMMON = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-y'];
+
+const videoCodec: Record<Encoder, string[]> = {
+	libx264: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-sc_threshold', '0'],
+	h264_videotoolbox: ['-c:v', 'h264_videotoolbox', '-q:v', '60']
+};
+
+/**
+ * The 720p scrubbing proxy: a keyframe every 15 frames and no B-frames, so any seek decodes at
+ * most 14 frames.
+ */
+export function proxyArgs(o: { input: string; output: string; encoder: Encoder }): string[] {
+	return [
+		...COMMON,
+		'-i', o.input,
+		'-map', '0:v:0', '-map', '0:a:0?',
+		'-vf', "scale=-2:'min(720,ih)',format=yuv420p",
+		...videoCodec[o.encoder],
+		'-g', '15', '-bf', '0',
+		'-c:a', 'aac', '-b:a', '96k',
+		'-movflags', '+faststart',
+		o.output
+	];
+}
+
+/**
+ * The sprite sheet, read from the proxy's keyframes only: the first keyframe of each second is
+ * that second's first frame, since the proxy has one every 15 frames.
+ */
+export function spriteArgs(o: { proxy: string; output: string; index: SpriteIndex }): string[] {
+	const rows = Math.ceil(o.index.count / o.index.columns);
+	return [
+		...COMMON,
+		'-skip_frame', 'nokey',
+		'-i', o.proxy,
+		'-map', '0:v:0',
+		'-vf',
+		"select='isnan(prev_selected_t)+gt(floor(t),floor(prev_selected_t))'," +
+			`scale=${o.index.tileWidth}:${o.index.tileHeight},tile=${o.index.columns}x${rows}`,
+		'-frames:v', '1', '-q:v', '4', '-update', '1',
+		o.output
+	];
+}
+
+/**
+ * Copy cuts at the keyframe at or before `in`, so the clip may start up to a GOP early.
+ * Encode starts half a frame before `in` so the first kept frame is exactly the in frame.
+ */
+export function exportArgs(o: {
+	input: string;
+	output: string;
+	inS: number;
+	outS: number;
+	fps: number;
+	mode: ExportMode;
+	encoder: Encoder;
+}): string[] {
+	const t = (s: number) => Math.max(0, s).toFixed(6);
+	const maps = ['-map', '0:v:0', '-map', '0:a:0?'];
+	if (o.mode === 'copy') {
+		return [
+			...COMMON,
+			'-ss', t(o.inS), '-to', t(o.outS),
+			'-i', o.input,
+			...maps,
+			'-c', 'copy', '-avoid_negative_ts', 'make_zero',
+			'-movflags', '+faststart',
+			o.output
+		];
+	}
+	const half = 0.5 / o.fps;
+	const encode =
+		o.encoder === 'libx264'
+			? ['-c:v', 'libx264', '-crf', '18', '-preset', 'fast']
+			: ['-c:v', 'h264_videotoolbox', '-q:v', '75'];
+	return [
+		...COMMON,
+		'-ss', t(o.inS - half),
+		'-i', o.input,
+		'-t', t(o.outS - o.inS),
+		...maps,
+		...encode, '-pix_fmt', 'yuv420p',
+		'-c:a', 'copy',
+		'-movflags', '+faststart',
+		o.output
+	];
+}
+
+/** Reads the latest `out_time_us` from a chunk of `-progress` output, in seconds. */
+export function progressSeconds(chunk: string): number | null {
+	let last: number | null = null;
+	for (const m of chunk.matchAll(/^out_time_us=(\d+)$/gm)) last = Number(m[1]) / 1e6;
+	return last;
+}

@@ -5,12 +5,14 @@ import { gameDate } from '$lib/games';
 import { chapterGroups } from '$lib/sources';
 import { clips, db, games, sources } from '$lib/server/db/index';
 import { importRaw, type ImportResult } from '$lib/server/importer';
+import { pump } from '$lib/server/jobs';
 import { checkTools, LIBRARY } from '$lib/server/library';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
 	const tools = checkTools();
 	const imported: ImportResult = tools.ffprobe ? await importRaw() : { added: [], failed: [] };
+	if (imported.added.length) pump();
 	const allGames = db.select().from(games).orderBy(desc(games.date), desc(games.id)).all();
 	const allSources = db.select().from(sources).orderBy(asc(sources.recordedAt)).all();
 	return {
@@ -36,6 +38,14 @@ function id(form: FormData, key: string): number | null {
 export const actions: Actions = {
 	rescan: async () => {
 		await importRaw();
+		pump();
+	},
+
+	retryProxy: async ({ request }) => {
+		const sourceId = id(await request.formData(), 'sourceId');
+		if (!sourceId) return fail(400, { error: 'No such source.' });
+		db.update(sources).set({ proxyStatus: 'pending', error: null }).where(eq(sources.id, sourceId)).run();
+		pump();
 	},
 
 	renameGame: async ({ request }) => {
