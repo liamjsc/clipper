@@ -103,7 +103,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
 | `sources.ts` | Orders a game's chapters, and gives each source's offset on the game clock |
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
-| `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle, and the tag prompt |
+| `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag prompt |
+| `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
 | `clips.ts`, `sprite.ts` | Clip order and timeline lanes, sprite tile CSS |
 | `ffmpeg.ts` | Every ffmpeg argument list, and `-progress` parsing |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
@@ -151,6 +152,45 @@ most one seek in flight, always to the newest target. Seeks go to the middle of 
   `frameContaining` (floor) for `video.currentTime`.
 - Proxies keep the source frame rate and have a keyframe every 15 frames with no B-frames.
 
+## The timeline: bands and marks
+
+`Timeline.svelte` draws three things, each with its own color token in `src/app.css`.
+
+| Thing | Token | Shape |
+|---|---|---|
+| Playhead | `--accent` | A 2 px line with a triangle on the ruler |
+| Active in and out (marks) | `--mark` | Thin handles with I and O flags, above the bands. The range between them is hatched and outlined, never filled, so it reads over a band. |
+| Saved clips (bands) | `--clip` | Translucent over the strip's full height, with solid edges, a solid bar along the bottom, and the clip's list number in a tab at the left end |
+
+- Bands are `pointer-events: none`, so a drag that starts over one still scrubs. Only the bottom
+  bar and the number tab (`[data-clip]`) select a clip. The hover tooltip comes from the
+  pointer's x against the bands, which adds no listeners.
+- A 5 s clip on a 22-minute file is about 4 px wide. The number tab shows when the next band
+  starts at least a tab away. The I and O flags turn outward when the range is narrower than both.
+- Selecting a clip loads its span into the marks, and the readout's button reads Update clip.
+- The status line under the timeline describes the marks, unless `say()` posted a message while
+  the marks were the same object. `marks` is `$state.raw` and every change replaces it, so any
+  mark change clears the message.
+
+## Undo
+
+Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built on
+`src/lib/undo.ts`. In a text field the keys stay with the browser. The history lives in the
+`Editor` component, which is keyed on the source, so a reload or another file starts it empty.
+
+- `commit(label, views, server)` records an action. `views` is the editor state (`marks`,
+  `selected`, `lastSaved`) before and after it. `server` holds the requests that reverse and
+  replay its writes. Mark changes carry only views, and tag changes carry only requests. A handle
+  drag records one entry when it ends.
+- Every editor action that writes to the server must call `commit`. Otherwise undo skips it, and
+  older entries can fail against rows they don't expect.
+- Restores keep ids, because entries refer to clips and tags by id. `POST /api/clips` takes an
+  optional `id`, `note`, and `tags` (each with `id`, `action`, `points`, `playerId`).
+  `POST /api/clips/<id>/tags` takes an optional `id`, `points`, and `playerId`. A taken id is a
+  409.
+- Steps run one at a time. A failed step clears the history and says why in the status line.
+- Undoing a delete restores the clip, its note, and its tags, but not its `exports` row.
+
 ## Exports
 
 `exportArgs` in `src/lib/ffmpeg.ts` builds both modes. Copy mode is the plan's
@@ -182,7 +222,10 @@ skips files that already exist.
    second while dragging, pictures per second while shuttling (after a 250 ms startup), and seek
    latency. It also checks
    that every arrow-key step shows the next burned-in frame. On 2026-12-11 it measured 59.5 to
-   59.9 playhead updates per second while scrubbing, with seeks at 4 to 7 ms.
+   59.9 playhead updates per second while scrubbing, with seeks at 4 to 7 ms. On 2026-12-12,
+   with clip bands on the strip, one run per file measured 59.3 to 59.9, the display's 60 Hz
+   ceiling, with seeks at 4 to 7 ms. It stops each shuttle with K, which toggles, so a shuttle
+   that has already stopped at either end of the file would start playing again.
 4. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
    must write `out - in` frames, and the first frame's barcode must equal the in frame.
 

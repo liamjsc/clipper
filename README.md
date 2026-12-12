@@ -73,23 +73,31 @@ In a file's editor:
 
 | Key | Does |
 |---|---|
-| Space | Play or pause |
-| J, K, L | Shuttle back, stop, forward. Press J or L again for 2x, 4x, 8x. |
+| K or Space | Play or pause |
+| J, L | Shuttle back or forward. Press again for 2x, 4x, 8x. K stops. |
 | ← → | One frame back or forward |
 | Shift + ← → | One second |
 | ↓ ↑ | Ten seconds back or forward |
 | I, O | Mark in, mark out at the playhead. O with no in marks the in 8 seconds earlier. |
 | [ ] | Move the mark nearest the playhead one frame |
-| Enter | Save the clip (or the changes to the selected clip) |
+| Enter | Save the clip, or the changes to the selected clip. The **Save clip** button next to the IN and OUT times does the same. |
 | Esc | Clear the marks, or leave the selected clip |
 | S, A, B, T, R, V, F | Tag the clip you just saved, or the selected one. S score, A assist, B block, T steal, R rebound, V turnover, F foul. |
 | 2, 3 | After S, the points |
 | 1 to 9, 0 | The player with that hotkey |
 | + | Add a player |
 | Delete | Delete the selected clip |
+| Cmd + Z | Undo the last change to a mark, a clip, or a tag. Ctrl + Z works too. |
+| Cmd + Shift + Z | Redo |
 
 You can also drag on the timeline to scrub, hover it to preview, and click a clip in the list to
-select it. Player hotkeys, teams, and gyms live on the **Players** page.
+select it. On the timeline, saved clips are green bands with their number at the left end. Hover
+one to see its times and tags, and click its number or its bottom bar to select it. The in and out
+you are marking are the purple I and O handles, which you can drag. The line under the timeline
+says what Enter does next.
+
+Undo history lasts until you reload the page or open another file. Player hotkeys, teams, and
+gyms live on the **Players** page.
 
 ## Export
 
