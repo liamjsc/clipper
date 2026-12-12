@@ -2,14 +2,14 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { assignLanes } from '$lib/clips';
+	import { assignLanes, clipName } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
 	import { PLAYER_HOTKEYS } from '$lib/domain';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
-	import { promptKey, tagLabel, type Prompt } from '$lib/tags';
+	import { IDLE, tagInput, tagLabel, type TagInput, type TagStep, type TagWrite } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
 	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
 	import type { PageData } from './$types';
@@ -32,12 +32,14 @@
 	let marks = $state.raw<Marks>(NO_MARKS);
 	let focus = $state.raw<Focus>(NO_FOCUS);
 	let flash = $state<number | null>(null);
-	let prompt = $state<Prompt>({ kind: 'idle' });
-	let adding = $state(false);
+	let tagStep = $state.raw<TagStep>(IDLE);
+	/** The quick-add field's text. A failed add keeps it, so Enter retries. */
+	let newName = $state('');
 
 	type ClipRow = (typeof data.clips)[number];
-	type ActionRow = (typeof data.actions)[number];
+	type PlayerRow = (typeof data.players)[number];
 	const actionByKey = $derived(new Map(data.actions.map((a) => [a.key, a])));
+	const actionById = $derived(new Map(data.actions.map((a) => [a.id, a])));
 	const actionKeys = $derived(data.actions.map((a) => a.key.toUpperCase()).join(' '));
 	const selected = $derived(focus.kind === 'none' ? null : focus.id);
 	const editing = $derived(focus.kind === 'editing' ? focus.id : null);
@@ -45,10 +47,8 @@
 	const keyed = $derived(
 		data.players.filter((p) => p.hotkey).sort((a, b) => PLAYER_HOTKEYS.indexOf(a.hotkey as '0') - PLAYER_HOTKEYS.indexOf(b.hotkey as '0'))
 	);
-	const promptTag = $derived.by(() => {
-		const p = prompt;
-		return p.kind === 'idle' ? null : data.clips.flatMap((c) => c.tags).find((t) => t.id === p.tagId);
-	});
+	const pending = $derived(tagStep.kind === 'idle' ? null : tagStep.pending);
+	const pendingAction = $derived(pending && actionById.get(pending.actionId));
 	const freeHotkey = $derived(PLAYER_HOTKEYS.find((k) => !hotkeys.has(k)) ?? '');
 
 	const position = $derived(data.sources.findIndex((s) => s.id === source.id));
@@ -67,14 +67,25 @@
 			tags: c.tags.map(tagLabel)
 		}));
 	});
+	const names = $derived.by(() => {
+		const tags = data.clips.flatMap((c) => c.tags);
+		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
+	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
 	const numberOf = (id: number) => data.clips.findIndex((c) => c.id === id) + 1;
 
 	type Status = { text: string; tone: 'info' | 'hint' | 'error' };
-	/** A message about the last event. It shows until the marks or the focus change, then the status line describes them again. */
-	let note = $state.raw<(Status & { marks: Marks; focus: Focus }) | null>(null);
+	/** A message about the last event. It shows until the marks, the focus, or the tag step change, then the status line describes them again. */
+	let note = $state.raw<(Status & { marks: Marks; focus: Focus; step: TagStep }) | null>(null);
 	const status = $derived.by((): Status => {
-		if (note && note.marks === marks && note.focus === focus) return note;
+		if (note && note.marks === marks && note.focus === focus && note.step === tagStep) return note;
+		if (tagStep.kind === 'player') return { text: `${pendingAction?.label}: pick a player, + adds one, Esc for none.`, tone: 'info' };
+		if (tagStep.kind === 'naming') {
+			const key = freeHotkey ? ` on ${freeHotkey}` : '';
+			return pendingAction
+				? { text: `${pendingAction.label}: type the new player's name, Enter adds them${key} and saves the tag, Esc goes back.`, tone: 'info' }
+				: { text: `New player: type a name, Enter adds them${key}, Esc cancels.`, tone: 'info' };
+		}
 		if (editing !== null) return { text: `Editing clip ${numberOf(editing)}: I O [ ] adjust, Enter saves, Esc cancels.`, tone: 'info' };
 		if (isRange(marks)) return { text: 'In and out set. Enter saves a new clip, Esc clears.', tone: 'info' };
 		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
@@ -99,7 +110,7 @@
 	});
 
 	function say(text: string, tone: Status['tone'] = 'info') {
-		note = { text, tone, marks, focus };
+		note = { text, tone, marks, focus, step: tagStep };
 	}
 
 	async function call(method: string, url: string, body?: unknown) {
@@ -112,11 +123,16 @@
 		return res.status === 204 ? {} : res.json();
 	}
 
+	function failed(e: unknown) {
+		const reason = e instanceof TypeError ? "can't reach clipper's server" : (e as Error).message;
+		say(`Not saved: ${reason}`, 'error');
+	}
+
 	async function api(method: string, url: string, body?: unknown) {
 		try {
 			return await call(method, url, body);
 		} catch (e) {
-			say(`Not saved: ${(e as Error).message}`, 'error');
+			failed(e);
 			return null;
 		}
 	}
@@ -158,6 +174,12 @@
 	}
 
 	function step(direction: 'undo' | 'redo') {
+		if (direction === 'undo' && pendingAction) {
+			const { label } = pendingAction;
+			tagStep = IDLE;
+			say(`Cancelled ${label}. Nothing was saved.`);
+			return;
+		}
 		stepping = stepping.then(async () => {
 			const next = direction === 'undo' ? undo(history) : redo(history);
 			if (!next) {
@@ -197,6 +219,7 @@
 			? await api('PATCH', `/api/clips/${old.id}`, span)
 			: await api('POST', '/api/clips', { sourceId: source.id, ...span });
 		if (!clip) return;
+		settleTag();
 		focus = { kind: 'selected', id: clip.id };
 		marks = NO_MARKS;
 		if (!old) flash = clip.id;
@@ -223,9 +246,9 @@
 			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}${then}`);
 			return;
 		}
+		if (clip.id !== selected) settleTag();
 		if (editing !== null) marks = NO_MARKS;
 		focus = { kind: 'selected', id: clip.id };
-		prompt = { kind: 'idle' };
 		player.seek(toFrame(clip.inS, fps));
 	}
 
@@ -236,6 +259,7 @@
 			say('Select a clip first, then press E to change its in and out.', 'error');
 			return;
 		}
+		settleTag();
 		focus = { kind: 'editing', id: clip.id };
 		marks = { in: toFrame(clip.inS, fps), out: toFrame(clip.outS, fps) };
 		player.seek(marks.in!);
@@ -276,12 +300,14 @@
 	}
 
 	function deselect() {
+		settleTag();
 		if (editing !== null) marks = NO_MARKS;
 		focus = NO_FOCUS;
 	}
 
 	function clear() {
 		if (focus.kind === 'none' && marks.in === null && marks.out === null) return;
+		settleTag();
 		const before = view();
 		marks = NO_MARKS;
 		focus = NO_FOCUS;
@@ -295,7 +321,8 @@
 		if (!confirm(`Delete clip ${n}?`)) return;
 		const before = view();
 		if (!(await api('DELETE', `/api/clips/${clip.id}`))) return;
-		deselect();
+		tagStep = IDLE;
+		focus = NO_FOCUS;
 		const views = { before, after: view() };
 		await invalidateAll();
 		const { id, sourceId, inS, outS, note: clipNote, tags } = clip;
@@ -306,35 +333,63 @@
 		say(`Clip ${n} deleted.`);
 	}
 
-	async function addTag(action: ActionRow) {
-		const clipId = selected;
-		if (clipId === null) {
+	let tagging = Promise.resolve();
+
+	/** Runs tag inputs one at a time, so a key pressed while a tag saves sees the step after it. */
+	function feed(input: TagInput) {
+		tagging = tagging.then(() => applyTag(input));
+	}
+
+	/** Saves a pending tag with no player before the selected clip changes. */
+	function settleTag() {
+		if (tagStep.kind !== 'idle') feed({ kind: 'player', playerId: null });
+	}
+
+	async function applyTag(input: TagInput) {
+		if (input.kind === 'action' && tagStep.kind === 'idle' && selected === null) {
 			say('Save or select a clip first, then tag it.', 'error');
 			return;
 		}
-		const tag = await api('POST', `/api/clips/${clipId}/tags`, { actionId: action.id });
-		if (!tag) return;
-		prompt = { kind: 'player', tagId: tag.id };
-		await invalidateAll();
-		let last = tagBody(tag);
-		commit(`tag ${action.label} on clip ${numberOf(clipId)}`, null, {
-			undo: () => {
-				last = tagBody(findTag(tag.id) ?? last);
-				if (prompt.kind !== 'idle' && prompt.tagId === tag.id) prompt = { kind: 'idle' };
-				return call('DELETE', `/api/tags/${tag.id}`);
-			},
-			redo: () => call('POST', `/api/clips/${clipId}/tags`, last)
-		});
+		const { next, write } = tagInput(tagStep, input, selected);
+		if (write) {
+			try {
+				await saveTag(write);
+			} catch (e) {
+				failed(e);
+				return;
+			}
+		}
+		tagStep = next;
+		if (write && next.kind === 'idle') tagged(write.clipId);
 	}
 
-	async function patchTag(tagId: number, playerId: number) {
-		if (await api('PATCH', `/api/tags/${tagId}`, { playerId })) await invalidateAll();
+	function tagged(clipId: number) {
+		say(`Clip ${numberOf(clipId)} is now ${names.get(clipId)}. Another action key adds a tag, I and O start the next clip.`);
+	}
+
+	const playerBody = (p: PlayerRow) => ({ id: p.id, name: p.name, hotkey: p.hotkey });
+
+	/** Writes a completed tag as one undo step. Undo also removes `added`, a player quick-added for it. */
+	async function saveTag(w: TagWrite, added?: PlayerRow) {
+		const tag = await call('POST', `/api/clips/${w.clipId}/tags`, { actionId: w.actionId, playerId: w.playerId });
+		await invalidateAll();
+		const label = tagLabel(findTag(tag.id) ?? { actionLabel: actionById.get(w.actionId)?.label ?? '', points: null, playerName: null });
+		const body = tagBody(tag);
+		commit(`${added ? `add ${added.name} and ` : ''}tag ${label} on clip ${numberOf(w.clipId)}`, null, {
+			undo: async () => {
+				await call('DELETE', `/api/tags/${tag.id}`);
+				if (added) await call('DELETE', `/api/players/${added.id}`);
+			},
+			redo: async () => {
+				if (added) await call('POST', '/api/players', playerBody(added));
+				await call('POST', `/api/clips/${w.clipId}/tags`, body);
+			}
+		});
 	}
 
 	async function removeTag(tagId: number) {
 		const tag = findTag(tagId);
 		if (!tag) return;
-		if (prompt.kind !== 'idle' && prompt.tagId === tagId) prompt = { kind: 'idle' };
 		if (!(await api('DELETE', `/api/tags/${tagId}`))) return;
 		await invalidateAll();
 		commit(`remove ${tagLabel(tag)} from clip ${numberOf(tag.clipId)}`, null, {
@@ -343,17 +398,46 @@
 		});
 	}
 
-	async function addPlayer(e: SubmitEvent) {
+	/** Enter in the quick-add field: adds the player on the next free digit and completes the pending tag with them. */
+	function addPlayer(e: SubmitEvent) {
 		e.preventDefault();
-		const form = new FormData(e.currentTarget as HTMLFormElement);
-		const created = await api('POST', '/api/players', Object.fromEntries(form));
-		if (!created) return;
-		adding = false;
-		if (prompt.kind !== 'idle') {
-			await patchTag(prompt.tagId, created.id);
-			prompt = { kind: 'idle' };
-		}
-		await invalidateAll();
+		const name = newName.trim();
+		if (!name) return;
+		tagging = tagging.then(async () => {
+			const step = tagStep;
+			if (step.kind !== 'naming') return;
+			let added: PlayerRow;
+			try {
+				added = await call('POST', '/api/players', { name, hotkey: freeHotkey });
+			} catch (e) {
+				failed(e);
+				return;
+			}
+			newName = '';
+			const { next, write } = tagInput(step, { kind: 'player', playerId: added.id }, selected);
+			const playerOnly = async () => {
+				await invalidateAll();
+				commit(`add player ${added.name}`, null, {
+					undo: () => call('DELETE', `/api/players/${added.id}`),
+					redo: () => call('POST', '/api/players', playerBody(added))
+				});
+			};
+			if (!write || !step.pending) {
+				await playerOnly();
+				tagStep = next;
+				say(`Added ${added.name}${added.hotkey ? ` on ${added.hotkey}` : ''}.`);
+				return;
+			}
+			try {
+				await saveTag(write, added);
+				tagStep = next;
+				tagged(write.clipId);
+			} catch (e) {
+				await playerOnly();
+				tagStep = { kind: 'player', pending: step.pending };
+				failed(e);
+			}
+		});
 	}
 
 	const autofocus = (el: HTMLElement) => el.focus();
@@ -378,12 +462,17 @@
 		o: () => setMarks(markOut(marks, player.frame, fps), 'set out'),
 		Enter: () => void save(),
 		e: () => edit(),
-		Escape: () => (prompt.kind !== 'idle' ? (prompt = { kind: 'idle' }) : editing !== null ? cancelEdit() : clear()),
+		Escape: () => {
+			if (tagStep.kind === 'naming') feed({ kind: 'back' });
+			else if (tagStep.kind === 'player') feed({ kind: 'player', playerId: null });
+			else if (editing !== null) cancelEdit();
+			else clear();
+		},
 		'[': () => nudgeMark(-1),
 		']': () => nudgeMark(1),
 		Delete: () => void remove(),
 		Backspace: () => void remove(),
-		'+': () => (adding = true)
+		'+': () => feed({ kind: 'add' })
 	};
 
 	function onkeydown(e: KeyboardEvent) {
@@ -395,25 +484,24 @@
 			return;
 		}
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
-		if (adding && e.key === 'Escape') {
-			adding = false;
+		if (tagStep.kind === 'naming' && e.key === 'Escape') {
+			e.preventDefault();
+			feed({ kind: 'back' });
 			return;
 		}
 		if (typing) return;
 		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-		if (prompt.kind !== 'idle' && key !== 'Escape' && key !== '+') {
-			const result = promptKey(prompt, key, hotkeys);
-			prompt = result.next;
-			if (result.patch) void patchTag(result.patch.tagId, result.patch.playerId);
-			if (result.consumed) {
-				e.preventDefault();
-				return;
-			}
-		}
 		const action = actionByKey.get(key);
-		if (action && !e.repeat) {
+		if (action) {
 			e.preventDefault();
-			void addTag(action);
+			if (!e.repeat) feed({ kind: 'action', actionId: action.id });
+			return;
+		}
+		if (tagStep.kind === 'player' && /^[0-9]$/.test(key)) {
+			e.preventDefault();
+			const playerId = hotkeys.get(key);
+			if (playerId === undefined) say(`No player on ${key}. + adds one.`, 'hint');
+			else feed({ kind: 'player', playerId });
 			return;
 		}
 		const run = keys[key];
@@ -531,33 +619,22 @@
 	</section>
 
 	<aside class="panel">
-		{#if prompt.kind !== 'idle' && promptTag}
+		{#if tagStep.kind === 'player'}
 			<div class="prompt" data-testid="prompt">
-				<p>
-					<strong>{promptTag.actionLabel}</strong> by which player?
-				</p>
+				<p><strong>{pendingAction?.label}</strong> by which player?</p>
 				<ul class="keys">
 					{#each keyed as p (p.id)}
 						<li><kbd>{p.hotkey}</kbd> {p.name}</li>
 					{/each}
 					<li><kbd>+</kbd> new player</li>
-					<li><kbd>Esc</kbd> skip</li>
+					<li><kbd>Esc</kbd> no player</li>
 				</ul>
 			</div>
-		{/if}
-
-		{#if adding}
-			<form class="quick" onsubmit={addPlayer}>
-				<p class="soft">New player</p>
-				<input class="field" name="name" placeholder="Name" required use:autofocus />
-				<select class="field" name="hotkey" value={freeHotkey} aria-label="Hotkey">
-					<option value="">no key</option>
-					{#each PLAYER_HOTKEYS as k (k)}
-						<option value={k}>{k}{hotkeys.has(k) ? ` (${data.players.find((p) => p.hotkey === k)?.name})` : ''}</option>
-					{/each}
-				</select>
+		{:else if tagStep.kind === 'naming'}
+			<form class="quick" onsubmit={addPlayer} data-testid="quick-add">
+				<p class="soft">New player{pendingAction ? ` for ${pendingAction.label}` : ''}{freeHotkey ? `, key ${freeHotkey}` : ''}</p>
+				<input class="field" bind:value={newName} placeholder="Name" required use:autofocus aria-label="New player name" />
 				<button class="btn primary small">Add</button>
-				<button class="btn small" type="button" onclick={() => (adding = false)}>Cancel</button>
 			</form>
 		{/if}
 
@@ -585,14 +662,17 @@
 							}}>Edit</button
 						>
 					</div>
-					{#if clip.tags.length}
+					{#if clip.tags.length || pending?.clipId === clip.id}
 						<div class="chips">
 							{#each clip.tags as tag (tag.id)}
-								<span class="chip" class:pending={prompt.kind !== 'idle' && prompt.tagId === tag.id}>
+								<span class="chip">
 									{tagLabel(tag)}
 									<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
 								</span>
 							{/each}
+							{#if pending?.clipId === clip.id}
+								<span class="chip pending" title="Not saved until you pick a player or press Esc">{pendingAction?.label} ·&nbsp;?</span>
+							{/if}
 						</div>
 					{/if}
 				</li>
@@ -714,7 +794,7 @@
 	.pick { display: flex; align-items: baseline; gap: 8px; flex: 1; text-align: left; }
 	.n { color: var(--clip); min-width: 16px; }
 	.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px 34px; }
-	.chip.pending { border-style: dashed; }
+	.chip.pending { border-style: dashed; color: var(--ink-soft); }
 	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
 	.x:hover { color: var(--danger); }
 	.empty { font-size: 13px; padding: 8px 0; }
@@ -736,5 +816,5 @@
 		border-radius: var(--radius-sm);
 	}
 	.quick p { width: 100%; font-size: 12px; }
-	.quick input[name='name'] { flex: 1; min-width: 120px; }
+	.quick input { flex: 1; min-width: 120px; }
 </style>

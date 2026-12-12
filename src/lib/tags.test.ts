@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { promptKey, tagLabel } from './tags.ts';
+import { IDLE, tagInput, tagLabel, type TagStep } from './tags.ts';
 
 describe('tagLabel', () => {
 	it('reads like the chip', () => {
@@ -9,23 +9,62 @@ describe('tagLabel', () => {
 	});
 });
 
-describe('tag prompt', () => {
-	const hotkeys = new Map([
-		['1', 10],
-		['2', 20]
-	]);
+describe('tag flow', () => {
+	const MOVE = 7;
+	const SCORE = 1;
+	const waiting = (actionId: number): TagStep => ({ kind: 'player', pending: { clipId: 3, actionId } });
 
-	it('a player hotkey completes the tag, 2 and 3 included', () => {
-		expect(promptKey({ kind: 'player', tagId: 7 }, '2', hotkeys)).toEqual({
-			consumed: true,
-			next: { kind: 'idle' },
-			patch: { tagId: 7, playerId: 20 }
+	it('an action on the selected clip waits for a player and writes nothing yet', () => {
+		expect(tagInput(IDLE, { kind: 'action', actionId: MOVE }, 3)).toEqual({ next: waiting(MOVE), write: null });
+	});
+
+	it('with no clip selected, an action does nothing', () => {
+		expect(tagInput(IDLE, { kind: 'action', actionId: MOVE }, null)).toEqual({ next: IDLE, write: null });
+	});
+
+	it('a player completes the tag, and any digit is a player', () => {
+		expect(tagInput(waiting(SCORE), { kind: 'player', playerId: 20 }, 3)).toEqual({
+			next: IDLE,
+			write: { clipId: 3, actionId: SCORE, playerId: 20 }
 		});
 	});
 
-	it('an unassigned digit waits; any other key closes the prompt and passes through', () => {
-		expect(promptKey({ kind: 'player', tagId: 8 }, '7', hotkeys)).toEqual({ consumed: true, next: { kind: 'player', tagId: 8 } });
-		expect(promptKey({ kind: 'player', tagId: 8 }, 'l', hotkeys)).toEqual({ consumed: false, next: { kind: 'idle' } });
-		expect(promptKey({ kind: 'idle' }, '1', hotkeys).consumed).toBe(false);
+	it('Esc saves the tag with no player', () => {
+		expect(tagInput(waiting(MOVE), { kind: 'player', playerId: null }, 3)).toEqual({
+			next: IDLE,
+			write: { clipId: 3, actionId: MOVE, playerId: null }
+		});
+	});
+
+	it('another action saves the pending tag with no player and starts the next', () => {
+		expect(tagInput(waiting(MOVE), { kind: 'action', actionId: SCORE }, 3)).toEqual({
+			next: waiting(SCORE),
+			write: { clipId: 3, actionId: MOVE, playerId: null }
+		});
+	});
+
+	it('+ opens the name field for the pending tag, and the new player completes it', () => {
+		const naming = tagInput(waiting(MOVE), { kind: 'add' }, 3);
+		expect(naming).toEqual({ next: { kind: 'naming', pending: { clipId: 3, actionId: MOVE } }, write: null });
+		expect(tagInput(naming.next, { kind: 'player', playerId: 30 }, 3)).toEqual({
+			next: IDLE,
+			write: { clipId: 3, actionId: MOVE, playerId: 30 }
+		});
+	});
+
+	it('Esc in the name field goes back to picking a player', () => {
+		const naming: TagStep = { kind: 'naming', pending: { clipId: 3, actionId: MOVE } };
+		expect(tagInput(naming, { kind: 'back' }, 3)).toEqual({ next: waiting(MOVE), write: null });
+	});
+
+	it('+ with nothing pending adds a player and tags nothing', () => {
+		const naming = tagInput(IDLE, { kind: 'add' }, null);
+		expect(naming.next).toEqual({ kind: 'naming', pending: null });
+		expect(tagInput(naming.next, { kind: 'player', playerId: 30 }, null)).toEqual({ next: IDLE, write: null });
+		expect(tagInput(naming.next, { kind: 'back' }, null)).toEqual({ next: IDLE, write: null });
+	});
+
+	it('a player key with nothing pending does nothing', () => {
+		expect(tagInput(IDLE, { kind: 'player', playerId: 20 }, 3)).toEqual({ next: IDLE, write: null });
 	});
 });

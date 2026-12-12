@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignLanes, overlaps, sortClips } from './clips.ts';
+import { assignLanes, clipName, firstName, overlaps, sortClips, type NameTag } from './clips.ts';
 
 const clip = (id: number, sourceId: number, inS: number, outS: number) => ({ id, sourceId, inS, outS });
 
@@ -27,5 +27,58 @@ describe('assignLanes', () => {
 			[3, 0],
 			[4, 0]
 		]);
+	});
+});
+
+describe('clipName', () => {
+	const SCORE = 1;
+	const STEAL = 4;
+	const MOVE = 7;
+	const tag = (clipId: number, actionId: number, actionLabel: string, playerId: number | null, playerName: string | null): NameTag => ({
+		clipId,
+		actionId,
+		actionLabel,
+		playerId,
+		playerName
+	});
+	const game = [
+		tag(1, SCORE, 'Score', 4, 'dan thompson'),
+		tag(2, STEAL, 'Steal', 5, 'Andrew Haviland'),
+		tag(3, SCORE, 'Score', 4, 'dan thompson'),
+		tag(5, MOVE, 'Move', 7, 'Linh'),
+		tag(5, SCORE, 'Score', 6, 'Brian'),
+		tag(6, STEAL, 'Steal', null, null),
+		tag(6, SCORE, 'Score', 4, 'dan thompson')
+	];
+
+	it('is "Clip n" until the clip has a tag', () => {
+		expect(clipName({ id: 4, n: 4 }, game)).toBe('Clip 4');
+	});
+
+	it('counts that player\'s tags of that action in the game, in clip order', () => {
+		expect(clipName({ id: 1, n: 1 }, game)).toBe('Dan Score 1');
+		expect(clipName({ id: 2, n: 2 }, game)).toBe('Andrew Steal 1');
+		expect(clipName({ id: 3, n: 3 }, game)).toBe('Dan Score 2');
+	});
+
+	it('joins several tags with " + "', () => {
+		expect(clipName({ id: 5, n: 5 }, game)).toBe('Linh Move 1 + Brian Score 1');
+	});
+
+	it('reads a tag with no player as the action alone', () => {
+		expect(clipName({ id: 6, n: 6 }, game)).toBe('Steal + Dan Score 3');
+	});
+
+	it('counts players by id, so two players with one first name keep separate counts', () => {
+		const twoDans = [tag(1, SCORE, 'Score', 4, 'Dan Thompson'), tag(2, SCORE, 'Score', 9, 'Dan Ruiz')];
+		expect(clipName({ id: 2, n: 2 }, twoDans)).toBe('Dan Score 1');
+	});
+});
+
+describe('firstName', () => {
+	it('takes the first word and capitalizes it', () => {
+		expect(firstName('dan thompson')).toBe('Dan');
+		expect(firstName('  Linh ')).toBe('Linh');
+		expect(firstName('deShawn')).toBe('DeShawn');
 	});
 });
