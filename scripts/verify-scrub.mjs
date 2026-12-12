@@ -166,13 +166,14 @@ const fps = await page.evaluate(() => Number(document.querySelector('[data-fps]'
 
 async function shuttle(key, presses, label) {
 	await page.evaluate(() => window.__reset());
-	const t0 = await page.evaluate(() => performance.now());
+	const pressed = await page.evaluate(() => performance.now());
 	for (let i = 0; i < presses; i++) await page.keyboard.press(key);
-	await sleep(2500);
+	await sleep(2750);
 	const t1 = await page.evaluate(() => performance.now());
 	await page.keyboard.press('k');
 	const m = await page.evaluate(() => window.__m);
-	const s = summarize(label, m, t0, t1);
+	const startupMs = Math.round(m.presented.find((t) => t > pressed) - pressed);
+	const s = summarize(`${label} (first picture after ${startupMs} ms; steady state from 250 ms)`, m, pressed + 250, t1);
 	const rate = 2 ** (presses - 1);
 	const expected = Math.min(s.displayHz, fps * rate);
 	check(

@@ -9,6 +9,7 @@ Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. P
 | Command | Does |
 |---|---|
 | `npm run dev` | Dev server on `http://127.0.0.1:5173`. Opens the library, migrates, starts the job queue. |
+| `npm run build && npm start` | Production server (adapter-node) on the same address. Run it from the repo root, where it finds `drizzle/`. |
 | `npm test` | Vitest on the pure functions in `src/lib/`. |
 | `npm run check` | `svelte-check` types. |
 | `npm run db:generate` | `drizzle-kit generate` after a schema change. The server runs new migrations at startup. |
@@ -133,7 +134,8 @@ skips files that already exist.
 3. For any change to the editor, run
    `node scripts/verify-scrub.mjs http://127.0.0.1:5173/games/<id>/sources/<id> --barcode` on
    test footage, and again without `--barcode` on a real file. It prints playhead updates per
-   second while dragging, pictures per second while shuttling, and seek latency. It also checks
+   second while dragging, pictures per second while shuttling (after a 250 ms startup), and seek
+   latency. It also checks
    that every arrow-key step shows the next burned-in frame. On 2026-12-11 it measured 59.5 to
    59.9 playhead updates per second while scrubbing, with seeks at 4 to 7 ms.
 4. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
