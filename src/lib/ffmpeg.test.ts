@@ -189,13 +189,38 @@ describe('reelTitleArgs', () => {
 
 describe('reelConcatArgs', () => {
 	it('copies video and encodes the audio once', () => {
-		const args = reelConcatArgs({ list: '/t/list.txt', output: '/l/reels/a.part.mp4', audio: true });
+		const args = reelConcatArgs({ list: '/t/list.txt', output: '/l/reels/a.part.mp4', audio: true, music: null });
 		expect(after(args, '-f')).toBe('concat');
 		expect(after(args, '-c:v')).toBe('copy');
 		expect(after(args, '-c:a')).toBe('aac');
 		expect(after(args, '-b:a')).toBe('160k');
 		expect(after(args, '-movflags')).toBe('+faststart');
-		expect(reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: false })).not.toContain('-c:a');
+		expect(after(args, '-map')).toBe('0:v:0');
+		expect(args).toContain('0:a:0');
+		expect(reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: false, music: null })).not.toContain('-c:a');
+	});
+
+	const music = { path: '/l/music/song.mp3', gain: 0.8, originalGain: 0.35, durationS: 25.933333 };
+
+	it('loops the song from the reel’s start, cuts it to the reel, fades its last 2 s, and mixes it after the join', () => {
+		const args = reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: true, music });
+		expect(args.indexOf('-stream_loop')).toBe(args.indexOf('/l/music/song.mp3') - 3);
+		expect(after(args, '-stream_loop')).toBe('-1');
+		expect(after(args, '-filter_complex')).toBe(
+			'[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,atrim=duration=25.933333,afade=t=out:st=23.933333:d=2.000000[m];' +
+				'[0:a][m]amerge=inputs=2,pan=stereo|c0=0.35*c0+0.8*c2|c1=0.35*c1+0.8*c3[a]'
+		);
+		expect(args.filter((a, i) => args[i - 1] === '-map')).toEqual(['0:v:0', '[a]']);
+		expect(after(args, '-c:v')).toBe('copy');
+		expect(after(args, '-c:a')).toBe('aac');
+	});
+
+	it('plays the song alone when the reel has no sound of its own, and fades a short reel over its whole length', () => {
+		const args = reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: false, music: { ...music, durationS: 1.5 } });
+		expect(after(args, '-filter_complex')).toBe(
+			'[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,atrim=duration=1.500000,afade=t=out:st=0.000000:d=1.500000,volume=0.8[a]'
+		);
+		expect(after(args, '-c:a')).toBe('aac');
 	});
 
 	it('quotes each part path for the list', () => {

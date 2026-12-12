@@ -41,6 +41,15 @@
 		</ul>
 	</section>
 
+	<section class="block" data-testid="music">
+		<h2>Music</h2>
+		<div class="path-row">
+			<span class="mono path">{data.music.path}</span>
+			<button class="btn small" onclick={() => reveal('music')}>Reveal in Finder</button>
+		</div>
+		<p class="soft">Songs for reels. Any .mp3, .m4a, .wav, or .aac file in this folder is a choice on the Highlights page, where <b>Add a song</b> copies one in. {data.music.songs === 1 ? '1 song' : `${data.music.songs} songs`} here now.</p>
+	</section>
+
 	<section class="block">
 		<h2>What clipper makes</h2>
 		<ul class="folders">

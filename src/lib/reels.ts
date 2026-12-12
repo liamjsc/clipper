@@ -1,5 +1,6 @@
 import { firstName } from './clips.ts';
 import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from './domain.ts';
+import { isMusicFile } from './music.ts';
 import { dateName } from './sessions.ts';
 import { frameStart } from './timecode.ts';
 
@@ -9,6 +10,8 @@ export const PAD_STEP_S = 0.5;
 export const PAD_MAX_S = 10;
 /** How long the opening title can hold, in seconds. 0 is no title. */
 export const TITLE_LENGTHS = [0, 1.5, 2, 3] as const;
+/** The clips' own sound under music, unless the user moves it: low enough for the music, loud enough for the squeaks. */
+export const ORIGINAL_UNDER_MUSIC = 0.35;
 
 /** Which clips a reel takes. An empty list means all of that kind. */
 export type ReelFilter = {
@@ -30,6 +33,12 @@ export type ReelSpec = {
 	audio: ReelAudio;
 	/** The opening title's length, one of TITLE_LENGTHS. */
 	titleS: number;
+	/** A song in the library's music folder, or null for none. */
+	musicPath: string | null;
+	/** The song's volume, 0 to 1. */
+	musicGain: number;
+	/** The clips' own sound under the song, 0 to 1. Both gains are 1 with no song. */
+	originalGain: number;
 };
 
 export const DEFAULT_SPEC: ReelSpec = {
@@ -38,7 +47,10 @@ export const DEFAULT_SPEC: ReelSpec = {
 	padAfterS: 1.5,
 	order: 'time',
 	audio: 'original',
-	titleS: 2
+	titleS: 2,
+	musicPath: null,
+	musicGain: 1,
+	originalGain: 1
 };
 
 export type ReelTag = { playerId: number | null; playerName: string | null; actionKey: string };
@@ -274,6 +286,13 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	if (!REEL_AUDIO.includes(audio as ReelAudio)) return { error: `Audio is ${REEL_AUDIO.join(' or ')}` };
 	const titleS = num(o.titleS, DEFAULT_SPEC.titleS);
 	if (!(TITLE_LENGTHS as readonly number[]).includes(titleS)) return { error: `The title holds ${TITLE_LENGTHS.join(', ')} seconds` };
+	const musicPath = o.musicPath ?? null;
+	if (musicPath !== null && (typeof musicPath !== 'string' || !isMusicFile(musicPath))) return { error: 'Music is a song in the music folder' };
+	const musicGain = musicPath ? num(o.musicGain, 1) : 1;
+	const originalGain = musicPath ? num(o.originalGain, ORIGINAL_UNDER_MUSIC) : 1;
+	for (const g of [musicGain, originalGain]) {
+		if (!(g >= 0 && g <= 1)) return { error: 'Volume is 0 to 1' };
+	}
 	return {
 		filter: {
 			sessionIds: sessionIds as number[],
@@ -285,7 +304,10 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 		padAfterS,
 		order: order as ReelOrder,
 		audio: audio as ReelAudio,
-		titleS
+		titleS,
+		musicPath,
+		musicGain,
+		originalGain
 	};
 }
 
@@ -297,7 +319,10 @@ export function reelSpecOf(r: ReelSpec): ReelSpec {
 		padAfterS: r.padAfterS,
 		order: r.order,
 		audio: r.audio,
-		titleS: r.titleS
+		titleS: r.titleS,
+		musicPath: r.musicPath,
+		musicGain: r.musicGain,
+		originalGain: r.originalGain
 	};
 }
 
@@ -315,7 +340,10 @@ export function sameSpec(a: ReelSpec, b: ReelSpec): boolean {
 			s.padAfterS,
 			s.order,
 			s.audio,
-			s.titleS
+			s.titleS,
+			s.musicPath,
+			s.musicGain,
+			s.originalGain
 		]);
 	};
 	return norm(a) === norm(b);

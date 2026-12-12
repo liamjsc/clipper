@@ -20,6 +20,8 @@ export type Library = {
 	thumbs: string;
 	clips: string;
 	reels: string;
+	/** Songs for reels, put there by the user or by Add a song. */
+	music: string;
 	db: Db;
 	close: () => void;
 };
@@ -36,7 +38,8 @@ export function openLibrary(root: string): Library {
 		proxy: join(root, 'proxy'),
 		thumbs: join(root, 'thumbs'),
 		clips: join(root, 'clips'),
-		reels: join(root, 'reels')
+		reels: join(root, 'reels'),
+		music: join(root, 'music')
 	};
 	for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
 	const sqlite = new Database(join(root, 'clipper.db'));

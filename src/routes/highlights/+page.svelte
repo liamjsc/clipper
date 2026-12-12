@@ -6,7 +6,7 @@
 	import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from '$lib/domain';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
-	import { PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
+	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
 	import type { ReelRow } from '$lib/server/reels';
 	import { formatTimecode, toFrame } from '$lib/timecode';
 
@@ -24,6 +24,12 @@
 	let autoplay = $state(false);
 	let error = $state('');
 	let sending = $state(false);
+	let songs = $state.raw<string[]>(first.songs);
+	let songNote = $state('');
+	let adding = $state(false);
+	let listening = $state(false);
+	let player = $state<HTMLAudioElement>();
+	let songInput = $state<HTMLInputElement>();
 
 	$effect(() => {
 		const d = data;
@@ -33,6 +39,7 @@
 			current = d.current;
 			preview = d.preview;
 			reels = d.reels;
+			songs = d.songs;
 		});
 	});
 
@@ -86,6 +93,47 @@
 
 	const step = (s: number, by: number) => Math.min(PAD_MAX_S, Math.max(0, Math.round((s + by) / PAD_STEP_S) * PAD_STEP_S));
 	const titleAt = (by: number) => TITLE_LENGTHS[TITLE_LENGTHS.indexOf(spec.titleS as (typeof TITLE_LENGTHS)[number]) + by];
+
+	/** Picks a song, or none. A first song puts the clips' sound under it, and none turns both back up. */
+	function pickSong(song: string | null) {
+		player?.pause();
+		if (song && !spec.musicPath) spec.originalGain = ORIGINAL_UNDER_MUSIC;
+		if (!song) {
+			spec.musicGain = 1;
+			spec.originalGain = 1;
+		}
+		spec.musicPath = song;
+	}
+
+	async function addSong(file: File | undefined) {
+		if (!file) return;
+		adding = true;
+		songNote = `Adding ${file.name}…`;
+		const res = await fetch(`/api/music?${new URLSearchParams({ name: file.name, size: String(file.size) })}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/octet-stream' },
+			body: file
+		}).catch(() => null);
+		adding = false;
+		if (!res?.ok) {
+			songNote = res ? ((await res.json().catch(() => null))?.message ?? `Not added (${res.status})`) : "Can't reach clipper's server.";
+			return;
+		}
+		const added: { name: string; songs: string[] } = await res.json();
+		songs = added.songs;
+		pickSong(added.name);
+		songNote = `Added ${added.name} to the music folder.`;
+	}
+
+	function listen() {
+		if (!player) return;
+		if (player.paused) {
+			player.volume = spec.musicGain;
+			void player.play();
+		} else player.pause();
+	}
+
+	const percent = (g: number) => `${Math.round(g * 100)}%`;
 
 	function setUrl(id: number | null) {
 		const url = new URL(page.url);
@@ -238,6 +286,45 @@
 						<p class="help faint">The title shows over clip 1’s first frame, then fades into the clip.</p>
 					</div>
 				</div>
+				<div
+					class="row top music"
+					role="group"
+					aria-label="Music"
+					ondragover={(e) => e.preventDefault()}
+					ondrop={(e) => {
+						e.preventDefault();
+						void addSong(e.dataTransfer?.files[0]);
+					}}
+				>
+					<span class="label">Music</span>
+					<div class="stack">
+						<div class="song">
+							<select class="field" value={spec.musicPath ?? ''} onchange={(e) => pickSong(e.currentTarget.value || null)} aria-label="Song">
+								<option value="">None</option>
+								{#each songs as song (song)}<option value={song}>{song}</option>{/each}
+							</select>
+							<button class="btn small" disabled={!spec.musicPath} onclick={listen} aria-label="Preview the song">{listening ? '■' : '▶'}</button>
+						</div>
+						{#if spec.musicPath}
+							<audio bind:this={player} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
+							<label class="slider">
+								<span class="faint side">Music</span>
+								<input type="range" min="0" max="1" step="0.05" bind:value={spec.musicGain} oninput={() => player && (player.volume = spec.musicGain)} />
+								<b class="mono">{percent(spec.musicGain)}</b>
+							</label>
+							<label class="slider" title={spec.audio === 'none' ? 'Audio is None, so the clips have no sound' : ''}>
+								<span class="faint side">Original</span>
+								<input type="range" min="0" max="1" step="0.05" bind:value={spec.originalGain} disabled={spec.audio === 'none'} />
+								<b class="mono">{spec.audio === 'none' ? 'off' : percent(spec.originalGain)}</b>
+							</label>
+						{/if}
+						<div class="song">
+							<button class="btn small" disabled={adding} onclick={() => songInput?.click()}>Add a song</button>
+							<input type="file" hidden accept=".mp3,.m4a,.wav,.aac" bind:this={songInput} onchange={(e) => addSong(e.currentTarget.files?.[0])} />
+						</div>
+						<p class="help faint" data-song-note>{songNote || 'Drop a song here, or put .mp3, .m4a, .wav, or .aac files in the library’s music folder. It plays from the start, loops if short, and fades out at the end.'}</p>
+					</div>
+				</div>
 			</section>
 		</aside>
 
@@ -362,6 +449,8 @@
 		grid-template-columns: minmax(0, 1fr);
 		position: sticky;
 		top: 12px;
+		max-height: calc(100vh - 24px);
+		overflow-y: auto;
 		display: grid;
 		gap: 18px;
 		padding: 16px;
@@ -395,7 +484,12 @@
 	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
 	.seg button:hover { color: var(--ink); }
 	.seg button.on { background: var(--raised); color: var(--ink); }
-	.stack { display: grid; gap: 6px; }
+	.stack { display: grid; gap: 6px; min-width: 0; flex: 1; }
+	.song { display: flex; gap: 6px; align-items: center; }
+	.song select { flex: 1; min-width: 0; }
+	.slider { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+	.slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
+	.slider b { min-width: 38px; text-align: right; font-weight: 600; color: var(--accent); }
 	.stepper { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 	.stepper button {
 		width: 24px;

@@ -222,7 +222,10 @@ describe('parseReelSpec', () => {
 			padAfterS: '2.5',
 			order: 'shuffle',
 			audio: 'none',
-			titleS: '1.5'
+			titleS: '1.5',
+			musicPath: 'Song.mp3',
+			musicGain: 0.8,
+			originalGain: 0.5
 		});
 		expect(spec).toEqual({
 			filter: { sessionIds: [1], playerIds: [11], actionKeys: ['t'], excludeClipIds: [4] },
@@ -230,8 +233,16 @@ describe('parseReelSpec', () => {
 			padAfterS: 2.5,
 			order: 'shuffle',
 			audio: 'none',
-			titleS: 1.5
+			titleS: 1.5,
+			musicPath: 'Song.mp3',
+			musicGain: 0.8,
+			originalGain: 0.5
 		});
+	});
+
+	it('puts the clips’ sound at 35% under a song by default, and keeps both at full with no song', () => {
+		expect(parseReelSpec({ musicPath: 'a.m4a' })).toMatchObject({ musicPath: 'a.m4a', musicGain: 1, originalGain: 0.35 });
+		expect(parseReelSpec({ musicPath: null, musicGain: 0.2, originalGain: 0.1 })).toMatchObject({ musicPath: null, musicGain: 1, originalGain: 1 });
 	});
 
 	it('refuses what it can’t read', () => {
@@ -240,6 +251,9 @@ describe('parseReelSpec', () => {
 		expect(parseReelSpec({ order: 'random' })).toEqual({ error: 'Order is time, player, shuffle' });
 		expect(parseReelSpec({ audio: 'music' })).toEqual({ error: 'Audio is original or none' });
 		expect(parseReelSpec({ titleS: 5 })).toEqual({ error: 'The title holds 0, 1.5, 2, 3 seconds' });
+		expect(parseReelSpec({ musicPath: '../secret.mp3' })).toEqual({ error: 'Music is a song in the music folder' });
+		expect(parseReelSpec({ musicPath: 'notes.txt' })).toEqual({ error: 'Music is a song in the music folder' });
+		expect(parseReelSpec({ musicPath: 'a.mp3', musicGain: 1.5 })).toEqual({ error: 'Volume is 0 to 1' });
 		expect(parseReelSpec({ filter: { sessionIds: ['1'] } })).toEqual({ error: 'sessionIds must be a list of ids' });
 		expect(parseReelSpec({ filter: { actionKeys: ['steal'] } })).toEqual({ error: 'actionKeys must be a list of letters' });
 	});
@@ -252,6 +266,8 @@ describe('sameSpec', () => {
 		expect(sameSpec({ ...a, filter: { ...a.filter, playerIds: [8, 11] } }, reelSpecOf(saved))).toBe(true);
 		expect(sameSpec({ ...a, padAfterS: 2 }, a)).toBe(false);
 		expect(sameSpec({ ...a, titleS: 0 }, a)).toBe(false);
+		expect(sameSpec({ ...a, musicPath: 'a.mp3' }, a)).toBe(false);
+		expect(sameSpec({ ...a, musicPath: 'a.mp3', originalGain: 0.35 }, { ...a, musicPath: 'a.mp3', originalGain: 0.5 })).toBe(false);
 		expect(sameSpec({ ...a, filter: { ...a.filter, excludeClipIds: [4] } }, a)).toBe(false);
 	});
 });

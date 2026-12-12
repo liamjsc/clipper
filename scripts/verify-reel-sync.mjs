@@ -57,7 +57,7 @@ for (const part of parts) {
 const list = join(dir, 'list.txt');
 writeFileSync(list, concatList(parts));
 const reel = join(dir, 'reel.mp4');
-ffmpeg(reelConcatArgs({ list, output: reel, audio: true }));
+ffmpeg(reelConcatArgs({ list, output: reel, audio: true, music: null }));
 
 const flashes = [];
 let lit = false;

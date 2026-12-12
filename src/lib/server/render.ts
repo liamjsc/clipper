@@ -53,8 +53,14 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 		.orderBy(asc(reelClips.position))
 		.all();
 	const gone = snapshot.find((s) => s.missing);
-	if (snapshot.length === 0 || gone) {
-		set({ status: 'failed', progress: 0, error: gone ? `${basename(gone.path)} is missing` : 'The reel has no clips.' });
+	const song = reel.musicPath ? join(lib.music, reel.musicPath) : null;
+	const unready =
+		snapshot.length === 0 ? 'The reel has no clips.'
+		: gone ? `${basename(gone.path)} is missing`
+		: song && !existsSync(song) ? `${reel.musicPath} is not in the music folder`
+		: null;
+	if (unready) {
+		set({ status: 'failed', progress: 0, error: unready });
 		return;
 	}
 	set({ status: 'rendering', progress: 0, error: null });
@@ -112,7 +118,8 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 			if (error) break;
 			const list = join(dir, 'list.txt');
 			await writeFile(list, concatList(paths));
-			const joined = await runFfmpeg(reelConcatArgs({ list, output: partial, audio: reel.audio === 'original' }), total / REEL_FPS, (f) => progress(PARTS_SHARE + f * (1 - PARTS_SHARE), clipParts.length, clipParts.length), signal);
+			const music = song ? { path: song, gain: reel.musicGain, originalGain: reel.originalGain, durationS: total / REEL_FPS } : null;
+			const joined = await runFfmpeg(reelConcatArgs({ list, output: partial, audio: reel.audio === 'original', music }), total / REEL_FPS, (f) => progress(PARTS_SHARE + f * (1 - PARTS_SHARE), clipParts.length, clipParts.length), signal);
 			if (!joined.ok) error = joined.error;
 			break;
 		}

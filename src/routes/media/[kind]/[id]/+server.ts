@@ -4,21 +4,28 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
+import { musicType } from '$lib/music';
 import { parseRange } from '$lib/range';
 import { db, reels, sources, type Source } from '$lib/server/db/index';
+import { library } from '$lib/server/library';
+import { songPath } from '$lib/server/music';
 import type { RequestHandler } from './$types';
 
-const source = (pick: (s: Source) => string | null) => (id: number) => {
-	const s = db().select().from(sources).where(eq(sources.id, id)).get();
+const source = (pick: (s: Source) => string | null) => (id: string) => {
+	const s = db().select().from(sources).where(eq(sources.id, Number(id))).get();
 	return s ? pick(s) : null;
 };
 
-/** The file each kind streams, by the id in the URL: a source's proxy, sprite, or original, or a reel. */
-const FILES: Partial<Record<string, (id: number) => string | null>> = {
+/**
+ * The file each kind streams, by the key in the URL: a source's proxy, sprite, or original, or a
+ * reel, by id. A song in the music folder, by file name.
+ */
+const FILES: Partial<Record<string, (key: string) => string | null>> = {
 	proxy: source((s) => s.proxyPath),
 	thumbs: source((s) => s.thumbsPath),
 	raw: source((s) => s.path),
-	reel: (id) => db().select({ path: reels.path }).from(reels).where(eq(reels.id, id)).get()?.path ?? null
+	reel: (id) => db().select({ path: reels.path }).from(reels).where(eq(reels.id, Number(id))).get()?.path ?? null,
+	music: (name) => songPath(library(), name)
 };
 
 const TYPES: Record<string, string> = {
@@ -27,15 +34,17 @@ const TYPES: Record<string, string> = {
 	'.jpg': 'image/jpeg'
 };
 
+const typeOf = (path: string) => TYPES[extname(path).toLowerCase()] ?? musicType(path);
+
 export const GET: RequestHandler = async ({ params, request }) => {
-	const path = FILES[params.kind]?.(Number(params.id)) ?? null;
+	const path = FILES[params.kind]?.(params.id) ?? null;
 	if (!path) error(404, 'Not found');
 	const info = await stat(path).catch(() => null);
 	if (!info) error(404, 'File missing');
 
 	const headers = new Headers({
 		'Accept-Ranges': 'bytes',
-		'Content-Type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
+		'Content-Type': typeOf(path),
 		'Last-Modified': info.mtime.toUTCString(),
 		'Cache-Control': 'no-cache'
 	});

@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import { firstName } from '$lib/clips';
 import { ALL_CLIPS, DEFAULT_SPEC, reelSpecOf, type ReelSpec } from '$lib/reels';
 import { db, reels } from '$lib/server/db/index';
+import { library } from '$lib/server/library';
+import { listSongs } from '$lib/server/music';
 import { known, listReels, previewReel, reelCandidates } from '$lib/server/reels';
 import type { PageServerLoad } from './$types';
 
@@ -26,6 +28,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		name: reel?.name ?? '',
 		current: reel?.id ?? null,
 		preview: await previewReel(spec),
-		reels: listReels()
+		reels: listReels(),
+		songs: await listSongs(library())
 	};
 };

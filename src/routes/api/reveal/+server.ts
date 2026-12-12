@@ -7,7 +7,7 @@ import { library } from '$lib/server/library';
 import type { RequestHandler } from './$types';
 
 /** The library's folders Settings can open, by name. */
-const FOLDERS = ['root', 'raw', 'proxy', 'thumbs', 'clips', 'reels'] as const;
+const FOLDERS = ['root', 'raw', 'proxy', 'thumbs', 'clips', 'reels', 'music'] as const;
 
 /**
  * Shows an exported clip (`exportId`) or a rendered reel (`reelId`) in Finder, or opens one of the

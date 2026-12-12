@@ -248,15 +248,45 @@ export function concatList(paths: readonly string[]): string {
 	return paths.map((p) => `file '${p.replace(/'/g, "'\\''")}'\n`).join('');
 }
 
-/** Joins the parts: the video is copied, and the audio is encoded to AAC once over the whole reel. */
-export function reelConcatArgs(o: { list: string; output: string; audio: boolean }): string[] {
+/** A song under a reel: its file, its volume, the clips' volume under it, and the reel's length. */
+export type ReelMusic = { path: string; gain: number; originalGain: number; durationS: number };
+
+const MUSIC_FADE_S = 2;
+
+/**
+ * The song's part of the concat's filtergraph: from the reel's start, cut to its length, faded out
+ * over the last 2 seconds, then summed with the clips' sound when the reel has it. The song input
+ * loops, so a song shorter than the reel starts again. Each loop of an mp3 leaves a gap in its
+ * timestamps, so the song is stamped again by sample count before the cut. The sum is amerge and
+ * pan, not amix: with the video copied, amix in ffmpeg 6.1 dropped the reel's last 70 ms of audio.
+ */
+function musicGraph(m: ReelMusic, original: boolean): string {
+	const d = m.durationS;
+	const fade = Math.min(MUSIC_FADE_S, d);
+	const song = `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,atrim=duration=${d.toFixed(6)},afade=t=out:st=${(d - fade).toFixed(6)}:d=${fade.toFixed(6)}`;
+	if (!original) return `${song},volume=${m.gain}[a]`;
+	return `${song}[m];[0:a][m]amerge=inputs=2,pan=stereo|c0=${m.originalGain}*c0+${m.gain}*c2|c1=${m.originalGain}*c1+${m.gain}*c3[a]`;
+}
+
+/**
+ * Joins the parts: the video is copied, and the audio is encoded to AAC once over the whole reel.
+ * A song is mixed in here, after the join, so the parts keep their uncompressed audio.
+ */
+export function reelConcatArgs(o: { list: string; output: string; audio: boolean; music: ReelMusic | null }): string[] {
+	const audio = o.music
+		? ['-filter_complex', musicGraph(o.music, o.audio), '-map', '[a]']
+		: o.audio
+			? ['-map', '0:a:0']
+			: [];
 	return [
 		...COMMON,
 		'-f', 'concat', '-safe', '0',
 		'-i', o.list,
+		...(o.music ? ['-stream_loop', '-1', '-i', o.music.path] : []),
 		'-map', '0:v:0',
 		'-c:v', 'copy',
-		...(o.audio ? ['-map', '0:a:0', '-c:a', 'aac', '-b:a', '160k'] : []),
+		...audio,
+		...(audio.length ? ['-c:a', 'aac', '-b:a', '160k'] : []),
 		...MP4,
 		o.output
 	];

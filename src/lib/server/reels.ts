@@ -72,6 +72,9 @@ export async function queueReel(name: string, spec: ReelSpec, id?: number): Prom
 		order: spec.order,
 		audio: spec.audio,
 		titleS: spec.titleS,
+		musicPath: spec.musicPath,
+		musicGain: spec.musicGain,
+		originalGain: spec.originalGain,
 		status: 'queued' as const,
 		progress: 0,
 		error: null
