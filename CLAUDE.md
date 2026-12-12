@@ -13,27 +13,53 @@ Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. P
 | `npm test` | Vitest on the pure functions in `src/lib/`. |
 | `npm run check` | `svelte-check` types. |
 | `npm run db:generate` | `drizzle-kit generate` after a schema change. The server runs new migrations at startup. |
-| `scripts/make-test-footage.sh` | Writes the barcode test footage into `raw/`. See Test footage. |
+| `scripts/make-test-footage.sh` | Writes the barcode test footage into the library's `raw/`. See Test footage. |
 | `node scripts/verify-scrub.mjs <editor url> [--barcode]` | Measures the scrubber in Chrome. See Verify a change. |
 
 Install with `npm ci`. To add a package, run `npx npm@11.21.1 install <pkg>` (npm 11.4 crashes).
 ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variables.
 
-## Library layout
+## Library and footage
 
-The library is `~/Clipper`, or `CLIPPER_LIBRARY`. `src/lib/server/library.ts` creates what is
-missing.
+The library is the one folder clipper writes to. Footage is what clipper reads, and it can live
+anywhere on the Mac.
+
+At startup the server opens `CLIPPER_LIBRARY` if it is set, then the `library` path in
+`~/Library/Application Support/clipper/settings.json`, then `~/Clipper` (`startingLibrary` in
+`src/lib/settings.ts`). Choosing a library on the Library page writes the settings file. While
+`CLIPPER_LIBRARY` is set, the server never reads or writes the settings file, so a test or a
+runner can't change the user's choice. `openLibrary` in `src/lib/server/library.ts` creates what
+is missing and runs new migrations.
 
 | Path | Owner | Contents |
 |---|---|---|
-| `raw/` | The user | Original footage. clipper only reads it. Never write, move, or delete here. |
+| `raw/` | The user | The library's first footage folder. clipper only reads it. |
 | `proxy/<sourceId>.mp4` | clipper | 720p scrubbing proxy |
 | `thumbs/<sourceId>.jpg`, `.json` | clipper | Sprite sheet and its index (`SpriteIndex` in `src/lib/ffmpeg.ts`) |
 | `clips/<date>-<name>/` | clipper | Exports |
 | `clipper.db` | clipper | SQLite, WAL mode |
 
-Everything except `raw/` can be deleted and rebuilt. To rebuild a proxy, set its source's
-`proxy_status` to `pending`.
+Never write, move, or delete anything in a footage folder or in a file added on its own.
+`proxy/` and `thumbs/` can be deleted. When a source's editor opens and its proxy files are gone,
+the source goes back to `pending`. To rebuild a proxy by hand, set its source's `proxy_status` to
+`pending`.
+
+## Switching libraries
+
+Choosing a library switches the running server with no restart. `switchLibrary` in
+`src/lib/server/switch.ts` does it in this order:
+
+1. `holdJobs` stops new jobs, drops queued exports, and kills a running ffmpeg. A stopped proxy
+   goes back to `pending` in the old library.
+2. `importSettled` waits for a scan in progress to finish.
+3. `openLibrary` opens the new library. If it throws, the old library stays open.
+4. `setLibrary` makes the new library current, closes the old database, and saves the settings
+   file.
+5. `releaseJobs` starts the queue on the new library.
+
+Get the database with `db()` and the library's paths with `library()` where you use them. Never
+keep either in a module-level constant. A job or a scan keeps the `Library` it started with and
+writes only to it, so nothing writes into a library after it closes.
 
 ## Data shape
 
@@ -42,7 +68,8 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | Table | Holds |
 |---|---|
 | `games` | `date`, `name` (defaults to the date), `gym_id`, `team_a_id`, `team_b_id`, `notes` |
-| `sources` | One video file: `path` (unique), `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
+| `folders` | A footage folder: `path` (unique), `added_at`. Scans read its top level only. |
+| `sources` | One video file, read in place: `path` (unique), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
 | `clips` | `source_id`, `game_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
 | `clip_tags` | `action` (`score`, `assist`, `block`, `steal`, `rebound`, `turnover`, `foul`, `other`), `player_id`, `points` (2 or 3, scores only) |
 | `players`, `teams`, `gyms` | `players.hotkey` is a unique digit |
@@ -51,6 +78,17 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
 count is `out - in`. A clip never crosses a chapter boundary.
 
+`sources.missing` is null when clipper can read the file. `gone` means the last scan didn't find
+the file. The next scan that finds it clears the flag, so a file on an unplugged drive comes back
+by itself. `removed` means the user removed its folder or file from Footage, and only adding that
+folder or file again clears it. A missing source keeps its clips and proxy, and the queue skips
+it. `reconcile` in `src/lib/footage.ts` holds these rules.
+
+Every scan reads each folder, imports new files, and reconciles the sources it already has. It
+runs on each Library page load and on Rescan. The first time a library opens with this schema,
+its `raw/` becomes its one folder. `PRAGMA user_version = 1` records that, so removing `raw/`
+later sticks.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -58,6 +96,9 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | Module | Does |
 |---|---|
 | `gopro.ts` | GoPro names (`GX010042.MP4` is chapter 1 of clip 0042) and video file filtering |
+| `settings.ts` | Parses the settings file and picks the starting library |
+| `footage.ts` | `reconcile` decides what a scan changes about the sources clipper has |
+| `browse.ts` | What the folder browser lists |
 | `games.ts` | Puts a recording into the game whose nearest source is within 3 hours |
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
 | `sources.ts` | Orders a game's chapters, and gives each source's offset on the game clock |
@@ -68,20 +109,23 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
 | `scrubber/player.svelte.ts` | The `Player` class that drives the `<video>` |
 | `server/jobs.ts`, `server/ffmpeg-runner.ts` | The job queue and the ffmpeg child process |
-| `server/importer.ts`, `server/queries.ts` | Import from `raw/`, shared reads |
+| `server/library.ts`, `server/switch.ts` | Open the library and hold it, and switch libraries while the server runs |
+| `server/importer.ts`, `server/queries.ts` | Footage scans and single-file imports, shared reads |
 
-Routes: `/` is the Library, `/games/[id]` is the Game page with export,
+Routes: `/` is the Library with Footage, `/games/[id]` is the Game page with export,
 `/games/[id]/sources/[sid]` is the editor, and `/players` manages players, teams, and gyms. JSON
-endpoints are under `/api`. `/media/{proxy,thumbs,raw}/<sourceId>` streams files with `Range`
-support, which seeking depends on.
+endpoints are under `/api`. `/api/browse` lists a folder on the Mac for
+`src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
+its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` streams files with `Range` support, which
+seeking depends on.
 
 ## The job queue
 
 `src/lib/server/jobs.ts` runs one ffmpeg at a time inside the server process, at nice 10 so an
 encode never slows the editor.
 
-- Proxies are durable. The queue takes the lowest-id source with `proxy_status = 'pending'`. At
-  startup, `running` rows go back to `pending`.
+- Proxies are durable. The queue takes the lowest-id source with `proxy_status = 'pending'` that
+  isn't missing. When a library opens, its `running` rows go back to `pending`.
 - Exports are in memory. They run before pending proxies but wait for a running one. A restart
   drops queued exports. The `exports` table keeps finished ones.
 - A proxy job runs two ffmpeg passes. The first writes the proxy. The second reads only the
@@ -90,8 +134,9 @@ encode never slows the editor.
 - The encoder order is libx264, then h264_videotoolbox. On an M1 Pro, VideoToolbox was slower
   for these proxies (5.2 against 3.5 seconds per minute of 1080p30 HEVC).
 
-Queue state is a `globalThis` singleton so Vite's hot reload never starts a second queue. If you
-change the shape of that state, restart the dev server.
+The open library, the queue state, and the running scan are `globalThis` singletons, so Vite's
+hot reload never opens a second database or starts a second queue. If you change the shape of any
+of them, restart the dev server.
 
 ## The editor and frame math
 
@@ -141,6 +186,10 @@ skips files that already exist.
 4. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
    must write `out - in` frames, and the first frame's barcode must equal the in frame.
 
+To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
+on another port. To test the settings file itself, set `HOME` to a scratch folder instead. That
+moves both `~/Clipper` and the settings file.
+
 ## Known traps
 
 - GoPro `creation_time` is a real UTC instant on the cameras seen so far. Game dates use the
@@ -151,3 +200,7 @@ skips files that already exist.
   That is why the sprite is a second pass.
 - `vitest` runs `svelte-kit sync`, which makes the dev server reload open pages. Browser checks
   that run during a test run can lose their page.
+- drizzle-kit 0.31 leaves `ON DELETE` off a foreign key that it adds with `ALTER TABLE ... ADD` in
+  SQLite. Check the generated SQL. `drizzle/0001_footage_folders.sql` adds it by hand.
+- Recordings group by `chapter_group` alone. Copies of one recording in two footage folders
+  import as separate sources, and a game shows them as one recording with doubled chapters.

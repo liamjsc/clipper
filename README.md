@@ -1,7 +1,7 @@
 # clipper
 
 Cut basketball game footage into tagged clips. clipper runs on your Mac and you use it in
-Chrome. Copy a game's GoPro files into a folder, mark every play with in and out points, tag who
+Chrome. Point it at a game's GoPro files, mark every play with in and out points, tag who
 scored, assisted, or blocked, and export the plays as separate files.
 
 ## Install
@@ -23,28 +23,49 @@ npm run dev
 
 Then open <http://127.0.0.1:5173> in Chrome. clipper listens only on `127.0.0.1`, so other machines can't reach it.
 
-## Where footage goes
+## Your library
 
-clipper keeps everything in one library folder, `~/Clipper`:
+clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 
 | Folder | What's in it |
 |---|---|
-| `raw/` | Your original files. Copy the game's `.MP4` files here from the GoPro card's `DCIM/100GOPRO`. clipper never changes them. |
+| `raw/` | A footage folder that clipper scans from the start. You can copy a game's `.MP4` files here from the GoPro card's `DCIM/100GOPRO`, or leave them where they are and add their folder. |
 | `proxy/`, `thumbs/` | Small copies for smooth scrubbing, made by clipper. |
 | `clips/` | Exported clips, one folder per game. |
-| `clipper.db` | Your games, clips, tags, and players. |
+| `clipper.db` | Your games, clips, tags, and players, and where your footage is. |
 
-Back up or move the whole folder as one thing. To use another folder, start clipper with
-`CLIPPER_LIBRARY=/path/to/folder npm run dev`.
+Back up or move the library as one thing. To use a different library, press **Change** next to
+its path at the top of the Library page and choose a folder. clipper switches to it at once,
+creates what it needs there, and opens it again the next time it starts. Each library has its own
+games and clips, so switching back shows the old ones again.
 
-Open the Library page and press **Rescan raw/**. clipper reads each new file, groups a
-recording's chapters (`GX010042.MP4`, `GX020042.MP4`, ...) together, and puts files recorded
-within 3 hours of each other into one game. Rename a game or move a file to another game from
-the Library page.
+Chrome can't tell clipper which folder you picked in its own file picker, so clipper has its own
+folder browser. It has shortcuts for Home, Desktop, Downloads, Movies, and each drive, and a box
+where you can paste a path.
+
+## Add footage
+
+Your footage can be anywhere: in the library's `raw/`, on another drive, or on the GoPro card.
+clipper reads each file where it is and never copies, changes, or deletes it. The **Footage**
+section of the Library page lists where clipper looks:
+
+- **Add folder** adds a folder. clipper reads the videos at its top level, not in its subfolders.
+- **Add file** adds one `.mp4` or `.mov` file.
+- **Remove** stops clipper reading a folder or file. Its games and clips stay, marked missing,
+  until you add the folder or file again.
+
+Each time you open the Library page or press **Rescan**, clipper reads every footage folder and
+imports the new files. It groups a recording's chapters (`GX010042.MP4`, `GX020042.MP4`, ...)
+together, and puts files recorded within 3 hours of each other into one game. Rename a game or
+move a file to another game from the Library page.
 
 Each file then gets a scrubbing proxy in the background. The Library shows its progress. On an
 M1 Pro, a 1080p file takes about 4 to 6 seconds per minute of footage, so a 20-minute file is
 ready in under 2 minutes. When a file says **Open**, it's ready to cut.
+
+If a file disappears, for example because its drive is unplugged, clipper marks it missing and
+keeps its clips. It comes back on its own the next time clipper finds the file. Add each game's
+files only once. Copies of the same files in two folders show up twice.
 
 ## Keys
 
@@ -73,7 +94,7 @@ select it. Player hotkeys, teams, and gyms live on the **Players** page.
 ## Export
 
 On a game's page, press **Export all**, or check some clips and press **Export selected**. Files
-go to `~/Clipper/clips/<date>-<game name>/`, named like `03-04-23-score3-liam_assist-ben.mp4`.
+go to `clips/<date>-<game name>/` in your library, named like `03-04-23-score3-liam_assist-ben.mp4`.
 
 - **Copy** is the default. It keeps the original quality and takes about a second per clip. It
   cuts at the camera's keyframes, so a clip can start up to 2 seconds before your in point.
