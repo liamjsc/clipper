@@ -96,7 +96,9 @@
 		if (selected !== null) {
 			return { text: `Clip ${numberOf(selected)} selected. ${actionKeys} tag it, E edits its span, Del deletes, Esc deselects.`, tone: 'info' };
 		}
-		return { text: 'I marks an in, O marks an out.', tone: 'hint' };
+		const n = here.length;
+		const count = n === 0 ? 'No clips in this file yet' : `${n} ${n === 1 ? 'clip' : 'clips'} in this file, all saved`;
+		return { text: `${count}. I and O mark a new clip.`, tone: 'hint' };
 	});
 
 	$effect(() => {
@@ -127,8 +129,19 @@
 		return res.status === 204 ? {} : res.json();
 	}
 
+	/** The last write that worked. "✓ Saved" shows in the status line, and on its clip's row, for two seconds. */
+	let saved = $state.raw<{ clipId: number | null } | null>(null);
+	let savedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function wrote(clipId: number | null) {
+		saved = { clipId };
+		clearTimeout(savedTimer);
+		savedTimer = setTimeout(() => (saved = null), 2000);
+	}
+
 	function failed(e: unknown) {
 		const reason = e instanceof TypeError ? "can't reach clipper's server" : (e as Error).message;
+		saved = null;
 		say(`Not saved: ${reason}`, 'error');
 	}
 
@@ -160,11 +173,19 @@
 		history = record(history, {
 			label,
 			undo: async () => {
-				if (server) await server.undo().then(() => invalidateAll());
+				if (server) {
+					await server.undo();
+					await invalidateAll();
+					wrote(null);
+				}
 				if (views) show(views.before);
 			},
 			redo: async () => {
-				if (server) await server.redo().then(() => invalidateAll());
+				if (server) {
+					await server.redo();
+					await invalidateAll();
+					wrote(null);
+				}
 				if (views) show(views.after);
 			}
 		});
@@ -229,6 +250,7 @@
 		if (!old) flash = clip.id;
 		const views = { before, after: view() };
 		await invalidateAll();
+		wrote(clip.id);
 		const n = numberOf(clip.id);
 		if (old) {
 			const was = { inS: old.inS, outS: old.outS };
@@ -286,6 +308,7 @@
 		if (was.inS === span.inS && was.outS === span.outS) return;
 		if (!(await api('PATCH', `/api/clips/${id}`, span))) return;
 		await invalidateAll();
+		wrote(id);
 		const n = numberOf(id);
 		commit(`resize clip ${n}`, null, {
 			undo: () => call('PATCH', `/api/clips/${id}`, was),
@@ -329,6 +352,7 @@
 		focus = NO_FOCUS;
 		const views = { before, after: view() };
 		await invalidateAll();
+		wrote(null);
 		const { id, sourceId, inS, outS, note: clipNote, tags } = clip;
 		commit(`delete clip ${n}`, views, {
 			undo: () => call('POST', '/api/clips', { id, sourceId, inS, outS, note: clipNote, tags: tags.map(tagBody) }),
@@ -381,6 +405,7 @@
 	async function saveTag(w: TagWrite, added?: PlayerRow) {
 		const tag = await call('POST', `/api/clips/${w.clipId}/tags`, { actionId: w.actionId, playerId: w.playerId });
 		await invalidateAll();
+		wrote(w.clipId);
 		const label = tagLabel(findTag(tag.id) ?? { actionLabel: actionById.get(w.actionId)?.label ?? '', points: null, playerName: null });
 		const body = tagBody(tag);
 		commit(`${added ? `add ${added.name} and ` : ''}tag ${label} on clip ${numberOf(w.clipId)}`, null, {
@@ -400,6 +425,7 @@
 		if (!tag) return;
 		if (!(await api('DELETE', `/api/tags/${tagId}`))) return;
 		await invalidateAll();
+		wrote(tag.clipId);
 		commit(`remove ${tagLabel(tag)} from clip ${numberOf(tag.clipId)}`, null, {
 			undo: () => call('POST', `/api/clips/${tag.clipId}/tags`, tagBody(tag)),
 			redo: () => call('DELETE', `/api/tags/${tagId}`)
@@ -425,6 +451,7 @@
 			const { next, write } = tagInput(step, { kind: 'player', playerId: added.id }, selected);
 			const playerOnly = async () => {
 				await invalidateAll();
+				wrote(null);
 				commit(`add player ${added.name}`, null, {
 					undo: () => call('DELETE', `/api/players/${added.id}`),
 					redo: () => call('POST', '/api/players', playerBody(added))
@@ -586,7 +613,10 @@
 				}}
 			/>
 
-			<p class="status {status.tone}" data-testid="status">{status.text}</p>
+			<div class="statusline">
+				<p class="status {status.tone}" data-testid="status">{status.text}</p>
+				{#if saved}<span class="saved" data-testid="saved">✓ Saved</span>{/if}
+			</div>
 
 			<div class="palette" data-testid="palette">
 				<div class="prow" class:live={tagStep.kind === 'idle' && selected !== null} data-row="actions">
@@ -669,13 +699,14 @@
 				{@const cfps = chapterOf(clip.sourceId)?.fps ?? fps}
 				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
 					<div class="row">
-						<button class="play" aria-label="Play clip {i + 1}" onclick={() => play(clip)}>▶</button>
-						<button class="pick" onclick={() => (clip.id === selected ? deselect() : select(clip))}>
+						<button class="play" aria-label="Play clip {i + 1}" onmousedown={(e) => e.preventDefault()} onclick={() => play(clip)}>▶</button>
+						<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : select(clip))}>
 							<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
 							<span class="meta">
 								<span class="n mono">{i + 1}</span>
 								<span class="mono">{formatTimecode(toFrame(clip.inS, cfps), cfps)}</span>
 								<span>{(clip.outS - clip.inS).toFixed(1)}s</span>
+								{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
 							</span>
 						</button>
 						<button
@@ -767,8 +798,16 @@
 	}
 	.save.shown { visibility: visible; }
 	.save kbd { background: none; border-color: var(--mark-ink); color: var(--mark-ink); }
-	.status {
+	.statusline {
+		display: flex;
+		gap: 12px;
 		flex: none;
+	}
+	.saved, .row-saved { color: var(--ok); white-space: nowrap; }
+	.saved { font-size: 13px; line-height: 20px; }
+	.status {
+		flex: 1;
+		min-width: 0;
 		height: 20px;
 		font-size: 13px;
 		line-height: 20px;
