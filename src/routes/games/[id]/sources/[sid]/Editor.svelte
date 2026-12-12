@@ -59,6 +59,10 @@
 	const prev = $derived(data.sources[position - 1]);
 	const next = $derived(data.sources[position + 1]);
 
+	const names = $derived.by(() => {
+		const tags = data.clips.flatMap((c) => c.tags);
+		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
+	});
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
 	const bars = $derived.by(() => {
 		const lanes = assignLanes(here);
@@ -68,12 +72,8 @@
 			in: toFrame(c.inS, fps),
 			out: toFrame(c.outS, fps),
 			lane: lanes.get(c.id) ?? 0,
-			tags: c.tags.map(tagLabel)
+			name: names.get(c.id) ?? ''
 		}));
-	});
-	const names = $derived.by(() => {
-		const tags = data.clips.flatMap((c) => c.tags);
-		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
 	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
 	const numberOf = (id: number) => data.clips.findIndex((c) => c.id === id) + 1;
@@ -666,16 +666,17 @@
 		<h2>Clips <span class="faint">{data.clips.length}</span></h2>
 		<ol class="clips">
 			{#each data.clips as clip, i (clip.id)}
-				{@const chapter = chapterOf(clip.sourceId)}
-				{@const cfps = chapter?.fps ?? fps}
+				{@const cfps = chapterOf(clip.sourceId)?.fps ?? fps}
 				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
 					<div class="row">
 						<button class="play" aria-label="Play clip {i + 1}" onclick={() => play(clip)}>▶</button>
 						<button class="pick" onclick={() => (clip.id === selected ? deselect() : select(clip))}>
-							<span class="n mono">{i + 1}</span>
-							<span class="mono">{formatTimecode(toFrame(clip.inS, cfps), cfps)}</span>
-							<span class="faint mono">→ {formatTimecode(toFrame(clip.outS, cfps), cfps)}</span>
-							<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
+							<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
+							<span class="meta">
+								<span class="n mono">{i + 1}</span>
+								<span class="mono">{formatTimecode(toFrame(clip.inS, cfps), cfps)}</span>
+								<span>{(clip.outS - clip.inS).toFixed(1)}s</span>
+							</span>
 						</button>
 						<button
 							class="btn small edit"
@@ -690,13 +691,13 @@
 					{#if clip.tags.length || pending?.clipId === clip.id}
 						<div class="chips">
 							{#each clip.tags as tag (tag.id)}
-								<span class="chip">
+								<span class="chip small">
 									{tagLabel(tag)}
 									<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
 								</span>
 							{/each}
 							{#if pending?.clipId === clip.id}
-								<span class="chip pending" title="Not saved until you pick a player or press Esc">{pendingAction?.label} ·&nbsp;?</span>
+								<span class="chip small pending" title="Not saved until you pick a player or press Esc">{pendingAction?.label} ·&nbsp;?</span>
 							{/if}
 						</div>
 					{/if}
@@ -807,7 +808,7 @@
 	.edit { visibility: hidden; }
 	.clip:hover .edit, .clip.selected .edit { visibility: visible; }
 	.clip.editing .edit { visibility: hidden; }
-	.row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
+	.row { display: flex; align-items: center; gap: 6px; padding: 6px 6px 4px; }
 	.play, .pick, .x {
 		border: none;
 		background: none;
@@ -816,9 +817,12 @@
 	}
 	.play { width: 22px; height: 22px; border-radius: 4px; color: var(--clip); }
 	.play:hover { background: var(--line); }
-	.pick { display: flex; align-items: baseline; gap: 8px; flex: 1; text-align: left; }
-	.n { color: var(--clip); min-width: 16px; }
-	.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px 34px; }
+	.pick { display: grid; gap: 1px; flex: 1; min-width: 0; text-align: left; }
+	.name { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+	.meta { display: flex; gap: 8px; font-size: 12px; color: var(--ink-faint); }
+	.n { color: var(--clip); font-weight: 700; }
+	.chips { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 6px 6px 34px; }
+	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
 	.chip.pending { border-style: dashed; color: var(--ink-soft); }
 	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
 	.x:hover { color: var(--danger); }

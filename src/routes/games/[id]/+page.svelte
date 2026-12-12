@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import type { ExportState } from '$lib/domain';
 	import { formatGameDate } from '$lib/format';
+	import { clipName } from '$lib/clips';
 	import { tagLabel } from '$lib/tags';
 	import { formatClock, formatTimecode, toFrame } from '$lib/timecode';
 
@@ -10,6 +11,10 @@
 
 	const sourceOf = (id: number) => data.sources.find((s) => s.id === id)!;
 	const gym = $derived(data.gyms.find((g) => g.id === data.game.gymId)?.name);
+	const names = $derived.by(() => {
+		const tags = data.clips.flatMap((c) => c.tags);
+		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
+	});
 
 	let exact = $state(false);
 	let picked = $state<number[]>([]);
@@ -123,9 +128,8 @@
 				<li data-clip-row={clip.id}>
 					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select clip {i + 1}" />
 					<span class="n mono">{i + 1}</span>
-					<a class="mono" href="/games/{data.game.id}/sources/{s.id}?clip={clip.id}">
-						{s.fileName} {formatTimecode(toFrame(clip.inS, s.fps), s.fps)} → {formatTimecode(toFrame(clip.outS, s.fps), s.fps)}
-					</a>
+					<a class="name" href="/games/{data.game.id}/sources/{s.id}?clip={clip.id}">{names.get(clip.id)}</a>
+					<span class="faint mono">{s.fileName} {formatTimecode(toFrame(clip.inS, s.fps), s.fps)} → {formatTimecode(toFrame(clip.outS, s.fps), s.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 					<span class="chips">
 						{#each clip.tags as tag (tag.id)}
@@ -174,6 +178,7 @@
 	.sources li, .clips li { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 	.clips li { padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
 	.n { color: var(--clip); min-width: 20px; }
+	.name { font-weight: 600; }
 	.clips-head { display: flex; align-items: center; gap: 10px; }
 	.clips-head h2 { margin: 0; }
 	.spacer { flex: 1; }

@@ -6,7 +6,7 @@
 	import { formatClock, formatTimecode } from '$lib/timecode';
 
 	/** A saved clip on this file, in frames. `n` is its number in the game's clip list. */
-	export type Bar = { id: number; n: number; in: number; out: number; lane: number; tags: string[] };
+	export type Bar = { id: number; n: number; in: number; out: number; lane: number; name: string };
 
 	let {
 		player,
@@ -249,12 +249,12 @@
 			{#if hover.clip}
 				{@const c = hover.clip}
 				<div class="tip" data-testid="clip-tip">
+					<p><strong>{c.name}</strong></p>
 					<p>
-						<strong>Clip {c.n}</strong>
+						<span class="n mono">{c.n}</span>
 						<span class="mono">{formatTimecode(c.in, player.fps)} → {formatTimecode(c.out, player.fps)}</span>
 						<span class="soft">{((c.out - c.in) / player.fps).toFixed(1)}s</span>
 					</p>
-					<p class="soft">{c.tags.length ? c.tags.join(', ') : 'No tags'}</p>
 				</div>
 			{/if}
 			{#if hover.tile && sprite}
@@ -469,4 +469,5 @@
 	}
 	.tip p { display: flex; flex-wrap: wrap; gap: 0 8px; }
 	.tip strong { color: var(--clip); }
+	.tip .n { color: var(--clip); font-weight: 700; }
 </style>
