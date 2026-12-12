@@ -135,9 +135,14 @@ describe('reelLines', () => {
 describe('reelDuration', () => {
 	it('adds up each part on whole 30 fps frames', () => {
 		expect(partFrames(262.095, 270.036)).toBe(238);
-		expect(reelDuration([{ inS: 0, outS: 4.5 }])).toBe(4.5);
-		expect(reelDuration([{ inS: 262.095, outS: 270.036 }, { inS: 0, outS: 4.5 }])).toBe((238 + 135) / 30);
-		expect(reelDuration([])).toBe(0);
+		expect(reelDuration([{ inS: 0, outS: 4.5 }], 0)).toBe(4.5);
+		expect(reelDuration([{ inS: 262.095, outS: 270.036 }, { inS: 0, outS: 4.5 }], 0)).toBe((238 + 135) / 30);
+		expect(reelDuration([], 0)).toBe(0);
+	});
+
+	it('adds the opening title', () => {
+		expect(reelDuration([{ inS: 262.095, outS: 270.036 }], 2)).toBe((60 + 238) / 30);
+		expect(reelDuration([{ inS: 0, outS: 4.5 }], 1.5)).toBe(6);
 	});
 });
 
@@ -216,14 +221,16 @@ describe('parseReelSpec', () => {
 			padBeforeS: 0,
 			padAfterS: '2.5',
 			order: 'shuffle',
-			audio: 'none'
+			audio: 'none',
+			titleS: '1.5'
 		});
 		expect(spec).toEqual({
 			filter: { sessionIds: [1], playerIds: [11], actionKeys: ['t'], excludeClipIds: [4] },
 			padBeforeS: 0,
 			padAfterS: 2.5,
 			order: 'shuffle',
-			audio: 'none'
+			audio: 'none',
+			titleS: 1.5
 		});
 	});
 
@@ -232,6 +239,7 @@ describe('parseReelSpec', () => {
 		expect(parseReelSpec({ padAfterS: 'lots' })).toEqual({ error: 'Padding is 0 to 10 seconds' });
 		expect(parseReelSpec({ order: 'random' })).toEqual({ error: 'Order is time, player, shuffle' });
 		expect(parseReelSpec({ audio: 'music' })).toEqual({ error: 'Audio is original or none' });
+		expect(parseReelSpec({ titleS: 5 })).toEqual({ error: 'The title holds 0, 1.5, 2, 3 seconds' });
 		expect(parseReelSpec({ filter: { sessionIds: ['1'] } })).toEqual({ error: 'sessionIds must be a list of ids' });
 		expect(parseReelSpec({ filter: { actionKeys: ['steal'] } })).toEqual({ error: 'actionKeys must be a list of letters' });
 	});
@@ -243,6 +251,7 @@ describe('sameSpec', () => {
 		const saved = { ...reelSpecOf(a), id: 3, name: 'Andrew & Ben highlights', status: 'ready' };
 		expect(sameSpec({ ...a, filter: { ...a.filter, playerIds: [8, 11] } }, reelSpecOf(saved))).toBe(true);
 		expect(sameSpec({ ...a, padAfterS: 2 }, a)).toBe(false);
+		expect(sameSpec({ ...a, titleS: 0 }, a)).toBe(false);
 		expect(sameSpec({ ...a, filter: { ...a.filter, excludeClipIds: [4] } }, a)).toBe(false);
 	});
 });

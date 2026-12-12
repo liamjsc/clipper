@@ -34,3 +34,7 @@ export type ReelAudio = (typeof REEL_AUDIO)[number];
 
 export const REEL_STATUSES = ['draft', 'queued', 'rendering', 'ready', 'failed'] as const;
 export type ReelStatus = (typeof REEL_STATUSES)[number];
+
+/** What a YouTube upload asks for. YouTube may set something else, such as private for an unverified project. */
+export const YOUTUBE_PRIVACY = ['private', 'unlisted', 'public'] as const;
+export type YouTubePrivacy = (typeof YOUTUBE_PRIVACY)[number];

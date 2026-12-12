@@ -5,8 +5,8 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import { concatList, REEL_ENCODERS, reelClipArgs, reelConcatArgs, type Encoder } from '../ffmpeg.ts';
-import { partFrames, REEL_FPS, reelFileName } from '../reels.ts';
+import { concatList, REEL_ENCODERS, REEL_FONT, reelClipArgs, reelConcatArgs, reelTitleArgs, type Encoder } from '../ffmpeg.ts';
+import { partFrames, REEL_FPS, reelFileName, titleFrames } from '../reels.ts';
 import { clips, reelClips, reels, sources, type Reel } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { FFPROBE, type Library } from './library.ts';
@@ -18,7 +18,7 @@ async function hasAudio(path: string): Promise<boolean> {
 	return stdout.trim() !== '';
 }
 
-/** Reports render progress: the fraction done, and the part being encoded (1-based) out of all parts. */
+/** Reports render progress: the fraction done, and the clip being encoded (from 1, or 0 for the title) out of all clips. */
 export type ReelProgress = (fraction: number, part: number, parts: number) => void;
 
 type Part = { frames: number; args: (encoder: Encoder, output: string) => string[] };
@@ -27,8 +27,8 @@ type Part = { frames: number; args: (encoder: Encoder, output: string) => string
 const PARTS_SHARE = 0.97;
 
 /**
- * Renders a reel's snapshot: each clip is encoded to a temp folder as one part, the concat demuxer
- * joins them into `<library>/reels/`, and the parts are deleted. If an
+ * Renders a reel's snapshot: the opening title and each clip are encoded to a temp folder as one
+ * part each, the concat demuxer joins them into `<library>/reels/`, and the parts are deleted. If an
  * encoder fails, the whole reel starts again with the next one, because parts from different
  * encoders don't concatenate. A stopped render goes back to `queued`.
  */
@@ -63,7 +63,7 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 	const withAudio = new Map<string, boolean>();
 	if (reel.audio === 'original') for (const s of snapshot) if (!withAudio.has(s.path)) withAudio.set(s.path, await hasAudio(s.path));
 
-	const parts: Part[] = snapshot.map((s) => ({
+	const clipParts: Part[] = snapshot.map((s) => ({
 		frames: partFrames(s.inS, s.outS),
 		args: (encoder: Encoder, output: string) =>
 			reelClipArgs({
@@ -76,6 +76,15 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 				encoder
 			})
 	}));
+	const first = snapshot[0];
+	const title: Part = {
+		frames: titleFrames(reel.titleS),
+		args: (encoder, output) =>
+			reelTitleArgs({ input: first.path, inS: first.inS, fps: first.fps, name: reel.name, titleS: reel.titleS, audio: reel.audio === 'original', encoder, font: REEL_FONT, output })
+	};
+	const parts = reel.titleS > 0 ? [title, ...clipParts] : clipParts;
+	/** The clip a part shows, from 1. The title is 0. */
+	const clipOf = (i: number) => i + clipParts.length - parts.length + 1;
 	const total = parts.reduce((n, p) => n + p.frames, 0);
 
 	const dir = await mkdtemp(join(tmpdir(), `clipper-reel-${reelId}-`));
@@ -90,7 +99,7 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 			let done = 0;
 			for (const [i, part] of parts.entries()) {
 				const path = join(dir, `${String(i).padStart(3, '0')}.mov`);
-				const result = await runFfmpeg(part.args(encoder, path), part.frames / REEL_FPS, (f) => progress(((done + f * part.frames) / total) * PARTS_SHARE, i + 1, parts.length), signal);
+				const result = await runFfmpeg(part.args(encoder, path), part.frames / REEL_FPS, (f) => progress(((done + f * part.frames) / total) * PARTS_SHARE, clipOf(i), clipParts.length), signal);
 				if (!result.ok) {
 					error = result.error;
 					break;
@@ -103,7 +112,7 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 			if (error) break;
 			const list = join(dir, 'list.txt');
 			await writeFile(list, concatList(paths));
-			const joined = await runFfmpeg(reelConcatArgs({ list, output: partial, audio: reel.audio === 'original' }), total / REEL_FPS, (f) => progress(PARTS_SHARE + f * (1 - PARTS_SHARE), parts.length, parts.length), signal);
+			const joined = await runFfmpeg(reelConcatArgs({ list, output: partial, audio: reel.audio === 'original' }), total / REEL_FPS, (f) => progress(PARTS_SHARE + f * (1 - PARTS_SHARE), clipParts.length, clipParts.length), signal);
 			if (!joined.ok) error = joined.error;
 			break;
 		}

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import { EXPORT_MODES, MISSING, PROXY_STATUSES, REEL_AUDIO, REEL_ORDERS, REEL_STATUSES } from '../../domain.ts';
+import { EXPORT_MODES, MISSING, PROXY_STATUSES, REEL_AUDIO, REEL_ORDERS, REEL_STATUSES, YOUTUBE_PRIVACY } from '../../domain.ts';
 import type { ReelFilter } from '../../reels.ts';
 
 const id = () => integer('id').primaryKey({ autoIncrement: true });
@@ -126,13 +126,24 @@ export const reels = sqliteTable('reels', {
 	padAfterS: real('pad_after_s').notNull().default(1.5),
 	order: text('order', { enum: REEL_ORDERS }).notNull().default('time'),
 	audio: text('audio', { enum: REEL_AUDIO }).notNull().default('original'),
+	/** How long the opening title holds, in seconds. 0 is no title. */
+	titleS: real('title_s').notNull().default(2),
+	/** A file name in the library's `music/` folder, or null for no music. */
+	musicPath: text('music_path'),
+	musicGain: real('music_gain').notNull().default(1),
+	/** The clips' own sound under the music. 1 when there is no music. */
+	originalGain: real('original_gain').notNull().default(1),
 	status: text('status', { enum: REEL_STATUSES }).notNull().default('draft'),
 	progress: real('progress').notNull().default(0),
 	path: text('path'),
 	durationS: real('duration_s'),
 	error: text('error'),
 	createdAt: createdAt(),
-	renderedAt: text('rendered_at')
+	renderedAt: text('rendered_at'),
+	youtubeId: text('youtube_id'),
+	/** What the next upload asks for. After an upload, what YouTube set. */
+	youtubePrivacy: text('youtube_privacy', { enum: YOUTUBE_PRIVACY }).notNull().default('unlisted'),
+	youtubeUploadedAt: text('youtube_uploaded_at')
 });
 
 /**

@@ -51,7 +51,7 @@ export async function previewReel(spec: ReelSpec) {
 	return {
 		lines,
 		removed,
-		durationS: reelDuration(lines),
+		durationS: reelDuration(lines, spec.titleS),
 		name: reelName(spec.filter, known()),
 		dates: reelDates(lines.map((l) => l.clip.sessionDate))
 	};
@@ -71,6 +71,7 @@ export async function queueReel(name: string, spec: ReelSpec, id?: number): Prom
 		padAfterS: spec.padAfterS,
 		order: spec.order,
 		audio: spec.audio,
+		titleS: spec.titleS,
 		status: 'queued' as const,
 		progress: 0,
 		error: null

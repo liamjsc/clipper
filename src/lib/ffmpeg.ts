@@ -1,5 +1,5 @@
 import type { ExportMode } from './domain.ts';
-import { partFrames, REEL_FPS } from './reels.ts';
+import { partFrames, REEL_FPS, titleFrames } from './reels.ts';
 
 export const ENCODERS = ['libx264', 'h264_videotoolbox'] as const;
 export type Encoder = (typeof ENCODERS)[number];
@@ -137,6 +137,80 @@ const REEL_FIT = `fps=${REEL_FPS},scale=1920:1080:force_original_aspect_ratio=de
 const REEL_COLOR = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 const REEL_PCM = ['-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2'];
 const SILENCE = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
+
+/** The opening title's font. Every Mac has it. */
+export const REEL_FONT = '/System/Library/Fonts/Supplemental/Arial Bold.ttf';
+
+/** A filter option's value escaped for the option, then for the filtergraph (ffmpeg-filters, "Notes on filtergraph escaping"). */
+export function filterValue(s: string): string {
+	return s.replace(/[\\':]/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+}
+
+function drawtext(o: Record<string, string | number>): string {
+	return `drawtext=${Object.entries(o)
+		.map(([k, v]) => `${k}=${filterValue(String(v))}`)
+		.join(':')}`;
+}
+
+/** The longest line, in characters, that the title keeps on one line. */
+const TITLE_LINE = 28;
+
+/**
+ * How the title sets a reel's name: one line, or two split at the space that best balances them,
+ * at the largest size up to 120 px whose longest line fits 1600 px (Arial Bold averages about 0.6
+ * of its size per character).
+ */
+export function titleLines(name: string): { lines: string[]; fontSize: number } {
+	const text = name.trim().replace(/\s+/g, ' ');
+	let lines = [text];
+	if (text.length > TITLE_LINE) {
+		for (let i = 0; i < text.length; i++) {
+			if (text[i] !== ' ') continue;
+			const split = [text.slice(0, i).replace(/ ·$/, ''), text.slice(i + 1).replace(/^· /, '')];
+			if (Math.max(...split.map((l) => l.length)) < Math.max(...lines.map((l) => l.length))) lines = split;
+		}
+	}
+	const longest = Math.max(1, ...lines.map((l) => l.length));
+	return { lines, fontSize: Math.max(40, Math.min(120, Math.floor(1600 / (0.6 * longest)))) };
+}
+
+const TITLE_FADE_IN_S = 0.4;
+const TITLE_FADE_OUT_S = 0.5;
+
+/**
+ * The opening title: the first clip's first frame held for the title's length, darkened, with the
+ * reel's name over it. It fades in from black, and the darkening and the name fade away over its
+ * last half second, so it opens onto clip 1, which starts on that same frame.
+ */
+export function reelTitleArgs(o: { input: string; inS: number; fps: number; name: string; titleS: number; audio: boolean; encoder: Encoder; font: string; output: string }): string[] {
+	const frames = titleFrames(o.titleS);
+	const start = Math.floor((Math.round(o.inS * o.fps) / o.fps) * 1e6) / 1e6;
+	const { lines, fontSize } = titleLines(o.name);
+	const lineHeight = Math.round(fontSize * 1.2);
+	const top = 540 - (lines.length * lineHeight) / 2;
+	const text = lines.map((line, i) =>
+		drawtext({ fontfile: o.font, expansion: 'none', text: line, fontsize: fontSize, fontcolor: 'white', x: '(w-text_w)/2', y: `${Math.round(top + i * lineHeight + fontSize * 0.95)}-ascent` })
+	);
+	const fadeOut = Math.max(0, o.titleS - TITLE_FADE_OUT_S).toFixed(3);
+	const graph = [
+		`[0:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/${REEL_FPS}/TB,${REEL_FIT},split[bg][fg]`,
+		`[fg]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.62:t=fill,${text.join(',')},format=yuva420p,fade=t=out:st=${fadeOut}:d=${TITLE_FADE_OUT_S}:alpha=1[card]`,
+		`[bg][card]overlay=format=auto,fade=t=in:st=0:d=${TITLE_FADE_IN_S},format=yuv420p[v]`
+	].join(';');
+	return [
+		...COMMON,
+		'-ss', start.toFixed(6),
+		'-i', o.input,
+		...(o.audio ? SILENCE : []),
+		'-filter_complex', graph,
+		'-map', '[v]',
+		...reelCodec[o.encoder], ...REEL_COLOR,
+		'-frames:v', String(frames),
+		...partAudio(o.audio ? 'source' : 'none', frames, '1:a:0'),
+		'-f', 'mov',
+		o.output
+	];
+}
 
 /** Where a reel part's audio comes from: the clip's source, generated silence (a source with no audio), or nowhere. */
 export type PartAudio = 'source' | 'silence' | 'none';

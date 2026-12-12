@@ -6,8 +6,10 @@ import {
 	proxyArgs,
 	reelClipArgs,
 	reelConcatArgs,
+	reelTitleArgs,
 	spriteArgs,
-	spriteIndex
+	spriteIndex,
+	titleLines
 } from './ffmpeg.ts';
 
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
@@ -133,6 +135,55 @@ describe('reelClipArgs', () => {
 		const none = reelClipArgs({ ...base, audio: 'none' });
 		expect(none).toContain('-an');
 		expect(none).not.toContain('-c:a');
+	});
+});
+
+describe('titleLines', () => {
+	it('keeps a short name on one line at up to 120 px', () => {
+		expect(titleLines('Thursday run highlights')).toEqual({ lines: ['Thursday run highlights'], fontSize: 115 });
+		expect(titleLines('Andrew')).toEqual({ lines: ['Andrew'], fontSize: 120 });
+	});
+
+	it('splits a long name into two balanced lines, dropping the dot at the break', () => {
+		expect(titleLines('Andrew highlights · Thursday, July 9, 2026')).toEqual({ lines: ['Andrew highlights', 'Thursday, July 9, 2026'], fontSize: 120 });
+		const long = titleLines('Andrew, Ben & Dan · Steals, Blocks & Rebounds · Thursday, July 9, 2026');
+		expect(long.lines).toHaveLength(2);
+		expect(Math.max(...long.lines.map((l) => l.length)) * 0.6 * long.fontSize).toBeLessThanOrEqual(1600);
+	});
+});
+
+describe('reelTitleArgs', () => {
+	const base = { input: '/r/GX010092.MP4', output: '/t/title.mov', inS: 262.095, fps: 30000 / 1001, name: "Liam's: run, [best]", encoder: 'libx264' as const, font: '/f/Arial Bold.ttf' };
+
+	it('holds the first clip’s first frame for the title’s length with silence under it', () => {
+		const args = reelTitleArgs({ ...base, titleS: 2, audio: true });
+		expect(after(args, '-ss')).toBe('262.095166');
+		expect(after(args, '-frames:v')).toBe('60');
+		expect(after(args, '-t')).toBe('2.000000');
+		expect(args).toContain('anullsrc=r=48000:cl=stereo');
+		expect(args.filter((a, i) => args[i - 1] === '-map')).toEqual(['[v]', '1:a:0']);
+		expect(after(args, '-c:a')).toBe('pcm_s16le');
+		expect(after(args, '-color_range')).toBe('tv');
+	});
+
+	it('fades in, then fades the dark card and the name out over the last half second', () => {
+		const graph = after(reelTitleArgs({ ...base, titleS: 1.5, audio: false }), '-filter_complex');
+		expect(graph).toContain('trim=end_frame=1,loop=loop=-1:size=1');
+		expect(graph).toContain('fade=t=out:st=1.000:d=0.5:alpha=1');
+		expect(graph).toContain('fade=t=in:st=0:d=0.4');
+	});
+
+	it('escapes the name and the font path for the filtergraph', () => {
+		const graph = after(reelTitleArgs({ ...base, titleS: 2, audio: false }), '-filter_complex');
+		expect(graph).toContain("text=Liam\\\\\\'s\\\\: run\\, \\[best\\]");
+		expect(graph).toContain('fontfile=/f/Arial Bold.ttf');
+		expect(graph).toContain('expansion=none');
+	});
+
+	it('leaves audio out when the reel has none', () => {
+		const args = reelTitleArgs({ ...base, titleS: 2, audio: false });
+		expect(args).toContain('-an');
+		expect(args).not.toContain('anullsrc=r=48000:cl=stereo');
 	});
 });
 

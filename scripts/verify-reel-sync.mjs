@@ -1,13 +1,14 @@
 // Checks that a reel keeps audio in sync across its joins. Run from the repo root:
 //   node --experimental-strip-types scripts/verify-reel-sync.mjs [workdir] [h264_videotoolbox|libx264]
 // It writes a 29.97 fps source with one white frame a second and a 1 kHz tone exactly as long as
-// that frame, cuts five clips from it at odd offsets with the reel's own ffmpeg arguments, joins
-// them, and measures the tone's onset against the white frame in the result.
+// that frame, makes a 2 s opening title and cuts five clips from it at odd offsets with the reel's
+// own ffmpeg arguments, joins them, and measures the tone's onset against the white frame in the
+// result.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { concatList, reelClipArgs, reelConcatArgs } from '../src/lib/ffmpeg.ts';
-import { partFrames } from '../src/lib/reels.ts';
+import { concatList, REEL_FONT, reelClipArgs, reelConcatArgs, reelTitleArgs } from '../src/lib/ffmpeg.ts';
+import { partFrames, titleFrames } from '../src/lib/reels.ts';
 
 const dir = process.argv[2] ?? '/tmp/clipper-reel-sync';
 const encoder = process.argv[3] ?? 'h264_videotoolbox';
@@ -33,11 +34,17 @@ const spans = [
 	[24.6, 26.9],
 	[30.11, 36.4]
 ];
-const parts = spans.map(([inS, outS], i) => {
-	const output = join(dir, `part-${i + 1}.mov`);
-	ffmpeg(reelClipArgs({ input: source, output, inS, outS, fps: 30000 / 1001, audio: 'source', encoder }));
-	return output;
-});
+const titleS = 2;
+const title = join(dir, 'part-0-title.mov');
+ffmpeg(reelTitleArgs({ input: source, output: title, inS: spans[0][0], fps: 30000 / 1001, name: 'Sync check', titleS, audio: true, encoder, font: REEL_FONT }));
+const parts = [
+	title,
+	...spans.map(([inS, outS], i) => {
+		const output = join(dir, `part-${i + 1}.mov`);
+		ffmpeg(reelClipArgs({ input: source, output, inS, outS, fps: 30000 / 1001, audio: 'source', encoder }));
+		return output;
+	})
+];
 
 for (const part of parts) {
 	const frames = Number(probe(['-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', part]));
@@ -72,7 +79,7 @@ for (let i = 0; i < samples.length; i++) {
 	} else quiet++;
 }
 
-const bounds = [0];
+const bounds = [titleFrames(titleS) / 30];
 for (const [inS, outS] of spans) bounds.push(bounds.at(-1) + partFrames(inS, outS) / 30);
 let worst = 0;
 for (const f of flashes) {

@@ -6,7 +6,7 @@
 	import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from '$lib/domain';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
-	import { PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, type ReelFilter, type ReelSpec } from '$lib/reels';
+	import { PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
 	import type { ReelRow } from '$lib/server/reels';
 	import { formatTimecode, toFrame } from '$lib/timecode';
 
@@ -49,7 +49,8 @@
 			filter: JSON.stringify(spec.filter),
 			pad_before: String(spec.padBeforeS),
 			pad_after: String(spec.padAfterS),
-			order: spec.order
+			order: spec.order,
+			title: String(spec.titleS)
 		});
 		const n = ++asked;
 		const timer = setTimeout(async () => {
@@ -84,6 +85,7 @@
 	}
 
 	const step = (s: number, by: number) => Math.min(PAD_MAX_S, Math.max(0, Math.round((s + by) / PAD_STEP_S) * PAD_STEP_S));
+	const titleAt = (by: number) => TITLE_LENGTHS[TITLE_LENGTHS.indexOf(spec.titleS as (typeof TITLE_LENGTHS)[number]) + by];
 
 	function setUrl(id: number | null) {
 		const url = new URL(page.url);
@@ -141,7 +143,8 @@
 	/** What the render is doing: the clip it is on, or joining the parts. */
 	function stage(r: LiveReel): string {
 		if (r.status === 'queued') return 'Waiting for the encoder';
-		if (!r.part || !r.parts) return 'Starting';
+		if (r.part === undefined || !r.parts) return 'Starting';
+		if (r.part === 0) return 'Opening title';
 		if (r.progress >= 0.97) return 'Joining the clips';
 		return `Clip ${r.part} of ${r.parts}`;
 	}
@@ -204,7 +207,7 @@
 				</div>
 				<div class="row top">
 					<span class="label">Padding</span>
-					<div class="pads">
+					<div class="stack">
 						{#each PADS as [key, label] (key)}
 							<span class="stepper" data-pad={key}>
 								<span class="faint side">{label}</span>
@@ -220,6 +223,19 @@
 					<span class="label">Audio</span>
 					<div class="seg" role="group" aria-label="Audio">
 						{#each REEL_AUDIO as a (a)}<button class:on={spec.audio === a} onclick={() => (spec.audio = a)}>{AUDIO_LABELS[a]}</button>{/each}
+					</div>
+				</div>
+				<div class="row top">
+					<span class="label">Title</span>
+					<div class="stack">
+						<input class="field" bind:value={name} placeholder={preview.name} aria-label="Title" />
+						<span class="stepper" data-title>
+							<span class="faint side">Hold</span>
+							<button aria-label="Shorter title" disabled={titleAt(-1) === undefined} onclick={() => (spec.titleS = titleAt(-1) ?? spec.titleS)}>−</button>
+							<b class="mono">{spec.titleS ? `${spec.titleS.toFixed(1)} s` : 'Off'}</b>
+							<button aria-label="Longer title" disabled={titleAt(1) === undefined} onclick={() => (spec.titleS = titleAt(1) ?? spec.titleS)}>+</button>
+						</span>
+						<p class="help faint">The title shows over clip 1’s first frame, then fades into the clip.</p>
 					</div>
 				</div>
 			</section>
@@ -267,7 +283,6 @@
 			{/if}
 
 			<div class="go">
-				<input class="field name-field" bind:value={name} placeholder={preview.name} aria-label="Reel name" />
 				{#if reel}
 					<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Re-render</button>
 					<button class="btn" onclick={startNew}>New reel</button>
@@ -380,7 +395,7 @@
 	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
 	.seg button:hover { color: var(--ink); }
 	.seg button.on { background: var(--raised); color: var(--ink); }
-	.pads { display: grid; gap: 6px; }
+	.stack { display: grid; gap: 6px; }
 	.stepper { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 	.stepper button {
 		width: 24px;
@@ -435,8 +450,7 @@
 	.removed .chip:hover { color: var(--ink); }
 
 	.go { display: flex; gap: 8px; }
-	.name-field { flex: 1; height: 34px; font-size: 14px; }
-	.go .btn { height: 34px; }
+	.go .btn { height: 34px; padding: 0 18px; }
 	.err { color: var(--danger); font-size: 13px; }
 	.due { color: var(--accent); font-size: 12px; }
 

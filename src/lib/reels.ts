@@ -7,6 +7,8 @@ import { frameStart } from './timecode.ts';
 export const REEL_FPS = 30;
 export const PAD_STEP_S = 0.5;
 export const PAD_MAX_S = 10;
+/** How long the opening title can hold, in seconds. 0 is no title. */
+export const TITLE_LENGTHS = [0, 1.5, 2, 3] as const;
 
 /** Which clips a reel takes. An empty list means all of that kind. */
 export type ReelFilter = {
@@ -26,6 +28,8 @@ export type ReelSpec = {
 	padAfterS: number;
 	order: ReelOrder;
 	audio: ReelAudio;
+	/** The opening title's length, one of TITLE_LENGTHS. */
+	titleS: number;
 };
 
 export const DEFAULT_SPEC: ReelSpec = {
@@ -33,7 +37,8 @@ export const DEFAULT_SPEC: ReelSpec = {
 	padBeforeS: 1.5,
 	padAfterS: 1.5,
 	order: 'time',
-	audio: 'original'
+	audio: 'original',
+	titleS: 2
 };
 
 export type ReelTag = { playerId: number | null; playerName: string | null; actionKey: string };
@@ -153,9 +158,14 @@ export function partFrames(inS: number, outS: number): number {
 	return Math.max(1, Math.round((outS - inS) * REEL_FPS));
 }
 
-/** The reel's length in seconds: each part on whole output frames. */
-export function reelDuration(spans: readonly { inS: number; outS: number }[]): number {
-	return spans.reduce((n, s) => n + partFrames(s.inS, s.outS), 0) / REEL_FPS;
+/** Output frames of the opening title. */
+export function titleFrames(titleS: number): number {
+	return Math.round(titleS * REEL_FPS);
+}
+
+/** The reel's length in seconds: the title and each part on whole output frames. */
+export function reelDuration(spans: readonly { inS: number; outS: number }[], titleS: number): number {
+	return spans.reduce((n, s) => n + partFrames(s.inS, s.outS), titleFrames(titleS)) / REEL_FPS;
 }
 
 const plural = (label: string) => (/s$/i.test(label) ? label : `${label}s`);
@@ -252,9 +262,9 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	const keys = f.actionKeys ?? [];
 	if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string' && k.length === 1)) return { error: 'actionKeys must be a list of letters' };
 
-	const pad = (v: unknown, fallback: number) => (v === undefined || v === null || v === '' ? fallback : Number(v));
-	const padBeforeS = pad(o.padBeforeS, DEFAULT_SPEC.padBeforeS);
-	const padAfterS = pad(o.padAfterS, DEFAULT_SPEC.padAfterS);
+	const num = (v: unknown, fallback: number) => (v === undefined || v === null || v === '' ? fallback : Number(v));
+	const padBeforeS = num(o.padBeforeS, DEFAULT_SPEC.padBeforeS);
+	const padAfterS = num(o.padAfterS, DEFAULT_SPEC.padAfterS);
 	for (const p of [padBeforeS, padAfterS]) {
 		if (!(p >= 0 && p <= PAD_MAX_S)) return { error: `Padding is 0 to ${PAD_MAX_S} seconds` };
 	}
@@ -262,6 +272,8 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	if (!REEL_ORDERS.includes(order as ReelOrder)) return { error: `Order is ${REEL_ORDERS.join(', ')}` };
 	const audio = o.audio ?? DEFAULT_SPEC.audio;
 	if (!REEL_AUDIO.includes(audio as ReelAudio)) return { error: `Audio is ${REEL_AUDIO.join(' or ')}` };
+	const titleS = num(o.titleS, DEFAULT_SPEC.titleS);
+	if (!(TITLE_LENGTHS as readonly number[]).includes(titleS)) return { error: `The title holds ${TITLE_LENGTHS.join(', ')} seconds` };
 	return {
 		filter: {
 			sessionIds: sessionIds as number[],
@@ -272,7 +284,8 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 		padBeforeS,
 		padAfterS,
 		order: order as ReelOrder,
-		audio: audio as ReelAudio
+		audio: audio as ReelAudio,
+		titleS
 	};
 }
 
@@ -283,7 +296,8 @@ export function reelSpecOf(r: ReelSpec): ReelSpec {
 		padBeforeS: r.padBeforeS,
 		padAfterS: r.padAfterS,
 		order: r.order,
-		audio: r.audio
+		audio: r.audio,
+		titleS: r.titleS
 	};
 }
 
@@ -300,7 +314,8 @@ export function sameSpec(a: ReelSpec, b: ReelSpec): boolean {
 			s.padBeforeS,
 			s.padAfterS,
 			s.order,
-			s.audio
+			s.audio,
+			s.titleS
 		]);
 	};
 	return norm(a) === norm(b);
