@@ -5,7 +5,8 @@
 	import { spriteTile } from '$lib/sprite';
 	import { formatClock, formatTimecode } from '$lib/timecode';
 
-	export type Bar = { id: number; in: number; out: number; lane: number };
+	/** A saved clip on this file, in frames. `n` is its number in the game's clip list. */
+	export type Bar = { id: number; n: number; in: number; out: number; lane: number; tags: string[] };
 
 	let {
 		player,
@@ -28,8 +29,11 @@
 	} = $props();
 
 	const STRIP_H = 64;
-	const LANE_H = 9;
+	const LANE_H = 6;
 	const PREVIEW_H = 90;
+	const TIP_HALF = 140;
+	const TAB_W = 16;
+	const FLAG_W = 15;
 
 	let width = $state(0);
 	let hoverX = $state<number | null>(null);
@@ -58,15 +62,32 @@
 		return out;
 	});
 
-	const lanes = $derived(bars.reduce((n, b) => Math.max(n, b.lane + 1), 1));
+	/** Bars in pixels. A clip's number tab shows when the next band starts at least a tab away. */
+	const bands = $derived.by(() => {
+		const starts = bars.map((b) => xOf(b.in));
+		return bars.map((b) => {
+			const x = xOf(b.in);
+			const w = Math.max(2, xOf(b.out) - x);
+			const next = Math.min(width, ...starts.filter((s) => s > x));
+			const label = next - x >= TAB_W;
+			return { ...b, x, w, label, hitEnd: Math.max(x + w, label ? x + TAB_W : 0) };
+		});
+	});
+
+	/** Flags point into the range, or out of it when the range is too narrow to hold both. */
+	const outward = $derived(marks.in !== null && marks.out !== null && xOf(marks.out) - xOf(marks.in) < 2 * FLAG_W + 2);
 
 	const hover = $derived.by(() => {
 		if (hoverX === null || width === 0) return null;
 		const frame = frameAt(hoverX);
-		const half = sprite ? (spriteTile(sprite.index, 0, PREVIEW_H).width + 2) / 2 : 40;
+		const x = hoverX;
+		const clip = bands.find((b) => x >= b.x - 2 && x <= b.hitEnd + 2) ?? null;
+		const imgHalf = sprite ? (spriteTile(sprite.index, 0, PREVIEW_H).width + 2) / 2 : 40;
+		const half = clip ? Math.max(imgHalf, TIP_HALF) : imgHalf;
 		return {
 			x: Math.max(half, Math.min(width - half, hoverX)),
 			frame,
+			clip,
 			tile: sprite ? spriteTile(sprite.index, frame / player.fps, PREVIEW_H) : null
 		};
 	});
@@ -144,47 +165,53 @@
 		{/each}
 	</div>
 
-	<div class="strip" style:height="{STRIP_H}px">
-		{#if sprite}
-			{#each tiles as tile, i (i)}
-				<div
-					class="tile"
-					style:width="{tile.width}px"
-					style:background-image="url({sprite.url})"
-					style:background-size={tile.size}
-					style:background-position={tile.position}
-				></div>
-			{/each}
-		{/if}
+	<div class="track" style:height="{STRIP_H}px">
+		<div class="strip">
+			{#if sprite}
+				{#each tiles as tile, i (i)}
+					<div
+						class="tile"
+						style:width="{tile.width}px"
+						style:background-image="url({sprite.url})"
+						style:background-size={tile.size}
+						style:background-position={tile.position}
+					></div>
+				{/each}
+			{/if}
+		</div>
+		{#each bands as b (b.id)}
+			<div class="band" class:selected={b.id === selected} data-band={b.id} style:left="{b.x}px" style:width="{b.w}px">
+				<button class="band-bar" data-clip={b.id} aria-label="Clip {b.n}" style:bottom="{b.lane * LANE_H}px">
+					{#if b.label}<span class="band-n mono">{b.n}</span>{/if}
+				</button>
+			</div>
+		{/each}
 		{#if marks.in !== null && marks.out !== null}
 			<div class="range" style:left="{xOf(marks.in)}px" style:width="{xOf(marks.out) - xOf(marks.in)}px"></div>
 		{/if}
 		{#if marks.in !== null}
-			<div class="handle in" data-handle="in" style:left="{xOf(marks.in)}px" title="In"></div>
+			<div class="handle in" class:outward data-handle="in" style:left="{xOf(marks.in)}px" title="In"><span class="flag mono">I</span></div>
 		{/if}
 		{#if marks.out !== null}
-			<div class="handle out" data-handle="out" style:left="{xOf(marks.out)}px" title="Out"></div>
+			<div class="handle out" class:outward data-handle="out" style:left="{xOf(marks.out)}px" title="Out"><span class="flag mono">O</span></div>
 		{/if}
-	</div>
-
-	<div class="bars" style:height="{lanes * LANE_H + 4}px">
-		{#each bars as b (b.id)}
-			<button
-				class="bar"
-				class:selected={b.id === selected}
-				data-clip={b.id}
-				aria-label="Clip {b.id}"
-				style:left="{xOf(b.in)}px"
-				style:width="{Math.max(3, xOf(b.out) - xOf(b.in))}px"
-				style:top="{2 + b.lane * LANE_H}px"
-			></button>
-		{/each}
 	</div>
 
 	<div class="playhead" style:transform="translateX({xOf(player.frame)}px)"></div>
 
 	{#if hover}
 		<div class="preview" style:transform="translateX({hover.x}px)">
+			{#if hover.clip}
+				{@const c = hover.clip}
+				<div class="tip" data-testid="clip-tip">
+					<p>
+						<strong>Clip {c.n}</strong>
+						<span class="mono">{formatTimecode(c.in, player.fps)} → {formatTimecode(c.out, player.fps)}</span>
+						<span class="soft">{((c.out - c.in) / player.fps).toFixed(1)}s</span>
+					</p>
+					<p class="soft">{c.tags.length ? c.tags.join(', ') : 'No tags'}</p>
+				</div>
+			{/if}
 			{#if hover.tile && sprite}
 				<div
 					class="preview-img"
@@ -224,9 +251,10 @@
 		color: var(--ink-faint);
 		white-space: nowrap;
 	}
+	.track { position: relative; }
 	.strip {
-		position: relative;
 		display: flex;
+		height: 100%;
 		overflow: hidden;
 		background: var(--sunk);
 	}
@@ -236,42 +264,86 @@
 		background-repeat: no-repeat;
 		opacity: 0.85;
 	}
+	.band {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		background: var(--clip-soft);
+		box-shadow: inset 1px 0 0 var(--clip), inset -1px 0 0 var(--clip);
+		pointer-events: none;
+	}
+	.band.selected {
+		background: var(--clip-bright);
+		box-shadow: inset 0 0 0 2px var(--clip);
+	}
+	.band-bar {
+		position: absolute;
+		left: 0;
+		right: 0;
+		height: 5px;
+		padding: 0;
+		border: none;
+		background: var(--clip);
+		cursor: pointer;
+		pointer-events: auto;
+	}
+	.band-n {
+		position: absolute;
+		left: 0;
+		bottom: 0;
+		min-width: 15px;
+		height: 15px;
+		padding: 0 4px;
+		border-radius: 0 3px 0 0;
+		background: var(--clip);
+		color: var(--clip-ink);
+		font-size: 10px;
+		font-weight: 700;
+		line-height: 15px;
+	}
+	.band-bar:hover { filter: brightness(1.25); }
 	.range {
 		position: absolute;
 		top: 0;
 		bottom: 0;
-		background: var(--accent-soft);
-		border-top: 2px solid var(--accent);
-		border-bottom: 2px solid var(--accent);
+		border-top: 2px solid var(--mark);
+		border-bottom: 2px solid var(--mark);
+		background: repeating-linear-gradient(-45deg, var(--mark-soft) 0 2px, transparent 2px 8px);
 		pointer-events: none;
 	}
 	.handle {
 		position: absolute;
 		top: 0;
 		bottom: 0;
-		width: 10px;
-		border: 3px solid var(--accent);
+		width: 12px;
+		margin-left: -6px;
 		cursor: ew-resize;
 	}
-	.handle.in { border-right: none; }
-	.handle.out { border-left: none; transform: translateX(-100%); }
-	.bars {
-		position: relative;
-		background: var(--surface);
-		border-top: 1px solid var(--line);
-	}
-	.bar {
+	.handle::before {
+		content: '';
 		position: absolute;
-		height: 7px;
-		padding: 0;
-		border: none;
-		border-radius: 2px;
-		background: var(--clip);
-		opacity: 0.75;
-		cursor: pointer;
+		top: 0;
+		bottom: 0;
+		left: 5px;
+		width: 2px;
+		background: var(--mark);
+		box-shadow: 0 0 0 1px rgb(0 0 0 / 50%);
 	}
-	.bar:hover { opacity: 1; }
-	.bar.selected { opacity: 1; outline: 2px solid var(--ink); outline-offset: 1px; }
+	.flag {
+		position: absolute;
+		top: 0;
+		width: 15px;
+		height: 17px;
+		background: var(--mark);
+		color: var(--mark-ink);
+		font-size: 11px;
+		font-weight: 700;
+		line-height: 17px;
+		text-align: center;
+		box-shadow: 0 1px 3px rgb(0 0 0 / 50%);
+	}
+	.handle.in .flag, .handle.out.outward .flag { left: 6px; right: auto; border-radius: 0 3px 3px 0; }
+	.handle.out .flag, .handle.in.outward .flag { right: 6px; left: auto; border-radius: 3px 0 0 3px; }
 	.playhead {
 		position: absolute;
 		top: 0;
@@ -306,10 +378,21 @@
 		background-repeat: no-repeat;
 		box-shadow: 0 4px 16px rgb(0 0 0 / 60%);
 	}
-	.preview span {
+	.preview > span {
 		padding: 1px 6px;
 		border-radius: 3px;
 		background: var(--raised);
 		font-size: 11px;
 	}
+	.tip {
+		max-width: 280px;
+		padding: 5px 8px;
+		border: 1px solid var(--clip);
+		border-radius: var(--radius-sm);
+		background: var(--raised);
+		font-size: 12px;
+		box-shadow: 0 4px 16px rgb(0 0 0 / 60%);
+	}
+	.tip p { display: flex; flex-wrap: wrap; gap: 0 8px; }
+	.tip strong { color: var(--clip); }
 </style>

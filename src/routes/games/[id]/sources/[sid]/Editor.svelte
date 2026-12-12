@@ -48,7 +48,14 @@
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
 	const bars = $derived.by(() => {
 		const lanes = assignLanes(here);
-		return here.map((c) => ({ id: c.id, in: toFrame(c.inS, fps), out: toFrame(c.outS, fps), lane: lanes.get(c.id) ?? 0 }));
+		return here.map((c) => ({
+			id: c.id,
+			n: data.clips.indexOf(c) + 1,
+			in: toFrame(c.inS, fps),
+			out: toFrame(c.outS, fps),
+			lane: lanes.get(c.id) ?? 0,
+			tags: c.tags.map(tagLabel)
+		}));
 	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
 
@@ -432,7 +439,7 @@
 	.transport { color: var(--ink-faint); }
 	.transport.live { color: var(--accent); }
 	.mark { color: var(--ink-faint); }
-	.mark.set { color: var(--accent); }
+	.mark.set { color: var(--mark); }
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
@@ -459,7 +466,7 @@
 	}
 	.clip.here { border-left-color: var(--line-strong); }
 	.clip.target { border-left-color: var(--clip); }
-	.clip.selected { border-color: var(--accent); border-left-color: var(--accent); }
+	.clip.selected { border-color: var(--clip); background: var(--clip-soft); }
 	.row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
 	.play, .pick, .x {
 		border: none;

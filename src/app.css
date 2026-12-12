@@ -19,13 +19,18 @@ a { color: inherit; }
 	--ink-soft: #9ba2ac;
 	--ink-faint: #5f6670;
 
-	/* The playhead and the in/out marks. */
+	/* The playhead, and the app's highlight. */
 	--accent: #ffb224;
 	--accent-soft: rgb(255 178 36 / 22%);
 	--accent-ink: #1d1400;
-	/* Bars for clips already marked. */
+	/* The active in and out marks, and the button that saves them as a clip. */
+	--mark: #c084fc;
+	--mark-soft: rgb(192 132 252 / 45%);
+	--mark-ink: #1a0b2e;
+	/* Clips already saved: bands on the timeline. */
 	--clip: #3dd68c;
-	--clip-soft: rgb(61 214 140 / 28%);
+	--clip-soft: rgb(61 214 140 / 30%);
+	--clip-bright: rgb(61 214 140 / 45%);
 	--clip-ink: #04170d;
 
 	--danger: #ff6369;
