@@ -4,10 +4,12 @@
 	import { untrack } from 'svelte';
 	import { assignLanes } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
+	import { ACTION_KEYS, ACTION_LABELS, PLAYER_HOTKEYS, type Action } from '$lib/domain';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
+	import { promptAfter, promptKey, tagLabel, type Prompt, type TagPatch } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
 	import type { PageData } from './$types';
 
@@ -21,6 +23,23 @@
 	let video = $state<HTMLVideoElement>();
 	let marks = $state<Marks>(NO_MARKS);
 	let notice = $state('');
+	let selected = $state<number | null>(null);
+	let lastSaved = $state<number | null>(null);
+	let prompt = $state<Prompt>({ kind: 'idle' });
+	let adding = $state(false);
+
+	type ClipRow = (typeof data.clips)[number];
+	const tagTarget = $derived(selected ?? lastSaved);
+	const targetIndex = $derived(data.clips.findIndex((c) => c.id === tagTarget));
+	const hotkeys = $derived(new Map(data.players.filter((p) => p.hotkey).map((p) => [p.hotkey!, p.id])));
+	const keyed = $derived(
+		data.players.filter((p) => p.hotkey).sort((a, b) => PLAYER_HOTKEYS.indexOf(a.hotkey as '0') - PLAYER_HOTKEYS.indexOf(b.hotkey as '0'))
+	);
+	const promptTag = $derived.by(() => {
+		const p = prompt;
+		return p.kind === 'idle' ? null : data.clips.flatMap((c) => c.tags).find((t) => t.id === p.tagId);
+	});
+	const freeHotkey = $derived(PLAYER_HOTKEYS.find((k) => !hotkeys.has(k)) ?? '');
 
 	const position = $derived(data.sources.findIndex((s) => s.id === source.id));
 	const prev = $derived(data.sources[position - 1]);
@@ -36,8 +55,13 @@
 	$effect(() => {
 		if (!video) return;
 		const detach = player.attach(video);
-		const start = Number(page.url.searchParams.get('t'));
-		if (start > 0) player.seek(toFrame(start, fps));
+		untrack(() => {
+			const query = page.url.searchParams;
+			const clip = data.clips.find((c) => c.id === Number(query.get('clip')));
+			if (!clip) return;
+			select(clip);
+			if (query.get('play')) player.playRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
+		});
 		return detach;
 	});
 
@@ -48,37 +72,110 @@
 		}, 2500);
 	}
 
+	async function api(method: string, url: string, body?: unknown) {
+		const res = await fetch(url, {
+			method,
+			headers: body ? { 'content-type': 'application/json' } : undefined,
+			body: body ? JSON.stringify(body) : undefined
+		});
+		if (!res.ok) {
+			say(`Not saved: ${(await res.json().catch(() => null))?.message ?? res.status}`);
+			return null;
+		}
+		return res.status === 204 ? {} : res.json();
+	}
+
 	async function save() {
 		if (!isRange(marks)) {
 			say(marks.in === null ? 'Mark an in (I) and an out (O) first' : 'Mark an out (O) first');
 			return;
 		}
-		const res = await fetch('/api/clips', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ sourceId: source.id, inS: frameStart(marks.in, fps), outS: frameStart(marks.out, fps) })
-		});
-		if (!res.ok) {
-			say(`Not saved: ${(await res.json().catch(() => null))?.message ?? res.status}`);
-			return;
-		}
+		const span = { inS: frameStart(marks.in, fps), outS: frameStart(marks.out, fps) };
+		const clip = selected
+			? await api('PATCH', `/api/clips/${selected}`, span)
+			: await api('POST', '/api/clips', { sourceId: source.id, ...span });
+		if (!clip) return;
+		say(selected ? 'Clip updated' : 'Clip saved. Tag it: S A B T R V F');
+		lastSaved = clip.id;
+		selected = null;
 		marks = NO_MARKS;
-		say('Clip saved');
 		await invalidateAll();
 	}
+
+	function select(clip: ClipRow) {
+		if (clip.sourceId !== source.id) {
+			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}`);
+			return;
+		}
+		selected = clip.id;
+		prompt = { kind: 'idle' };
+		marks = { in: toFrame(clip.inS, fps), out: toFrame(clip.outS, fps) };
+		player.seek(marks.in!);
+	}
+
+	function play(clip: ClipRow) {
+		if (clip.sourceId !== source.id) {
+			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}&play=1`);
+			return;
+		}
+		select(clip);
+		player.playRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
+	}
+
+	function deselect() {
+		selected = null;
+		marks = NO_MARKS;
+	}
+
+	async function remove() {
+		const clip = data.clips.find((c) => c.id === selected);
+		if (!clip) return;
+		if (!confirm(`Delete clip ${data.clips.indexOf(clip) + 1}?`)) return;
+		if (!(await api('DELETE', `/api/clips/${clip.id}`))) return;
+		if (lastSaved === clip.id) lastSaved = null;
+		deselect();
+		await invalidateAll();
+	}
+
+	async function addTag(action: Action) {
+		if (tagTarget === null || targetIndex === -1) {
+			say('Save or select a clip first, then tag it');
+			return;
+		}
+		const tag = await api('POST', `/api/clips/${tagTarget}/tags`, { action });
+		if (!tag) return;
+		prompt = promptAfter(action, tag.id);
+		await invalidateAll();
+	}
+
+	async function patchTag(tagId: number, patch: TagPatch) {
+		if (await api('PATCH', `/api/tags/${tagId}`, patch)) await invalidateAll();
+	}
+
+	async function removeTag(tagId: number) {
+		if (prompt.kind !== 'idle' && prompt.tagId === tagId) prompt = { kind: 'idle' };
+		if (await api('DELETE', `/api/tags/${tagId}`)) await invalidateAll();
+	}
+
+	async function addPlayer(e: SubmitEvent) {
+		e.preventDefault();
+		const form = new FormData(e.currentTarget as HTMLFormElement);
+		const created = await api('POST', '/api/players', Object.fromEntries(form));
+		if (!created) return;
+		adding = false;
+		if (prompt.kind !== 'idle') {
+			await patchTag(prompt.tagId, { playerId: created.id });
+			prompt = { kind: 'idle' };
+		}
+		await invalidateAll();
+	}
+
+	const focus = (el: HTMLElement) => el.focus();
 
 	function nudgeMark(delta: number) {
 		const result = nudge(marks, player.frame, delta, player.frames);
 		marks = result.marks;
 		if (result.moved) player.seek(result.marks[result.moved] ?? player.frame);
-	}
-
-	function openClip(clip: (typeof data.clips)[number]) {
-		if (clip.sourceId === source.id) {
-			player.seek(toFrame(clip.inS, fps));
-			return;
-		}
-		goto(`/games/${data.game.id}/sources/${clip.sourceId}?t=${clip.inS}`);
 	}
 
 	const keys: Record<string, (e: KeyboardEvent) => void> = {
@@ -93,15 +190,41 @@
 		i: () => (marks = markIn(marks, player.frame)),
 		o: () => (marks = markOut(marks, player.frame, fps)),
 		Enter: () => void save(),
-		Escape: () => (marks = NO_MARKS),
+		Escape: () => (prompt.kind !== 'idle' ? (prompt = { kind: 'idle' }) : deselect()),
 		'[': () => nudgeMark(-1),
-		']': () => nudgeMark(1)
+		']': () => nudgeMark(1),
+		Delete: () => void remove(),
+		Backspace: () => void remove(),
+		'+': () => (adding = true)
 	};
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		if (adding && e.key === 'Escape') {
+			adding = false;
+			return;
+		}
 		if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]')) return;
-		const run = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+		if (prompt.kind !== 'idle' && key !== 'Escape' && key !== '+') {
+			const result = promptKey(prompt, key, hotkeys);
+			prompt = result.next;
+			if (result.patch) {
+				const { tagId, ...patch } = result.patch;
+				void patchTag(tagId, patch);
+			}
+			if (result.consumed) {
+				e.preventDefault();
+				return;
+			}
+		}
+		const action = ACTION_KEYS[key];
+		if (action && !e.repeat) {
+			e.preventDefault();
+			void addTag(action);
+			return;
+		}
+		const run = keys[key];
 		if (!run) return;
 		e.preventDefault();
 		run(e);
@@ -145,10 +268,10 @@
 				sprite={data.sprite}
 				{marks}
 				{bars}
-				selected={null}
+				{selected}
 				onselect={(id) => {
 					const clip = data.clips.find((c) => c.id === id);
-					if (clip) openClip(clip);
+					if (clip) select(clip);
 				}}
 				onmark={(which, frame) => {
 					marks = which === 'in' ? markIn(marks, frame) : markOut(marks, frame, fps);
@@ -165,6 +288,10 @@
 				<li><kbd>[</kbd><kbd>]</kbd> nudge mark</li>
 				<li><kbd>Enter</kbd> save clip</li>
 				<li><kbd>Esc</kbd> clear</li>
+				<li><kbd>S</kbd><kbd>A</kbd><kbd>B</kbd><kbd>T</kbd><kbd>R</kbd><kbd>V</kbd><kbd>F</kbd> tag</li>
+				<li><kbd>1</kbd>–<kbd>0</kbd> player</li>
+				<li><kbd>+</kbd> new player</li>
+				<li><kbd>Del</kbd> delete clip</li>
 			</ul>
 		{:else}
 			<div class="waiting">
@@ -175,17 +302,71 @@
 	</section>
 
 	<aside class="panel">
+		{#if prompt.kind !== 'idle' && promptTag}
+			<div class="prompt" data-testid="prompt">
+				<p>
+					<strong>{ACTION_LABELS[promptTag.action]}</strong>
+					{prompt.kind === 'points' ? 'points? 2 or 3, or a player' : 'by which player?'}
+				</p>
+				<ul class="keys">
+					{#if prompt.kind === 'points'}
+						<li><kbd>2</kbd> 2 pts</li>
+						<li><kbd>3</kbd> 3 pts</li>
+					{/if}
+					{#each keyed as p (p.id)}
+						<li><kbd>{p.hotkey}</kbd> {p.name}</li>
+					{/each}
+					<li><kbd>+</kbd> new player</li>
+					<li><kbd>Esc</kbd> skip</li>
+				</ul>
+			</div>
+		{/if}
+
+		{#if adding}
+			<form class="quick" onsubmit={addPlayer}>
+				<p class="soft">New player</p>
+				<input class="field" name="name" placeholder="Name" required use:focus />
+				<input class="field num" name="number" placeholder="#" />
+				<select class="field" name="hotkey" value={freeHotkey} aria-label="Hotkey">
+					<option value="">no key</option>
+					{#each PLAYER_HOTKEYS as k (k)}
+						<option value={k}>{k}{hotkeys.has(k) ? ` (${data.players.find((p) => p.hotkey === k)?.name})` : ''}</option>
+					{/each}
+				</select>
+				<button class="btn primary small">Add</button>
+				<button class="btn small" type="button" onclick={() => (adding = false)}>Cancel</button>
+			</form>
+		{/if}
+
 		<h2>Clips <span class="faint">{data.clips.length}</span></h2>
 		<ol class="clips">
 			{#each data.clips as clip, i (clip.id)}
 				{@const chapter = chapterOf(clip.sourceId)}
-				<li class:here={clip.sourceId === source.id}>
-					<button class="clip" onclick={() => openClip(clip)}>
-						<span class="n mono">{i + 1}</span>
-						<span class="mono">{formatTimecode(toFrame(clip.inS, chapter?.fps ?? fps), chapter?.fps ?? fps)}</span>
-						<span class="faint mono">{(clip.outS - clip.inS).toFixed(1)}s</span>
-						<span class="faint">ch {chapter?.chapterIndex}{chapter && chapter.chapterGroup !== source.chapterGroup ? ` · ${chapter.chapterGroup}` : ''}</span>
-					</button>
+				{@const cfps = chapter?.fps ?? fps}
+				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:target={clip.id === tagTarget} data-clip-row={clip.id}>
+					<div class="row">
+						<button class="play" aria-label="Play clip {i + 1}" onclick={() => play(clip)}>▶</button>
+						<button class="pick" onclick={() => (clip.id === selected ? deselect() : select(clip))}>
+							<span class="n mono">{i + 1}</span>
+							<span class="mono">{formatTimecode(toFrame(clip.inS, cfps), cfps)}</span>
+							<span class="faint mono">→ {formatTimecode(toFrame(clip.outS, cfps), cfps)}</span>
+							<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
+						</button>
+						<span class="faint ch">ch {chapter?.chapterIndex}{chapter && chapter.chapterGroup !== source.chapterGroup ? ` · ${chapter.chapterGroup}` : ''}</span>
+					</div>
+					{#if clip.tags.length}
+						<div class="chips">
+							{#each clip.tags as tag (tag.id)}
+								<span class="chip" class:score={tag.action === 'score'} class:pending={prompt.kind !== 'idle' && prompt.tagId === tag.id}>
+									{tagLabel(tag)}
+									<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
+								</span>
+							{/each}
+						</div>
+					{/if}
+					{#if clip.id === selected}
+						<p class="editing faint">Editing: I O [ ] adjust, Enter saves, Del deletes, Esc leaves.</p>
+					{/if}
 				</li>
 			{:else}
 				<li class="empty soft">No clips yet. Mark an in and an out, then press Enter.</li>
@@ -268,21 +449,53 @@
 		overflow-y: auto;
 		padding: 12px;
 	}
-	h2 { font-size: 14px; margin-bottom: 8px; }
+	h2 { font-size: 14px; margin: 4px 0 8px; }
 	.clips { display: grid; gap: 4px; }
 	.clip {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		width: 100%;
-		padding: 6px 8px;
 		border: 1px solid var(--line);
+		border-left: 3px solid var(--line);
 		border-radius: var(--radius-sm);
 		background: var(--raised);
-		text-align: left;
+	}
+	.clip.here { border-left-color: var(--line-strong); }
+	.clip.target { border-left-color: var(--clip); }
+	.clip.selected { border-color: var(--accent); border-left-color: var(--accent); }
+	.row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
+	.play, .pick, .x {
+		border: none;
+		background: none;
+		padding: 0;
 		cursor: pointer;
 	}
-	.here .clip { border-color: var(--line-strong); }
-	.n { color: var(--clip); min-width: 18px; }
+	.play { width: 22px; height: 22px; border-radius: 4px; color: var(--clip); }
+	.play:hover { background: var(--line); }
+	.pick { display: flex; align-items: baseline; gap: 8px; flex: 1; text-align: left; }
+	.ch { font-size: 12px; white-space: nowrap; }
+	.n { color: var(--clip); min-width: 16px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px 34px; }
+	.chip.pending { border-style: dashed; }
+	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
+	.x:hover { color: var(--danger); }
+	.editing { font-size: 11px; padding: 0 6px 6px 34px; }
 	.empty { font-size: 13px; padding: 8px 0; }
+	.prompt {
+		margin-bottom: 12px;
+		padding: 10px;
+		border: 1px solid var(--accent);
+		border-radius: var(--radius-sm);
+		background: var(--accent-soft);
+	}
+	.keys { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; font-size: 12px; }
+	.quick {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-bottom: 12px;
+		padding: 10px;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius-sm);
+	}
+	.quick p { width: 100%; font-size: 12px; }
+	.quick input[name='name'] { flex: 1; min-width: 120px; }
+	.quick .num { width: 52px; }
 </style>

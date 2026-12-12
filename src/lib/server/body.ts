@@ -16,3 +16,10 @@ export function parseSpan(body: Record<string, unknown>, durationS: number): { i
 	}
 	return { inS, outS };
 }
+
+export function optionalId(value: unknown): number | null {
+	if (value === null || value === undefined || value === '') return null;
+	const n = Number(value);
+	if (!Number.isInteger(n) || n <= 0) error(400, 'Bad id');
+	return n;
+}
