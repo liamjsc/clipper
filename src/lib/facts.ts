@@ -1,4 +1,4 @@
-import { clipName, sortClips, type NameTag } from './clips.ts';
+import { clipName, clipNumbers, sortClips, type NameTag } from './clips.ts';
 import type { Missing, ProxyStatus } from './domain.ts';
 import { orderSources, type SourceLike } from './sources.ts';
 
@@ -77,7 +77,7 @@ export function videoState(s: { missing: Missing | null; proxyStatus: ProxyStatu
 	return s.missing ? 'missing' : BY_PROXY[s.proxyStatus];
 }
 
-/** A clip as the Library lists it. `n` is its number in the session, `name` its computed name. */
+/** A clip as the Library lists it. `n` is its number in its video, `name` its computed name. */
 export type ClipLine = { id: number; n: number; name: string; sourceId: number; inS: number; outS: number; tags: FactTag[] };
 
 export type VideoSource = SourceLike & { sessionId: number; missing: Missing | null; proxyStatus: ProxyStatus };
@@ -113,10 +113,11 @@ export function groupSessions<R extends { id: number; date: string }, S extends 
 				ordered.map((s) => s.id)
 			);
 			const sessionTags = inOrder.flatMap((c) => tagsOf.get(c.id) ?? []);
-			const lines: ClipLine[] = inOrder.map((c, i) => ({
+			const numbers = clipNumbers(inOrder);
+			const lines: ClipLine[] = inOrder.map((c) => ({
 				id: c.id,
-				n: i + 1,
-				name: clipName({ id: c.id, n: i + 1 }, sessionTags),
+				n: numbers.get(c.id)!,
+				name: clipName({ id: c.id, n: numbers.get(c.id)! }, sessionTags),
 				sourceId: c.sourceId,
 				inS: c.inS,
 				outS: c.outS,

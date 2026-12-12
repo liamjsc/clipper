@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
-	import { clipName, firstName } from '$lib/clips';
+	import { clipName, clipNumbers, firstName } from '$lib/clips';
 	import SessionName from '$lib/components/SessionName.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
@@ -16,9 +16,10 @@
 
 	const session = $derived(data.session);
 	const videoOf = (id: number) => session.videos.find((v) => v.id === id)!;
+	const numbers = $derived(clipNumbers(data.clips));
 	const names = $derived.by(() => {
 		const tags = data.clips.flatMap((c) => c.tags);
-		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
+		return new Map(data.clips.map((c) => [c.id, clipName({ id: c.id, n: numbers.get(c.id)! }, tags)]));
 	});
 
 	const watch = new ProxyWatch(() => session.videos);
@@ -186,13 +187,13 @@
 		</div>
 		<p class="faint folder mono">{data.folder}</p>
 		<ol class="clips">
-			{#each data.clips as clip, i (clip.id)}
+			{#each data.clips as clip (clip.id)}
 				{@const v = videoOf(clip.sourceId)}
 				{@const done = exported.get(clip.id)}
 				{@const state = live.get(clip.id)}
 				<li data-clip-row={clip.id}>
-					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select clip {i + 1}" />
-					<span class="n mono">{i + 1}</span>
+					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select {names.get(clip.id)}" />
+					<span class="n mono">{numbers.get(clip.id)}</span>
 					<a class="name" href={videoUrl(v.fileName, clip.id)}>{names.get(clip.id)}</a>
 					<span class="faint mono">{v.fileName} {formatTimecode(toFrame(clip.inS, v.fps), v.fps)} → {formatTimecode(toFrame(clip.outS, v.fps), v.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>

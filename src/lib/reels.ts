@@ -44,8 +44,8 @@ export type ReelCandidate = {
 	sessionId: number;
 	/** The session's date, `YYYY-MM-DD`. Time order sorts on it first. */
 	sessionDate: string;
-	/** The clip's number in its session. */
-	n: number;
+	/** The clip's place in its session's clip order, from 0. */
+	order: number;
 	name: string;
 	sourceId: number;
 	sourceDurationS: number;
@@ -88,7 +88,7 @@ export function padSpan(clip: { inS: number; outS: number; sourceDurationS: numb
 	return { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
 }
 
-const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionDate.localeCompare(b.sessionDate) || a.sessionId - b.sessionId || a.n - b.n;
+const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionDate.localeCompare(b.sessionDate) || a.sessionId - b.sessionId || a.order - b.order;
 
 /** A random number generator that gives the same sequence for the same seed (mulberry32). */
 function seeded(seed: number) {

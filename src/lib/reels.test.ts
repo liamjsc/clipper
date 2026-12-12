@@ -31,7 +31,7 @@ function clip(id: number, sessionId: number, n: number, inS: number, outS: numbe
 		id,
 		sessionId,
 		sessionDate: sessionId === 1 ? THURSDAY : FRIDAY,
-		n,
+		order: n,
 		name: `Clip ${n}`,
 		sourceId: sessionId === 1 ? 1 : 5,
 		sourceDurationS: 1317.783133,

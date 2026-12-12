@@ -2,7 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { assignLanes, clipName, firstName } from '$lib/clips';
+	import { assignLanes, clipName, clipNumbers, firstName } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
 	import { PLAYER_HOTKEYS } from '$lib/domain';
 	import { formatFps } from '$lib/format';
@@ -64,16 +64,19 @@
 	const prev = $derived(data.sources[position - 1]);
 	const next = $derived(data.sources[position + 1]);
 
+	/** Clips are numbered within their video. Names count tags across the session (`clipName`). */
+	const numbers = $derived(clipNumbers(data.clips));
 	const names = $derived.by(() => {
 		const tags = data.clips.flatMap((c) => c.tags);
-		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
+		return new Map(data.clips.map((c) => [c.id, clipName({ id: c.id, n: numbers.get(c.id)! }, tags)]));
 	});
+	/** This video's clips, the only ones the panel and the timeline show. */
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
 	const bars = $derived.by(() => {
 		const lanes = assignLanes(here);
 		return here.map((c) => ({
 			id: c.id,
-			n: data.clips.indexOf(c) + 1,
+			n: numbers.get(c.id)!,
 			in: toFrame(c.inS, fps),
 			out: toFrame(c.outS, fps),
 			lane: lanes.get(c.id) ?? 0,
@@ -82,7 +85,7 @@
 	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
 	const clipUrl = (clip: ClipRow) => videoUrl(chapterOf(clip.sourceId)!.fileName, clip.id);
-	const numberOf = (id: number) => data.clips.findIndex((c) => c.id === id) + 1;
+	const numberOf = (id: number) => numbers.get(id) ?? 0;
 
 	type Status = { text: string; tone: 'info' | 'hint' | 'error' };
 	/** A message about the last event. It shows until the marks, the focus, or the tag step change, then the status line describes them again. */
@@ -100,7 +103,7 @@
 		if (isRange(marks)) return { text: 'In and out set. Enter saves a new clip, Esc clears.', tone: 'info' };
 		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
 		if (selected !== null) {
-			const state = looping === selected ? 'looping, K pauses' : 'selected';
+			const state = looping === selected ? 'looping, K pauses and plays' : 'selected';
 			return { text: `Clip ${numberOf(selected)} ${state}. ${actionKeys} tag it, E edits its span, Del deletes, Esc deselects.`, tone: 'info' };
 		}
 		const n = here.length;
@@ -525,6 +528,27 @@
 
 	const autofocus = (el: HTMLElement) => el.focus();
 
+	/** Shift+I and Shift+O: the playhead to the in or out mark, or with no marks, to the selected clip's. */
+	function goTo(which: 'in' | 'out') {
+		const clip = data.clips.find((c) => c.id === selected);
+		const points = marks.in !== null || marks.out !== null || !clip ? marks : { in: toFrame(clip.inS, fps), out: toFrame(clip.outS, fps) };
+		const frame = points[which];
+		if (frame === null) say(`No ${which} point to go to. ${which === 'in' ? 'I' : 'O'} marks one.`, 'hint');
+		else player.seek(frame);
+	}
+
+	/** A click on the timeline outside the selected clip's band deselects it. The click still moves the playhead. */
+	function timelineDown(e: PointerEvent) {
+		if (focus.kind !== 'selected' || !(e.target instanceof Element)) return;
+		const strip = e.target.closest('.timeline');
+		if (!strip || e.target.closest('[data-clip], [data-edge], [data-handle]')) return;
+		const clip = data.clips.find((c) => c.id === selected);
+		const box = strip.getBoundingClientRect();
+		const frame = Math.floor(((e.clientX - box.left) / box.width) * player.frames);
+		if (clip && frame >= toFrame(clip.inS, fps) && frame < toFrame(clip.outS, fps)) return;
+		deselect();
+	}
+
 	function nudgeMark(delta: number) {
 		const result = nudge(marks, player.frame, delta, player.frames);
 		if (!result.moved) return;
@@ -587,6 +611,11 @@
 			else feed({ kind: 'player', playerId });
 			return;
 		}
+		if (e.shiftKey && (key === 'i' || key === 'o')) {
+			e.preventDefault();
+			goTo(key === 'i' ? 'in' : 'out');
+			return;
+		}
 		const run = keys[key];
 		if (!run) return;
 		e.preventDefault();
@@ -594,7 +623,7 @@
 	}
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={timelineDown} />
 
 <div class="editor" data-fps={fps}>
 	<section class="main">
@@ -674,6 +703,7 @@
 				<dt>Mark</dt>
 				<dd>
 					<span><kbd>I</kbd><kbd>O</kbd> new clip</span>
+					<span><kbd>⇧</kbd><kbd>I</kbd><kbd>O</kbd> go to in, out</span>
 					<span><kbd>[</kbd><kbd>]</kbd> nudge</span>
 					<span><kbd>Enter</kbd> save</span>
 					<span><kbd>Esc</kbd> clear</span>
@@ -755,32 +785,35 @@
 	{/snippet}
 
 	<aside class="panel" bind:this={panel}>
-		<h2>Clips <span class="faint">{data.clips.length}</span></h2>
+		<h2>Clips <span class="faint">{here.length}</span></h2>
 		{#if selected === null}{@render tagbox()}{/if}
 		<ol class="clips">
-			{#each data.clips as clip, i (clip.id)}
-				{@const cfps = chapterOf(clip.sourceId)?.fps ?? fps}
-				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
+			{#each here as clip (clip.id)}
+				{@const n = numberOf(clip.id)}
+				<li class="clip" class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
 					<div class="row">
-						<button class="play" aria-label="Play clip {i + 1}" onmousedown={(e) => e.preventDefault()} onclick={() => loop(clip)}>▶</button>
+						<button class="play" aria-label="Play clip {n}" onmousedown={(e) => e.preventDefault()} onclick={() => loop(clip)}>▶</button>
 						<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : loop(clip))}>
 							<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
 							<span class="meta">
-								<span class="n mono">{i + 1}</span>
-								<span class="mono">{formatTimecode(toFrame(clip.inS, cfps), cfps)}</span>
+								<span class="n mono">{n}</span>
+								<span class="mono">{formatTimecode(toFrame(clip.inS, fps), fps)}</span>
 								<span>{(clip.outS - clip.inS).toFixed(1)}s</span>
 								{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
 							</span>
 						</button>
 						<button
 							class="btn small edit"
-							aria-label="Edit clip {i + 1}"
+							aria-label="Edit clip {n}"
 							onmousedown={(e) => e.preventDefault()}
 							onclick={() => {
-								select(clip, '&edit=1');
-								if (clip.sourceId === source.id) edit();
+								select(clip);
+								edit();
 							}}>Edit</button
 						>
+						{#if clip.id === selected && editing === null}
+							<button class="btn small done" data-testid="done" onmousedown={(e) => e.preventDefault()} onclick={deselect}>Done · <kbd>Esc</kbd></button>
+						{/if}
 					</div>
 					{#if clip.tags.length || pending?.clipId === clip.id}
 						<div class="chips">
@@ -906,16 +939,17 @@
 	.clips { display: grid; gap: 4px; }
 	.clip {
 		border: 1px solid var(--line);
-		border-left: 3px solid var(--line);
+		border-left: 3px solid var(--line-strong);
 		border-radius: var(--radius-sm);
 		background: var(--raised);
 	}
-	.clip.here { border-left-color: var(--line-strong); }
 	.clip.selected { border-color: var(--clip); border-left-color: var(--clip); background: var(--clip-soft); }
 	.clip.editing { border-color: var(--mark); border-left-color: var(--mark); }
 	.edit { visibility: hidden; }
 	.clip:hover .edit, .clip.selected .edit { visibility: visible; }
 	.clip.editing .edit { visibility: hidden; }
+	.done { border-color: var(--clip); }
+	.done kbd { min-width: 0; padding: 0 3px; line-height: 14px; }
 	.row { display: flex; align-items: center; gap: 6px; padding: 6px 6px 4px; }
 	.play, .pick, .x {
 		border: none;

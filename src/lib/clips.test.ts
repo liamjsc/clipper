@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { assignLanes, clipName, firstName, overlaps, sortClips, type NameTag } from './clips.ts';
+import { assignLanes, clipName, clipNumbers, firstName, overlaps, sortClips, type NameTag } from './clips.ts';
 
 const clip = (id: number, sourceId: number, inS: number, outS: number) => ({ id, sourceId, inS, outS });
+
+describe('clipNumbers', () => {
+	it('counts each video’s clips from 1', () => {
+		const inSession = sortClips([clip(7, 2, 5, 9), clip(3, 1, 40, 45), clip(9, 1, 10, 14), clip(4, 2, 1, 3)], [1, 2]);
+		expect([...clipNumbers(inSession)]).toEqual([
+			[9, 1],
+			[3, 2],
+			[4, 1],
+			[7, 2]
+		]);
+	});
+});
 
 describe('overlaps', () => {
 	it('is true only for shared time in the same source', () => {

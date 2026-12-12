@@ -8,7 +8,8 @@
 	const nav = [
 		{ href: '/', label: 'Library' },
 		{ href: '/highlights', label: 'Highlights' },
-		{ href: '/players', label: 'Players' }
+		{ href: '/players', label: 'Players' },
+		{ href: '/settings', label: 'Settings' }
 	];
 	const current = (href: string) =>
 		href === '/'

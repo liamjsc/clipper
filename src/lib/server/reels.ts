@@ -22,14 +22,15 @@ export function known() {
 export async function reelCandidates() {
 	const keyOf = new Map(db().select({ id: actions.id, key: actions.key }).from(actions).all().map((a) => [a.id, a.key]));
 	return (await sessionOverview()).flatMap((s) =>
-		s.videos.flatMap((v) =>
-			v.clips.map(
-				(c): ReelCandidate & { sessionName: string; fileName: string; sprite: typeof v.sprite } => ({
+		s.videos
+			.flatMap((v) => v.clips.map((c) => ({ v, c })))
+			.map(
+				({ v, c }, order): ReelCandidate & { sessionName: string; fileName: string; sprite: typeof v.sprite } => ({
 					id: c.id,
 					sessionId: s.id,
 					sessionDate: s.date,
 					sessionName: s.name,
-					n: c.n,
+					order,
 					name: c.name,
 					sourceId: v.id,
 					sourceDurationS: v.durationS,
@@ -41,7 +42,6 @@ export async function reelCandidates() {
 					tags: c.tags.map((t) => ({ playerId: t.playerId, playerName: t.playerName, actionKey: keyOf.get(t.actionId) ?? '' }))
 				})
 			)
-		)
 	);
 }
 

@@ -24,12 +24,24 @@ export function assignLanes(clips: readonly Span[]): Map<number, number> {
 	return result;
 }
 
+/** Each clip's number within its own video, in time order. `clips` is in session order (`sortClips`). */
+export function clipNumbers(clips: readonly { id: number; sourceId: number }[]): Map<number, number> {
+	const counted = new Map<number, number>();
+	return new Map(
+		clips.map((c) => {
+			const n = (counted.get(c.sourceId) ?? 0) + 1;
+			counted.set(c.sourceId, n);
+			return [c.id, n];
+		})
+	);
+}
+
 export type NameTag = { clipId: number; actionId: number; actionLabel: string; playerId: number | null; playerName: string | null };
 
 /**
  * "Clip 3" until the clip has a tag, then its tags joined with " + ": "Linh Move 1 + Brian
  * Score 3". The number counts that player's tags of that action in the session, in clip order. A
- * tag with no player is the action alone. `n` is the clip's number in the session's list.
+ * tag with no player is the action alone. `n` is the clip's number in its video (`clipNumbers`).
  */
 export function clipName(clip: { id: number; n: number }, tagsInSessionOrder: readonly NameTag[]): string {
 	const counts = new Map<string, number>();

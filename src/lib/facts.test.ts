@@ -93,14 +93,14 @@ describe('groupSessions', () => {
 		expect(friday.states.ready).toBe(2);
 	});
 
-	it('numbers and names clips in session order', () => {
+	it('numbers clips within their video and counts tags across the session', () => {
 		expect(friday.videos[0].clips.map((c) => [c.n, c.name])).toEqual([
 			[1, 'Dan Score 1'],
 			[2, 'Andrew Steal 1']
 		]);
 		expect(friday.videos[1].clips.map((c) => [c.n, c.name])).toEqual([
-			[3, 'Andrew Score 1'],
-			[4, 'Clip 4']
+			[1, 'Andrew Score 1'],
+			[2, 'Clip 2']
 		]);
 	});
 
