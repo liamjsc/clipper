@@ -1,8 +1,8 @@
 # clipper
 
-Cut basketball game footage into tagged clips. clipper runs on your Mac and you use it in
-Chrome. Point it at a game's GoPro files, mark every play with in and out points, tag who
-scored, assisted, or blocked, and export the plays as separate files.
+Cut pickup basketball footage into tagged clips. clipper runs on your Mac and you use it in
+Chrome. Bring in a run's GoPro files, mark every play with in and out points, tag who scored,
+assisted, or blocked, and export the plays as separate files.
 
 ## Install
 
@@ -29,44 +29,87 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 
 | Folder | What's in it |
 |---|---|
-| `raw/` | A footage folder that clipper scans from the start. You can copy a game's `.MP4` files here from the GoPro card's `DCIM/100GOPRO`, or leave them where they are and add their folder. |
+| `raw/` | Videos you drop on the Library are copied here. It is also a footage folder, so clipper reads any video you put here yourself. |
 | `proxy/`, `thumbs/` | Small copies for smooth scrubbing, made by clipper. |
-| `clips/` | Exported clips, one folder per game. |
-| `clipper.db` | Your games, clips, tags, and players, and where your footage is. |
+| `clips/` | Exported clips, one folder per session. |
+| `clipper.db` | Your sessions, clips, tags, and players, and where your footage is. |
 
 Back up or move the library as one thing. To use a different library, press **Change** next to
-its path at the top of the Library page and choose a folder. clipper switches to it at once,
-creates what it needs there, and opens it again the next time it starts. Each library has its own
-games and clips, so switching back shows the old ones again.
+its path and choose a folder. The path is under **Footage and library** in layout A, in the left
+rail in layout B, and on the Import page in layout C. clipper switches to it at once, creates what
+it needs there, and opens it again the next time it starts. Each library has its own sessions and
+clips, so switching back shows the old ones again.
 
 Chrome can't tell clipper which folder you picked in its own file picker, so clipper has its own
 folder browser. It has shortcuts for Home, Desktop, Downloads, Movies, and each drive, and a box
 where you can paste a path.
 
-## Add footage
+## Get your videos in
 
-Your footage can be anywhere: in the library's `raw/`, on another drive, or on the GoPro card.
-clipper reads each file where it is and never copies, changes, or deletes it. The **Footage**
-section of the Library page lists where clipper looks:
+There are two ways in. Copy videos into the library, or read a folder of them where it is.
+
+### Copy them in
+
+Drag videos from Finder, or straight off a camera's SD card, anywhere onto the Library, or press
+**Choose videos**. clipper copies each one into the library's `raw/` folder and imports it. Each
+file shows its progress, then the session it went to. Once every file says **Added**, the card is
+safe to eject.
+
+- Only `.mp4` and `.mov` files are copied. A file clipper already has is skipped.
+- Nothing is copied unless every file fits on the library's disk with 1 GB to spare.
+- On a session's page, **Add videos to this session** puts them in that session whenever they
+  were recorded. The Import page (layout C) lets you choose: by recording time, one new
+  session, or a session you already have.
+- A different file with a name `raw/` already has is refused, as happens when two cards both
+  count from `GX010001.MP4`. Rename it and drop it again.
+- On an M1 Pro a 1.4 GB file copies in about 2 seconds when no proxy is being made. An SD card
+  reader is usually slower than that.
+
+### Read a folder in place
+
+Footage can also stay where it is: on another drive, or on the GoPro card. clipper reads each
+file where it is and never copies, changes, or deletes it. The **Footage** list shows where
+clipper looks:
 
 - **Add folder** adds a folder. clipper reads the videos at its top level, not in its subfolders.
 - **Add file** adds one `.mp4` or `.mov` file.
-- **Remove** stops clipper reading a folder or file. Its games and clips stay, marked missing,
+- **Remove** stops clipper reading a folder or file. Its sessions and clips stay, marked missing,
   until you add the folder or file again.
 
-Each time you open the Library page or press **Rescan**, clipper reads every footage folder and
-imports the new files. It groups a recording's chapters (`GX010042.MP4`, `GX020042.MP4`, ...)
-together, and puts files recorded within 3 hours of each other into one game. Rename a game or
-move a file to another game from the Library page.
-
-Each file then gets a scrubbing proxy in the background. The Library shows its progress. On an
-M1 Pro, a 1080p file takes about 4 to 6 seconds per minute of footage, so a 20-minute file is
-ready in under 2 minutes. When a file's row says **Open**, it's ready to cut. Click anywhere on
-the row to open it in the editor.
+Each time you open the Library or press **Rescan**, clipper reads every footage folder and imports
+the new files.
 
 If a file disappears, for example because its drive is unplugged, clipper marks it missing and
-keeps its clips. It comes back on its own the next time clipper finds the file. Add each game's
+keeps its clips. It comes back on its own the next time clipper finds the file. Add each run's
 files only once. Copies of the same files in two folders show up twice.
+
+### Sessions
+
+clipper groups a recording's chapters (`GX010042.MP4`, `GX020042.MP4`, ...) together, and puts
+videos recorded within 3 hours of each other into one session, such as your Thursday night run or
+your Sunday morning run. A new session is named after the weekday and time it started. It is
+"Thursday night run" from 6 pm, "Sunday morning run" before noon, and "Friday afternoon run"
+otherwise. Click the
+name on the session's page to rename it. Each video's row there can move it to another session or
+a new one.
+
+Each video then gets a scrubbing proxy in the background, and the Library shows its progress. On
+an M1 Pro, a 1080p file takes about 4 to 6 seconds per minute of footage, so a 20-minute file is
+ready in under 2 minutes. Then click its row to open it in the editor.
+
+## Library layouts
+
+The Library comes in three layouts while Liam picks one. Switch with **Layout** at the top right,
+or add `?ui=a`, `?ui=b`, or `?ui=c` to the address. clipper remembers the last one in this
+browser.
+
+- **A, Cards.** One card per session with four frames from its videos, its clip and untagged
+  counts, and the players tagged in it. A card opens the session's page.
+- **B, Feed.** Every video on one page, newest session first, each with its clip count, a tally
+  of who is tagged, and a map of where its clips are. The rail on the left jumps between sessions.
+- **C, Table.** Every video in one table that sorts by any column, with chips that filter by
+  player or action. The panel on the right lists the selected video's clips. **Import videos**
+  opens the Import page.
 
 ## Keys
 
@@ -94,8 +137,8 @@ In a file's editor:
 You can also drag on the timeline to scrub, hover it to preview, and click a clip in the list to
 select it. On the timeline, saved clips are green bands with their number at the left end. Hover
 one to see its name and times, and click its number or its bottom bar to select it. The in and out
-you are marking are the purple I and O handles, which you can drag. The line under the timeline
-says what the next key does.
+you are marking are the purple I and O handles, which you can drag. The status line, at the top
+of the tag box in the clip list, says what the next key does.
 
 Undo history lasts until you reload the page or open another file.
 
@@ -103,7 +146,8 @@ Undo history lasts until you reload the page or open another file.
 
 The clip you just saved is selected, and so is any clip you click. To tag it:
 
-1. Press an action key, or click the action in the **Tag** row under the timeline.
+1. Press an action key, or click the action in the **Tag** row. The **Tag** and **Player** rows
+   sit under the selected clip in the clip list, or at the top of the list when no clip is selected.
 2. Press the player's digit, or click them in the **Player** row. To tag someone who isn't a
    player yet, press + or click **New**, type their name, and press Enter. They get the next free
    digit and the tag.
@@ -113,10 +157,10 @@ A tag doesn't need a player. Esc, or the next action key, saves it with none. Un
 player, it shows dashed on the clip and nothing is saved. Cmd + Z cancels it.
 
 A clip is named after its tags. It is "Clip 4" until it has one, then "Linh Move 1 + Brian Score
-3". The number counts that player's tags of that action in the game, in clip order. A tag with no
+3". The number counts that player's tags of that action in the session, in clip order. A tag with no
 player is the action alone, like "Steal".
 
-After every change, "✓ Saved" shows under the timeline and on the clip for two seconds. If a change
+After every change, "✓ Saved" shows beside the status line and on the clip for two seconds. If a change
 fails, the line says "Not saved" and why, in red. Whatever you were doing stays as it was, so press
 the same key again to retry.
 
@@ -135,8 +179,8 @@ you let go, and Cmd + Z undoes the whole drag.
 
 ## Export
 
-On a game's page, press **Export all**, or check some clips and press **Export selected**. Files
-go to `clips/<date>-<game name>/` in your library, named like `03-04-23-score3-liam_assist-ben.mp4`.
+On a session's page, press **Export all**, or check some clips and press **Export selected**. Files
+go to `clips/<date>-<session name>/` in your library, named like `03-04-23-score3-liam_assist-ben.mp4`.
 
 - **Copy** is the default. It keeps the original quality and takes about a second per clip. It
   cuts at the camera's keyframes, so a clip can start up to 2 seconds before your in point.

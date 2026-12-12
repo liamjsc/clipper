@@ -9,7 +9,7 @@ Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. P
 | Command | Does |
 |---|---|
 | `npm run dev` | Dev server on `http://127.0.0.1:5173`. Opens the library, migrates, starts the job queue. |
-| `npm run build && npm start` | Production server (adapter-node) on the same address. Run it from the repo root, where it finds `drizzle/`. |
+| `npm run build && npm start` | Production server (adapter-node) on the same address. Run it from the repo root, where it finds `drizzle/`. `npm start` sets `BODY_SIZE_LIMIT=Infinity`, because adapter-node refuses bodies over 512 KB and uploads are whole videos. |
 | `npm test` | Vitest on the pure functions in `src/lib/`. |
 | `npm run check` | `svelte-check` types. |
 | `npm run db:generate` | `drizzle-kit generate` after a schema change. The server runs new migrations at startup. |
@@ -33,13 +33,15 @@ is missing and runs new migrations.
 
 | Path | Owner | Contents |
 |---|---|---|
-| `raw/` | The user | The library's first footage folder. clipper only reads it. |
+| `raw/` | The user | The library's first footage folder. Videos dropped on the Library are copied in here (see Importing). |
 | `proxy/<sourceId>.mp4` | clipper | 720p scrubbing proxy |
 | `thumbs/<sourceId>.jpg`, `.json` | clipper | Sprite sheet and its index (`SpriteIndex` in `src/lib/ffmpeg.ts`) |
 | `clips/<date>-<name>/` | clipper | Exports |
 | `clipper.db` | clipper | SQLite, WAL mode |
 
-Never write, move, or delete anything in a footage folder or in a file added on its own.
+Never write, move, or delete anything in a footage folder or in a file added on its own. The one
+exception is `POST /api/import`, which adds new files to the library's `raw/`, never over a file
+already there, and deletes only a file it just wrote that ffprobe can't read.
 `proxy/` and `thumbs/` can be deleted. When a source's editor opens and its proxy files are gone,
 the source goes back to `pending`. To rebuild a proxy by hand, set its source's `proxy_status` to
 `pending`.
@@ -67,13 +69,13 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 
 | Table | Holds |
 |---|---|
-| `games` | `date`, `name` (defaults to the date), `gym_id`, `notes` |
+| `sessions` | `name`, `starts_at` (the earliest recording, an ISO instant), `gym_id`, `notes`. See Sessions and facts. |
 | `folders` | A footage folder: `path` (unique), `added_at`. Scans read its top level only. |
-| `sources` | One video file, read in place: `path` (unique), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
-| `clips` | `source_id`, `game_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
+| `sources` | One video file, read in place: `session_id`, `path` (unique), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
+| `clips` | `source_id`, `session_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
 | `clip_tags` | `action_id`, `player_id` (null for a tag with no player), `points`, which only tags from before round 2 have (2 or 3). The app never sets it. |
 | `actions` | `key` (one letter, unique), `label`, `sort`. Seeded with Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. The Players page edits them. |
-| `players`, `gyms` | `players` has `name` and `hotkey`, a unique digit, and nothing about teams. When teams come back they belong to a game. |
+| `players`, `gyms` | `players` has `name` and `hotkey`, a unique digit, and nothing about teams. When teams come back they belong to a session. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
@@ -81,7 +83,7 @@ count is `out - in`. A clip never crosses a chapter boundary.
 
 A clip's name is computed, never stored. `clipName` in `src/lib/clips.ts` returns "Clip 4" until
 the clip has a tag, then "Linh Move 1 + Brian Score 3". Each tag is the player's first name, the
-action, and a count of that player's tags of that action in the game, in clip order. A tag with no
+action, and a count of that player's tags of that action in the session, in clip order. A tag with no
 player is the action alone. Exports keep the old file names (`exportFileName`).
 
 `parseAction` in `src/lib/actions.ts` refuses a key another action holds and the letters the
@@ -104,9 +106,9 @@ later sticks.
 `migrateSafely` in `src/lib/server/library.ts` runs them when a library opens. drizzle runs every
 pending migration in one transaction, where `PRAGMA foreign_keys` does nothing, so it turns foreign
 keys off first. With them on, rebuilding `players` cleared the player on every tag of a copy of
-Liam's library, and rebuilding `games` would delete its clips. Before migrating an existing library
-it copies `clipper.db` to `clipper-before-<when>.db` beside it. It stops if the migration breaks a
-reference that wasn't broken before.
+Liam's library, and rebuilding `games` (now `sessions`) would delete its clips. Before migrating an
+existing library it copies `clipper.db` to `clipper-before-<when>.db` beside it. It stops if the
+migration breaks a reference that wasn't broken before.
 
 Dropping a column that has a foreign key rebuilds its table. drizzle-kit's SQL for that is wrong
 here. It adds `NOT NULL` columns with no data and doesn't move data between columns. Write those
@@ -114,6 +116,11 @@ migrations by hand, as `drizzle/0002_actions_table.sql` does, and keep the snaps
 writes. drizzle-kit asks about renames and fails without a terminal, so run `npm run db:generate`
 in a terminal. Test a migration on a copy of a real `clipper.db` (with its `-wal` and `-shm`) and
 compare every row before and after.
+
+`drizzle/0003_sessions.sql` renames `games` to `sessions` first, so SQLite rewrites the foreign
+keys in `sources` and `clips`, then renames `game_id` and rebuilds `sessions` without `date`. Its
+snapshot came from `drizzle-kit generate` run with an empty `out` folder, which asks nothing, with
+`prevId` set to 0002's `id`. `npm run db:generate` then reports no changes.
 
 ## Code map
 
@@ -125,9 +132,9 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `settings.ts` | Parses the settings file and picks the starting library |
 | `footage.ts` | `reconcile` decides what a scan changes about the sources clipper has |
 | `browse.ts` | What the folder browser lists |
-| `games.ts` | Puts a recording into the game whose nearest source is within 3 hours |
+| `sessions.ts` | Puts a recording into the session whose nearest source is within 3 hours (`pickSession`), and names a new session (`sessionName`) |
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
-| `sources.ts` | Orders a game's chapters, and gives each source's offset on the game clock |
+| `sources.ts` | Orders a session's chapters, and gives each source's offset on the session clock |
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
 | `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`) |
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
@@ -135,14 +142,23 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `actions.ts` | Checks an action's key and name (`parseAction`) |
 | `ffmpeg.ts` | Every ffmpeg argument list, and `-progress` parsing |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
+| `facts.ts` | Each video's and session's facts, and the Library's sessions built from rows (`groupSessions`) |
+| `library.ts` | Wording and layout helpers the Library directions share: counts, the tally line, thumbnail moments, clip spans, and the table's clip filter (`matchClips`) |
+| `upload.ts` | Which dropped files to copy, and whether they fit (`checkUploads`) |
+| `import.svelte.ts` | `Importer`, the client side of copying files in, and `dropFiles`, which makes the window a drop target |
+| `jobs.svelte.ts`, `browse.svelte.ts`, `ui.svelte.ts` | Proxy progress polling (`ProxyWatch`), the folder browser any page can open (`browse`), and the Library direction switch |
 | `scrubber/player.svelte.ts` | The `Player` class that drives the `<video>` |
 | `server/jobs.ts`, `server/ffmpeg-runner.ts` | The job queue and the ffmpeg child process |
 | `server/library.ts`, `server/switch.ts` | Open the library and hold it, and switch libraries while the server runs |
-| `server/importer.ts`, `server/queries.ts` | Footage scans and single-file imports, shared reads |
+| `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview` |
+| `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | New sessions and `settleSessions`, the upload check against the open library, and the footage list |
 
-Routes: `/` is the Library with Footage, `/games/[id]` is the Game page with export,
-`/games/[id]/sources/[sid]` is the editor, and `/players` manages players, actions, and gyms. JSON
-endpoints are under `/api`. `/api/browse` lists a folder on the Mac for
+Routes: `/` is the Library in one of three directions, `/sessions/[id]` is the session page with
+its videos and export, `/sessions/[id]/sources/[sid]` is the editor, `/import` is the import page
+(direction C links to it), and `/players` manages players, actions, and gyms. `/games/...` redirects
+to `/sessions/...`. The Library's form actions in `src/routes/+page.server.ts` (rename, move,
+footage folders, library path) are posted to `/?/<action>` from any page. JSON endpoints are under
+`/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` streams files with `Range` support, which
 seeking depends on.
@@ -198,7 +214,7 @@ most one seek in flight, always to the newest target. Seeks go to the middle of 
   E edits the clip.
 - A 5 s clip on a 22-minute file is about 4 px wide. The number tab shows when the next band
   starts at least a tab away. The I and O flags turn outward when the range is narrower than both.
-- The status line under the timeline describes the tag step, the edit, the marks, or the selected
+- The status line in the clip panel describes the tag step, the edit, the marks, or the selected
   clip, unless `say()` posted a message while the marks, the focus, and the tag step were the same
   objects. Each is `$state.raw` and every change replaces it, so any change clears the message.
 
@@ -220,12 +236,84 @@ action). The editor runs inputs through one promise chain (`feed`), so a key pre
 saves sees the step after it. When the selected clip changes, `settleTag` saves a pending tag with
 no player. A failed write leaves the step as it was, so the same key retries.
 
-The palette under the timeline is buttons that feed the same inputs. They prevent default on
+The status line and the palette are one snippet (`tagbox`) in the clip panel, inside the selected
+clip's row, or at the top of the panel when nothing is selected. Selecting a clip scrolls its row
+into view. The palette's buttons feed the same inputs as the keys. They prevent default on
 mousedown, so they never take focus and Space and Enter keep working after a click.
+
+Nothing in the player column (the video, the readout, the timeline, the key legend) may change size
+or place. The key legend (`.keys`) is 132 px tall, the height the status line and palette had
+under the timeline before they moved, so the video kept its size. Liam asked on 2026-12-12 for the
+player and scrubber to stay exactly as they are. Check any editor change with a pixel comparison
+(Verify a change).
 
 `wrote(clipId)` runs after every write that works, undo and redo steps with server requests
 included, and shows "✓ Saved" on the status line and the clip's row for two seconds. `failed()`
 clears it and says "Not saved: <reason>".
+
+## Sessions and facts
+
+A session is one run, the videos recorded within 3 hours of each other (`pickSession`). Its
+`starts_at` is its earliest recording. `settleSessions` (in `src/lib/server/sessions.ts`) keeps
+that true and deletes a session with no videos. Call it after anything adds or moves sources. A new
+session gets its name from `sessionName`, by its local start. It is "Thursday night run" from 6 pm,
+"Sunday morning run" before noon, and "Friday afternoon run" otherwise. The name is stored, and editing it
+inline posts `renameSession`. Migration 0003 gave the new name to every session still named after
+its date and kept names someone typed.
+
+`sessionOverview` in `src/lib/server/queries.ts` loads every session (or one) with its gym, videos
+and sprites, clips, and tags, and `groupSessions` in `src/lib/facts.ts` turns those rows into the
+Library's shape: sessions newest first, videos in recording order, each clip with its number and
+name, and facts for each video. A session's facts are the sum of its videos' (`sumFacts`): clips,
+untagged clips, marked seconds, tags per player and per action (most first), and how many videos
+are ready, queued, encoding, failed, or missing.
+
+## Importing
+
+Files dropped on the window, or picked with Choose videos, go through `Importer` in
+`src/lib/import.svelte.ts`:
+
+1. `POST /api/import/check` with every file's name and size returns `checkUploads`: which to copy,
+   which clipper already has (same name and size as a source, or as a file in `raw/`), which it
+   refuses (not `.mp4` or `.mov`, empty, or a different file with a name `raw/` has), and whether
+   they all fit with 1 GB spare on the library's disk.
+2. Each file is sent alone, in order, to `POST /api/import?name=&size=&session=`, with the file as
+   the body. `session` is a session id, `new`, or absent for the session its recording time picks.
+   With `new`, the first file's session takes the rest of the batch.
+3. The route checks again, streams the body to a hidden `.<name>.<uuid>.part` in `raw/`, checks
+   the byte count, and links the part to its real name, which fails rather than replace a file.
+   Then `importCopied` probes it, adds `raw/` back to the footage folders if it was removed, inserts
+   the source, moves it to the target session, and starts the queue. A file ffprobe can't read is
+   deleted and the error says what ffprobe said.
+
+Progress comes from `XMLHttpRequest`'s upload events, since `fetch` has none. On this Mac a 1.42 GB
+file took about 2.1 s through Chrome and 1.1 s through curl with no encode running.
+
+## Library directions
+
+Liam is choosing between three Library layouts (isengard plan 2026-12-12-ui-directions). The top
+bar's Layout switch sets `?ui=a|b|c`, `ui.svelte.ts` keeps the last one in localStorage, and
+`src/routes/+page.svelte` renders `src/lib/directions/<a|b|c>/Library.svelte`. The switch is hidden
+in the editor. All three share the session page, the import route, `ImportZone`, `FootagePanel`,
+`Thumb`, and the helpers in `library.ts`.
+
+| Direction | Library | Import | Footage folders |
+|---|---|---|---|
+| A, Cards | A card per session: four frames, counts, tagged players | A drop zone above the cards | A "Footage and library" dialog |
+| B, Feed | Every video under sticky session headers, with a clip map per video | A drop zone at the top of the left rail | In the rail, under the drop zone |
+| C, Table | A sortable table grouped by session, filter chips, a clip panel | The `/import` page | On the `/import` page |
+
+To keep one direction and remove the other two:
+
+1. Delete the two losing folders under `src/lib/directions/`, and if C loses, `src/routes/import/`
+   and C's `matchClips`, `ClipFilter`, `NO_FILTER`, and `filtering` in `src/lib/library.ts` with
+   their tests.
+2. Render the winner directly in `src/routes/+page.svelte`, and delete `src/lib/ui.svelte.ts` and
+   the switch in `src/routes/+layout.svelte`.
+3. Delete any shared piece only the losers used: `spreadMoments` (A), `clipSpans` (B),
+   `tallyLine` (B), the `rail` variant of `ImportZone` and `FootagePanel` (B), and the `/import`
+   link in the layout's `current()` (C).
+4. Update the README's Library layouts section and where it says the library path lives.
 
 ## Undo
 
@@ -275,7 +363,7 @@ skips files that already exist.
 2. Open the page you changed on `http://127.0.0.1:5173` with the `browser` skill and look at the
    screenshot.
 3. For any change to the editor, run
-   `node scripts/verify-scrub.mjs http://127.0.0.1:5173/games/<id>/sources/<id> --barcode` on
+   `node scripts/verify-scrub.mjs http://127.0.0.1:5173/sessions/<id>/sources/<id> --barcode` on
    test footage, and again without `--barcode` on a real file. It prints playhead updates per
    second while dragging, pictures per second while shuttling (after a 250 ms startup), and seek
    latency. It also checks
@@ -283,10 +371,16 @@ skips files that already exist.
    59.9 playhead updates per second while scrubbing, with seeks at 4 to 7 ms. On 2026-12-12,
    with clip bands on the strip, one run per file measured 59.3 to 59.9, the display's 60 Hz
    ceiling, with seeks at 4 to 7 ms. Later that day, with the tag palette and the selected band's
-   grips, one run per file measured 59.5 to 59.9, with seeks at 4 to 8 ms. It stops each shuttle
-   with K, which toggles, so a shuttle that has already stopped at either end of the file would
-   start playing again.
-4. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
+   grips, one run per file measured 59.5 to 59.9, with seeks at 4 to 8 ms. After the palette moved
+   to the clip panel, it measured 59.6 to 59.9 with seeks at 4 to 5 ms (median). It stops each
+   shuttle with K, which toggles, so a shuttle that has already stopped at either end of the file
+   would start playing again. In headless Chrome its `play L 1x` check fails (no pictures) before
+   and after that change, so read the 1x result in a real window.
+4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for
+   pixel, from the top of the video to the bottom of the timeline, with and without a clip selected
+   (`?clip=<id>`). Wait for the video to be ready and the sprite to decode before each shot. See
+   Known traps for the sprite strip.
+5. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
    must write `out - in` frames, and the first frame's barcode must equal the in frame.
 
 To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
@@ -299,8 +393,8 @@ To test a failed write, run the production build
 
 ## Known traps
 
-- GoPro `creation_time` is a real UTC instant on the cameras seen so far. Game dates use the
-  local date of it.
+- GoPro `creation_time` is a real UTC instant on the cameras seen so far. Session dates and
+  default names use its local time.
 - The GoPro H.264 files seen so far have a 60-frame GOP with B-frames. The HEVC files have a
   30-frame GOP with no B-frames. Chrome plays both originals, and the editor still uses proxies.
 - In ffmpeg 6.1, a `tile` output in the same pass as the proxy stops `-progress` until the end.
@@ -312,4 +406,12 @@ To test a failed write, run the production build
 - The `sqlite3` command line runs with foreign keys off, so a delete there leaves orphan rows. Run
   `PRAGMA foreign_keys = ON;` first.
 - Recordings group by `chapter_group` alone. Copies of one recording in two footage folders
-  import as separate sources, and a game shows them as one recording with doubled chapters.
+  import as separate sources, and a session shows them as one recording with doubled chapters.
+- SvelteKit gives a route a null `request.body` when the request has no `Content-Type`, so the
+  importer always sends `application/octet-stream`.
+- Chrome rasters the timeline's sprite strip in one of two ways from one load to the next. Two
+  screenshots of the same editor can differ by about 42,000 pixels, all inside the strip's rows and
+  none in the video or the bands. Compare several shots of each side before calling a difference a
+  change.
+- A proxy encode slows copies: a 1.4 GB upload took 1.1 s with no encode running, and 4 to 7 s
+  while two ran.
