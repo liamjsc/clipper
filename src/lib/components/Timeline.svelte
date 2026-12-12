@@ -15,6 +15,7 @@
 		marks,
 		bars,
 		selected,
+		flash,
 		onselect,
 		onmark
 	}: {
@@ -24,6 +25,7 @@
 		marks: Marks;
 		bars: Bar[];
 		selected: number | null;
+		flash: number | null;
 		onselect: (id: number) => void;
 		onmark: (which: 'in' | 'out', frame: number) => void;
 	} = $props();
@@ -180,7 +182,7 @@
 			{/if}
 		</div>
 		{#each bands as b (b.id)}
-			<div class="band" class:selected={b.id === selected} data-band={b.id} style:left="{b.x}px" style:width="{b.w}px">
+			<div class="band" class:selected={b.id === selected} class:flash={b.id === flash} data-band={b.id} style:left="{b.x}px" style:width="{b.w}px">
 				<button class="band-bar" data-clip={b.id} aria-label="Clip {b.n}" style:bottom="{b.lane * LANE_H}px">
 					{#if b.label}<span class="band-n mono">{b.n}</span>{/if}
 				</button>
@@ -275,6 +277,10 @@
 	.band.selected {
 		background: var(--clip-bright);
 		box-shadow: inset 0 0 0 2px var(--clip);
+	}
+	.band.flash { animation: band-flash 1.2s ease-out; }
+	@keyframes band-flash {
+		0%, 30% { background: var(--clip); box-shadow: 0 0 14px 3px var(--clip); }
 	}
 	.band-bar {
 		position: absolute;

@@ -21,9 +21,9 @@
 	const source = $derived(data.source);
 
 	let video = $state<HTMLVideoElement>();
-	let marks = $state<Marks>(NO_MARKS);
-	let notice = $state('');
+	let marks = $state.raw<Marks>(NO_MARKS);
 	let selected = $state<number | null>(null);
+	let flash = $state<number | null>(null);
 	let lastSaved = $state<number | null>(null);
 	let prompt = $state<Prompt>({ kind: 'idle' });
 	let adding = $state(false);
@@ -58,6 +58,18 @@
 		}));
 	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
+	const numberOf = (id: number) => data.clips.findIndex((c) => c.id === id) + 1;
+
+	type Status = { text: string; tone: 'info' | 'hint' | 'error' };
+	/** A message about the last event. It shows until the marks change, then the status line describes the marks again. */
+	let note = $state.raw<(Status & { marks: Marks }) | null>(null);
+	const status = $derived.by((): Status => {
+		if (note && note.marks === marks) return note;
+		if (selected !== null) return { text: `Editing clip ${numberOf(selected)}. Enter updates, Del deletes, Esc leaves.`, tone: 'info' };
+		if (isRange(marks)) return { text: 'In and out set. Enter saves, Esc clears.', tone: 'info' };
+		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
+		return { text: 'I marks an in, O marks an out.', tone: 'hint' };
+	});
 
 	$effect(() => {
 		if (!video) return;
@@ -72,11 +84,8 @@
 		return detach;
 	});
 
-	function say(text: string) {
-		notice = text;
-		setTimeout(() => {
-			if (notice === text) notice = '';
-		}, 2500);
+	function say(text: string, tone: Status['tone'] = 'info') {
+		note = { text, tone, marks };
 	}
 
 	async function api(method: string, url: string, body?: unknown) {
@@ -86,7 +95,7 @@
 			body: body ? JSON.stringify(body) : undefined
 		});
 		if (!res.ok) {
-			say(`Not saved: ${(await res.json().catch(() => null))?.message ?? res.status}`);
+			say(`Not saved: ${(await res.json().catch(() => null))?.message ?? res.status}`, 'error');
 			return null;
 		}
 		return res.status === 204 ? {} : res.json();
@@ -94,19 +103,22 @@
 
 	async function save() {
 		if (!isRange(marks)) {
-			say(marks.in === null ? 'Mark an in (I) and an out (O) first' : 'Mark an out (O) first');
+			say(marks.in === null ? 'Mark an in (I) and an out (O) first.' : 'Mark an out (O) first.', 'error');
 			return;
 		}
+		const editing = selected;
 		const span = { inS: frameStart(marks.in, fps), outS: frameStart(marks.out, fps) };
-		const clip = selected
-			? await api('PATCH', `/api/clips/${selected}`, span)
+		const clip = editing
+			? await api('PATCH', `/api/clips/${editing}`, span)
 			: await api('POST', '/api/clips', { sourceId: source.id, ...span });
 		if (!clip) return;
-		say(selected ? 'Clip updated' : 'Clip saved. Tag it: S A B T R V F');
 		lastSaved = clip.id;
 		selected = null;
 		marks = NO_MARKS;
+		if (!editing) flash = clip.id;
 		await invalidateAll();
+		const n = numberOf(clip.id);
+		say(editing ? `Clip ${n} updated.` : `Clip ${n} saved. Tag it: S A B T R V F`);
 	}
 
 	function select(clip: ClipRow) {
@@ -146,7 +158,7 @@
 
 	async function addTag(action: Action) {
 		if (tagTarget === null || targetIndex === -1) {
-			say('Save or select a clip first, then tag it');
+			say('Save or select a clip first, then tag it.', 'error');
 			return;
 		}
 		const tag = await api('POST', `/api/clips/${tagTarget}/tags`, { action });
@@ -256,7 +268,6 @@
 			<div class="stage">
 				<!-- svelte-ignore a11y_media_has_caption -->
 				<video bind:this={video} src="/media/proxy/{source.id}" preload="auto" playsinline disablepictureinpicture></video>
-				{#if notice}<p class="notice">{notice}</p>{/if}
 			</div>
 
 			<div class="readout">
@@ -267,6 +278,16 @@
 				<span class="mark mono" class:set={marks.in !== null}>IN {marks.in === null ? '--:--.--' : formatTimecode(marks.in, fps)}</span>
 				<span class="mark mono" class:set={marks.out !== null}>OUT {marks.out === null ? '--:--.--' : formatTimecode(marks.out, fps)}</span>
 				<span class="mono soft">{isRange(marks) ? `${((marks.out - marks.in) / fps).toFixed(2)}s` : ''}</span>
+				<button
+					class="btn save"
+					class:shown={isRange(marks)}
+					disabled={!isRange(marks)}
+					data-testid="save"
+					onmousedown={(e) => e.preventDefault()}
+					onclick={() => void save()}
+				>
+					{selected ? 'Update clip' : 'Save clip'} <kbd>↵</kbd>
+				</button>
 			</div>
 
 			<Timeline
@@ -276,6 +297,7 @@
 				{marks}
 				{bars}
 				{selected}
+				{flash}
 				onselect={(id) => {
 					const clip = data.clips.find((c) => c.id === id);
 					if (clip) select(clip);
@@ -284,6 +306,8 @@
 					marks = which === 'in' ? markIn(marks, frame) : markOut(marks, frame, fps);
 				}}
 			/>
+
+			<p class="status {status.tone}" data-testid="status">{status.text}</p>
 
 			<ul class="legend">
 				<li><kbd>K</kbd> / <kbd>Space</kbd> play/pause</li>
@@ -371,9 +395,6 @@
 							{/each}
 						</div>
 					{/if}
-					{#if clip.id === selected}
-						<p class="editing faint">Editing: I O [ ] adjust, Enter saves, Del deletes, Esc leaves.</p>
-					{/if}
 				</li>
 			{:else}
 				<li class="empty soft">No clips yet. Mark an in and an out, then press Enter.</li>
@@ -419,16 +440,6 @@
 		object-fit: contain;
 		display: block;
 	}
-	.notice {
-		position: absolute;
-		left: 50%;
-		bottom: 12px;
-		translate: -50% 0;
-		padding: 6px 12px;
-		border-radius: var(--radius-sm);
-		background: rgb(0 0 0 / 75%);
-		font-size: 13px;
-	}
 	.readout {
 		display: flex;
 		align-items: baseline;
@@ -440,6 +451,27 @@
 	.transport.live { color: var(--accent); }
 	.mark { color: var(--ink-faint); }
 	.mark.set { color: var(--mark); }
+	.save {
+		visibility: hidden;
+		align-self: center;
+		background: var(--mark);
+		border-color: var(--mark);
+		color: var(--mark-ink);
+		font-weight: 600;
+	}
+	.save.shown { visibility: visible; }
+	.save kbd { background: none; border-color: var(--mark-ink); color: var(--mark-ink); }
+	.status {
+		flex: none;
+		height: 20px;
+		font-size: 13px;
+		line-height: 20px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.status.hint { color: var(--ink-faint); }
+	.status.error { color: var(--danger); }
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
@@ -483,7 +515,6 @@
 	.chip.pending { border-style: dashed; }
 	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
 	.x:hover { color: var(--danger); }
-	.editing { font-size: 11px; padding: 0 6px 6px 34px; }
 	.empty { font-size: 13px; padding: 8px 0; }
 	.prompt {
 		margin-bottom: 12px;
