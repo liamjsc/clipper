@@ -135,7 +135,7 @@ In a file's editor:
 | Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. |
 | E | Edit the selected clip's in and out |
 | S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move |
-| 1 to 9, 0 | After an action key, the player with that hotkey |
+| 1 to 9, 0 | After an action key, the player with that hotkey. After A and the passer, the scorer. |
 | + | Add a player. After an action key, the new player gets the tag. |
 | Esc | Save a waiting tag with no player, cancel an edit, or clear the marks and deselect the clip |
 | Delete | Delete the selected clip |
@@ -173,6 +173,11 @@ The clip you just saved is selected, and so is any clip you click. To tag it:
 
 A tag doesn't need a player. Esc, or the next action key, saves it with none. Until a tag has its
 player, it shows dashed on the clip and nothing is saved. Cmd + Z cancels it.
+
+An assist and its score take one run of keys: A, the passer's digit, then the scorer's digit. After
+the passer, the **Player** row reads **Scorer?**, and the scorer's digit adds a Score tag for them.
+So A, 4, 2 tags the clip "Dan Assist 1 + Aaron Score 1". To keep the assist alone, press Esc, click
+**Assist only**, click anywhere else, or press another action key.
 
 A clip is named after its tags. It is "Clip 4" until it has one, then "Linh Move 1 + Brian Score
 3". The number counts that player's tags of that action in the session, in clip order. A tag with no

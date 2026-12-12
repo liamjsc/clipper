@@ -10,7 +10,7 @@
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { sessionUrl, videoUrl } from '$lib/sessions';
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
-	import { IDLE, tagInput, tagLabel, type TagInput, type TagStep, type TagWrite } from '$lib/tags';
+	import { IDLE, scoreFlow, tagInput, tagLabel, type TagInput, type TagStep, type TagWrite } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
 	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
 	import { deleteVideo } from '$lib/videos';
@@ -57,6 +57,9 @@
 		})
 	);
 	const pending = $derived(tagStep.kind === 'idle' ? null : tagStep.pending);
+	/** Assist then Score: after an assist gets its passer, the next player key is the scorer. */
+	const flow = $derived(scoreFlow(data.actions));
+	const askingScorer = $derived(tagStep.kind === 'scorer' || (tagStep.kind === 'naming' && tagStep.scorer === true));
 	const pendingAction = $derived(pending && actionById.get(pending.actionId));
 	const freeHotkey = $derived(PLAYER_HOTKEYS.find((k) => !hotkeys.has(k)) ?? '');
 
@@ -93,6 +96,7 @@
 	const status = $derived.by((): Status => {
 		if (note && note.marks === marks && note.focus === focus && note.step === tagStep) return note;
 		if (tagStep.kind === 'player') return { text: `${pendingAction?.label}: pick a player, + adds one, Esc for none.`, tone: 'info' };
+		if (tagStep.kind === 'scorer') return { text: 'Scorer? Their key adds a Score for them, + adds a player, Esc keeps the assist alone.', tone: 'info' };
 		if (tagStep.kind === 'naming') {
 			const key = freeHotkey ? ` on ${freeHotkey}` : '';
 			return pendingAction
@@ -433,7 +437,7 @@
 			say('Pick an action first, then the player.', 'hint');
 			return;
 		}
-		const { next, write } = tagInput(tagStep, input, selected);
+		const { next, write } = tagInput(tagStep, input, selected, flow);
 		if (write) {
 			try {
 				await saveTag(write);
@@ -499,7 +503,7 @@
 				return;
 			}
 			newName = '';
-			const { next, write } = tagInput(step, { kind: 'player', playerId: added.id }, selected);
+			const { next, write } = tagInput(step, { kind: 'player', playerId: added.id }, selected, flow);
 			const playerOnly = async () => {
 				await invalidateAll();
 				wrote(null);
@@ -517,10 +521,10 @@
 			try {
 				await saveTag(write, added);
 				tagStep = next;
-				tagged(write.clipId);
+				if (next.kind === 'idle') tagged(write.clipId);
 			} catch (e) {
 				await playerOnly();
-				tagStep = { kind: 'player', pending: step.pending };
+				tagStep = { kind: step.scorer ? 'scorer' : 'player', pending: step.pending };
 				failed(e);
 			}
 		});
@@ -535,6 +539,12 @@
 		const frame = points[which];
 		if (frame === null) say(`No ${which} point to go to. ${which === 'in' ? 'I' : 'O'} marks one.`, 'hint');
 		else player.seek(frame);
+	}
+
+	/** A click anywhere but the player buttons skips the scorer step, keeping the lone assist. */
+	function skipScorer(e: PointerEvent) {
+		if (tagStep.kind !== 'scorer' || (e.target instanceof Element && e.target.closest('[data-row="players"]'))) return;
+		feed({ kind: 'player', playerId: null });
 	}
 
 	/** A click on the timeline outside the selected clip's band deselects it. The click still moves the playhead. */
@@ -571,7 +581,7 @@
 		e: () => edit(),
 		Escape: () => {
 			if (tagStep.kind === 'naming') feed({ kind: 'back' });
-			else if (tagStep.kind === 'player') feed({ kind: 'player', playerId: null });
+			else if (tagStep.kind === 'player' || tagStep.kind === 'scorer') feed({ kind: 'player', playerId: null });
 			else if (editing !== null) cancelEdit();
 			else clear();
 		},
@@ -604,7 +614,7 @@
 			if (!e.repeat) feed({ kind: 'action', actionId: action.id });
 			return;
 		}
-		if (tagStep.kind === 'player' && /^[0-9]$/.test(key)) {
+		if ((tagStep.kind === 'player' || tagStep.kind === 'scorer') && /^[0-9]$/.test(key)) {
 			e.preventDefault();
 			const playerId = hotkeys.get(key);
 			if (playerId === undefined) say(`No player on ${key}. + adds one.`, 'hint');
@@ -623,7 +633,13 @@
 	}
 </script>
 
-<svelte:window {onkeydown} onpointerdown={timelineDown} />
+<svelte:window
+	{onkeydown}
+	onpointerdown={(e) => {
+		skipScorer(e);
+		timelineDown(e);
+	}}
+/>
 
 <div class="editor" data-fps={fps}>
 	<section class="main">
@@ -711,6 +727,7 @@
 				<dt>Clip</dt>
 				<dd>
 					<span><kbd>E</kbd> edit selected</span>
+					<span><kbd>A</kbd>, passer, scorer</span>
 					<span><kbd>Del</kbd> delete</span>
 					<span><kbd>⌘</kbd><kbd>Z</kbd> undo</span>
 					<span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Z</kbd> redo</span>
@@ -756,7 +773,7 @@
 					{/each}
 				</div>
 				<div class="prow" class:live={tagStep.kind !== 'idle'} data-row="players">
-					<span class="plabel">Player</span>
+					<span class="plabel" class:ask={askingScorer} data-testid="player-label">{askingScorer ? 'Scorer?' : 'Player'}</span>
 					{#each roster as p (p.id)}
 						<button
 							class="pbtn"
@@ -774,9 +791,9 @@
 					{:else}
 						<button class="pbtn" data-add onmousedown={(e) => e.preventDefault()} onclick={() => feed({ kind: 'add' })}><kbd>+</kbd>New</button>
 					{/if}
-					{#if tagStep.kind === 'player'}
+					{#if tagStep.kind === 'player' || tagStep.kind === 'scorer'}
 						<button class="pbtn" data-none onmousedown={(e) => e.preventDefault()} onclick={() => feed({ kind: 'player', playerId: null })}
-							><kbd>Esc</kbd>No player</button
+							><kbd>Esc</kbd>{tagStep.kind === 'scorer' ? 'Assist only' : 'No player'}</button
 						>
 					{/if}
 				</div>
@@ -993,6 +1010,7 @@
 		font-size: 11px;
 		color: var(--ink-soft);
 	}
+	.plabel.ask { color: var(--accent); font-weight: 600; }
 	.pbtn {
 		display: inline-flex;
 		align-items: center;

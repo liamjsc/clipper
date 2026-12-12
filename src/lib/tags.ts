@@ -10,10 +10,27 @@ export function tagLabel(t: TagLike): string {
 export type Pending = { clipId: number; actionId: number };
 
 /**
- * The editor's tag flow. `player` waits for a player key or click. `naming` has the quick-add
- * name field open, for the pending tag or, with no pending tag, for a new player alone.
+ * The editor's tag flow. `player` waits for a player key or click. `scorer` follows an assist that
+ * got its passer: its pending Score tag waits for the scorer, and finishing it with no player
+ * writes nothing. `naming` has the quick-add name field open, for the pending tag or, with no
+ * pending tag, for a new player alone. `scorer` on it means it opened from the scorer step.
  */
-export type TagStep = { kind: 'idle' } | { kind: 'player'; pending: Pending } | { kind: 'naming'; pending: Pending | null };
+export type TagStep =
+	| { kind: 'idle' }
+	| { kind: 'player'; pending: Pending }
+	| { kind: 'scorer'; pending: Pending }
+	| { kind: 'naming'; pending: Pending | null; scorer?: true };
+
+/** The actions the assist-and-score flow chains: an assist with its passer asks for the scorer. */
+export type ScoreFlow = { assist: number; score: number };
+
+/** The Assist and Score actions, by label whatever the case, or null if either is gone. */
+export function scoreFlow(actions: readonly { id: number; label: string }[]): ScoreFlow | null {
+	const find = (label: string) => actions.find((a) => a.label.toLowerCase() === label)?.id;
+	const assist = find('assist');
+	const score = find('score');
+	return assist === undefined || score === undefined ? null : { assist, score };
+}
 
 /**
  * `action` is an action key or click, `player` a player key or click (null finishes with no
@@ -32,24 +49,33 @@ export type TagResult = { next: TagStep; write: TagWrite | null };
 
 export const IDLE: TagStep = { kind: 'idle' };
 
-/** Feeds one input to the tag flow. `target` is the selected clip, which a new action tags. */
-export function tagInput(step: TagStep, input: TagInput, target: number | null): TagResult {
+/**
+ * Feeds one input to the tag flow. `target` is the selected clip, which a new action tags. With
+ * `flow`, an assist that gets a player goes on to the scorer step (A, passer, scorer).
+ */
+export function tagInput(step: TagStep, input: TagInput, target: number | null, flow: ScoreFlow | null = null): TagResult {
 	const pending = step.kind === 'idle' ? null : step.pending;
+	const optional = step.kind === 'scorer' || (step.kind === 'naming' && step.scorer === true);
 	switch (input.kind) {
 		case 'action': {
 			const clipId = pending?.clipId ?? target;
 			if (clipId === null) return { next: step, write: null };
 			return {
 				next: { kind: 'player', pending: { clipId, actionId: input.actionId } },
-				write: pending && { ...pending, playerId: null }
+				write: pending && !optional ? { ...pending, playerId: null } : null
 			};
 		}
-		case 'player':
-			return { next: IDLE, write: pending && { ...pending, playerId: input.playerId } };
+		case 'player': {
+			if (!pending || (optional && input.playerId === null)) return { next: IDLE, write: null };
+			const write = { ...pending, playerId: input.playerId };
+			const assisted = flow !== null && !optional && pending.actionId === flow.assist && input.playerId !== null;
+			return { next: assisted ? { kind: 'scorer', pending: { clipId: pending.clipId, actionId: flow.score } } : IDLE, write };
+		}
 		case 'add':
-			return { next: { kind: 'naming', pending }, write: null };
+			return { next: optional ? { kind: 'naming', pending, scorer: true } : { kind: 'naming', pending }, write: null };
 		case 'back':
 			if (step.kind !== 'naming') return { next: step, write: null };
-			return { next: pending ? { kind: 'player', pending } : IDLE, write: null };
+			if (!pending) return { next: IDLE, write: null };
+			return { next: { kind: step.scorer ? 'scorer' : 'player', pending }, write: null };
 	}
 }

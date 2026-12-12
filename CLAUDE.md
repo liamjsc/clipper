@@ -328,9 +328,14 @@ panel lists only the open video's clips.
 - The selected clip is the tag target.
 
 The tag flow is `tagInput` in `src/lib/tags.ts`, a reducer over `TagStep`: `idle`, `player` (a
-pending tag waits for its player), and `naming` (the quick-add field is open). An action opens a
-pending tag and writes nothing. The tag is written when it gets a player, or none (Esc or another
-action). The editor runs inputs through one promise chain (`feed`), so a key pressed while a tag
+pending tag waits for its player), `scorer`, and `naming` (the quick-add field is open). An action
+opens a pending tag and writes nothing. The tag is written when it gets a player, or none (Esc or
+another action). An assist that gets a player goes on to `scorer`, where a pending Score tag waits
+for the scorer, so A, 4, 2 writes "Dan Assist 1 + Aaron Score 1" as two tags. In `scorer`, no
+player (Esc, Assist only, or a click outside the player buttons) and any action key skip the Score
+and write nothing. `scoreFlow` finds the Assist and Score actions by label, so renaming either one
+turns the scorer step off. `naming` opened from `scorer` carries `scorer: true`, so Esc goes back to
+it. The editor runs inputs through one promise chain (`feed`), so a key pressed while a tag
 saves sees the step after it. When the selected clip changes, `settleTag` saves a pending tag with
 no player. A failed write leaves the step as it was, so the same key retries.
 
