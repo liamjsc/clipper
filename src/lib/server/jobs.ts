@@ -1,24 +1,38 @@
 import { asc, eq } from 'drizzle-orm';
-import { rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { ENCODERS, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import type { ExportMode, ExportState } from '../domain.ts';
+import { exportFileName, exportFolder } from '../exportName.ts';
+import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
+import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
-import { db, sources, type Source } from './db/index.ts';
+import { clips, db, exports, games, sources, type Source } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { paths } from './library.ts';
+import { gameClips, gameSources } from './queries.ts';
 
-type Job = { kind: 'proxy'; source: Source };
+type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode };
 
 export type Running = { kind: Job['kind']; id: number; fraction: number };
+
 
 type State = {
 	started: boolean;
 	running: Running | null;
 	encoder: Encoder | null;
+	exportQueue: { clipId: number; mode: ExportMode }[];
+	/** In memory only: a restart drops queued exports; the exports table keeps finished ones. */
+	exportState: Map<number, ExportState>;
 };
 
 const cache = globalThis as { clipperJobs?: State };
-const state: State = (cache.clipperJobs ??= { started: false, running: null, encoder: null });
+const state: State = (cache.clipperJobs ??= {
+	started: false,
+	running: null,
+	encoder: null,
+	exportQueue: [],
+	exportState: new Map()
+});
 
 /** Starts the queue once per process. A job that was running when the server died runs again. */
 export function startJobs(): void {
@@ -32,7 +46,24 @@ export function running(): Running | null {
 	return state.running;
 }
 
+export function exportStates(): [number, ExportState][] {
+	return [...state.exportState];
+}
+
+/** Queues clip exports ahead of any pending proxies. Queuing a queued clip again updates its mode. */
+export function queueExports(clipIds: number[], mode: ExportMode): void {
+	for (const clipId of clipIds) {
+		const queued = state.exportQueue.find((j) => j.clipId === clipId);
+		if (queued) queued.mode = mode;
+		else state.exportQueue.push({ clipId, mode });
+		if (state.exportState.get(clipId)?.status !== 'running') state.exportState.set(clipId, { mode, status: 'queued' });
+	}
+	pump();
+}
+
 function takeNext(): Job | null {
+	const exp = state.exportQueue.shift();
+	if (exp) return { kind: 'export', ...exp };
 	const source = db
 		.select()
 		.from(sources)
@@ -47,8 +78,8 @@ export function pump(): void {
 	if (state.running) return;
 	const job = takeNext();
 	if (!job) return;
-	state.running = { kind: job.kind, id: job.source.id, fraction: 0 };
-	runProxy(job.source)
+	state.running = { kind: job.kind, id: job.kind === 'proxy' ? job.source.id : job.clipId, fraction: 0 };
+	(job.kind === 'proxy' ? runProxy(job.source) : runExport(job.clipId, job.mode))
 		.catch((e) => console.error('clipper job failed', e))
 		.finally(() => {
 			state.running = null;
@@ -106,4 +137,57 @@ async function runProxy(source: Source): Promise<void> {
 		`clipper proxy ${source.fileName}: ${formatClock(source.durationS)} of footage in ${seconds.toFixed(1)}s ` +
 			`(${(seconds / (source.durationS / 60)).toFixed(2)} s per minute, ${used})`
 	);
+}
+
+function exportTarget(clipId: number) {
+	const clip = db.select().from(clips).where(eq(clips.id, clipId)).get();
+	if (!clip) return null;
+	const game = db.select().from(games).where(eq(games.id, clip.gameId)).get()!;
+	const order = gameSources(game.id);
+	const source = order.find((s) => s.id === clip.sourceId)!;
+	const all = gameClips(game.id, order.map((s) => s.id));
+	const index = all.findIndex((c) => c.id === clipId);
+	const clock = (sourceOffsets(order).get(source.id) ?? 0) + clip.inS;
+	const name = exportFileName(index + 1, all.length, clock, all[index].tags);
+	return { clip, source, output: join(paths.clips, exportFolder(game), name) };
+}
+
+async function runExport(clipId: number, mode: ExportMode): Promise<void> {
+	const target = exportTarget(clipId);
+	if (!target) {
+		state.exportState.delete(clipId);
+		return;
+	}
+	const { clip, source, output } = target;
+	state.exportState.set(clipId, { mode, status: 'running' });
+	await mkdir(dirname(output), { recursive: true });
+	const part = output.replace(/\.mp4$/, '.part.mp4');
+	const encoders = mode === 'copy' ? [encoderOrder()[0]] : encoderOrder();
+	let error = 'not run';
+	for (const encoder of encoders) {
+		const args = exportArgs({ input: source.path, output: part, inS: clip.inS, outS: clip.outS, fps: source.fps, mode, encoder });
+		const result = await runFfmpeg(args, clip.outS - clip.inS, (f) => {
+			if (state.running) state.running.fraction = f;
+		});
+		if (result.ok) {
+			error = '';
+			break;
+		}
+		error = result.error;
+	}
+	if (error) {
+		await rm(part, { force: true });
+		state.exportState.set(clipId, { mode, status: 'failed', error });
+		return;
+	}
+	await rename(part, output);
+	const previous = db.select().from(exports).where(eq(exports.clipId, clipId)).all();
+	for (const old of previous) {
+		if (old.path !== output && old.path.startsWith(paths.clips)) await rm(old.path, { force: true });
+	}
+	db.transaction((tx) => {
+		tx.delete(exports).where(eq(exports.clipId, clipId)).run();
+		tx.insert(exports).values({ clipId, path: output, mode }).run();
+	});
+	state.exportState.set(clipId, { mode, status: 'done' });
 }

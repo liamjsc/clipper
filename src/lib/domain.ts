@@ -3,6 +3,7 @@ export type ProxyStatus = (typeof PROXY_STATUSES)[number];
 
 export const EXPORT_MODES = ['copy', 'encode'] as const;
 export type ExportMode = (typeof EXPORT_MODES)[number];
+export type ExportState = { mode: ExportMode; status: 'queued' | 'running' | 'done' | 'failed'; error?: string };
 
 export const ACTIONS = [
 	'score',

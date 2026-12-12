@@ -16,6 +16,7 @@ describe('proxyArgs', () => {
 
 	it('keeps only the first video and audio stream', () => {
 		expect(args.filter((a, i) => args[i - 1] === '-map')).toEqual(['0:v:0', '0:a:0?']);
+		expect(after(args, '-write_tmcd')).toBe('0');
 	});
 
 	it('writes a 720p proxy with a keyframe every 15 frames and no B-frames', () => {
@@ -62,15 +63,25 @@ describe('exportArgs', () => {
 		expect(after(args, '-c')).toBe('copy');
 		expect(after(args, '-avoid_negative_ts')).toBe('make_zero');
 		expect(args.filter((a, i) => args[i - 1] === '-map')).toEqual(['0:v:0', '0:a:0?']);
+		expect(after(args, '-write_tmcd')).toBe('0');
 	});
 
-	it('encode mode starts half a frame early and runs for out minus in', () => {
-		const args = exportArgs({ ...base, mode: 'encode', encoder: 'libx264' });
-		expect(Number(after(args, '-ss'))).toBeCloseTo(10.5 - 1 / 120, 6);
-		expect(after(args, '-t')).toBe('3.750000');
+	it('encode mode seeks to the in frame and keeps out minus in frames', () => {
+		const args = exportArgs({ ...base, inS: 29.983, outS: 34, mode: 'encode', encoder: 'libx264' });
+		expect(after(args, '-ss')).toBe('29.983333');
+		expect(after(args, '-t')).toBe('4.016667');
 		expect(after(args, '-c:v')).toBe('libx264');
 		expect(after(args, '-crf')).toBe('18');
 		expect(after(args, '-c:a')).toBe('copy');
+	});
+
+	it('encode mode never seeks past the in frame at NTSC rates', () => {
+		const fps = 30000 / 1001;
+		for (let frame = 0; frame < 40000; frame += 37) {
+			const args = exportArgs({ ...base, inS: Math.round((frame / fps) * 1000) / 1000, outS: 9999, fps, mode: 'encode', encoder: 'libx264' });
+			expect(Number(after(args, '-ss'))).toBeLessThanOrEqual(frame / fps);
+			expect(frame / fps - Number(after(args, '-ss'))).toBeLessThan(1e-6);
+		}
 	});
 
 	it('never seeks before zero', () => {

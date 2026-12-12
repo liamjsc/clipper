@@ -1,7 +1,10 @@
 import { error, fail } from '@sveltejs/kit';
 import { asc, eq } from 'drizzle-orm';
-import { db, games, gyms, teams } from '$lib/server/db/index';
+import { clips, db, exports, games, gyms, teams } from '$lib/server/db/index';
+import { exportFolder } from '$lib/exportName';
+import { paths } from '$lib/server/library';
 import { gameClips, gameSources } from '$lib/server/queries';
+import { join } from 'node:path';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params }) => {
@@ -12,6 +15,13 @@ export const load: PageServerLoad = ({ params }) => {
 		game,
 		sources,
 		clips: gameClips(game.id, sources.map((s) => s.id)),
+		exports: db
+			.select({ id: exports.id, clipId: exports.clipId, path: exports.path, mode: exports.mode, createdAt: exports.createdAt })
+			.from(exports)
+			.innerJoin(clips, eq(clips.id, exports.clipId))
+			.where(eq(clips.gameId, game.id))
+			.all(),
+		folder: join(paths.clips, exportFolder(game)),
 		teams: db.select().from(teams).orderBy(asc(teams.name)).all(),
 		gyms: db.select().from(gyms).orderBy(asc(gyms.name)).all()
 	};

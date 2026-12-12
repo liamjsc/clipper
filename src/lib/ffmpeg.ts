@@ -27,6 +27,9 @@ export function spriteIndex(durationS: number, width: number, height: number): S
 
 const COMMON = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-y'];
 
+/** MP4 output with only the mapped streams: no timecode track rebuilt from GoPro metadata. */
+const MP4 = ['-write_tmcd', '0', '-movflags', '+faststart'];
+
 const videoCodec: Record<Encoder, string[]> = {
 	libx264: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-sc_threshold', '0'],
 	h264_videotoolbox: ['-c:v', 'h264_videotoolbox', '-q:v', '60']
@@ -45,7 +48,7 @@ export function proxyArgs(o: { input: string; output: string; encoder: Encoder }
 		...videoCodec[o.encoder],
 		'-g', '15', '-bf', '0',
 		'-c:a', 'aac', '-b:a', '96k',
-		'-movflags', '+faststart',
+		...MP4,
 		o.output
 	];
 }
@@ -70,8 +73,9 @@ export function spriteArgs(o: { proxy: string; output: string; index: SpriteInde
 }
 
 /**
- * Copy cuts at the keyframe at or before `in`, so the clip may start up to a GOP early.
- * Encode starts half a frame before `in` so the first kept frame is exactly the in frame.
+ * Copy cuts at the keyframe at or before `in`, so the clip may start up to a GOP early. Encode
+ * seeks to the in frame's exact start, truncated to the microsecond so it never rounds past
+ * that frame, and keeps (out - in) frames: the first frame is the in frame, the last is out - 1.
  */
 export function exportArgs(o: {
 	input: string;
@@ -91,24 +95,26 @@ export function exportArgs(o: {
 			'-i', o.input,
 			...maps,
 			'-c', 'copy', '-avoid_negative_ts', 'make_zero',
-			'-movflags', '+faststart',
+			...MP4,
 			o.output
 		];
 	}
-	const half = 0.5 / o.fps;
+	const inFrame = Math.round(o.inS * o.fps);
+	const outFrame = Math.round(o.outS * o.fps);
+	const start = Math.floor((inFrame / o.fps) * 1e6) / 1e6;
 	const encode =
 		o.encoder === 'libx264'
 			? ['-c:v', 'libx264', '-crf', '18', '-preset', 'fast']
 			: ['-c:v', 'h264_videotoolbox', '-q:v', '75'];
 	return [
 		...COMMON,
-		'-ss', t(o.inS - half),
+		'-ss', t(start),
 		'-i', o.input,
-		'-t', t(o.outS - o.inS),
+		'-t', t((outFrame - inFrame) / o.fps),
 		...maps,
 		...encode, '-pix_fmt', 'yuv420p',
 		'-c:a', 'copy',
-		'-movflags', '+faststart',
+		...MP4,
 		o.output
 	];
 }
