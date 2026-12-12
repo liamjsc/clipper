@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { invalidateAll, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import { browse } from '$lib/browse.svelte';
 	import { formatBytes } from '$lib/format';
 
@@ -6,6 +8,53 @@
 
 	function reveal(folder: string) {
 		fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder }) });
+	}
+
+	let clientId = $state('');
+	let clientSecret = $state('');
+	let replacing = $state(false);
+	let saying = $state('');
+	let failing = $state('');
+	let working = $state(false);
+
+	const problem = $derived(failing || page.url.searchParams.get('youtube_error') || '');
+
+	/** Sends a YouTube request, then reloads the page's data. Returns the reply's JSON, or null after a failure it has shown. */
+	async function youtube(path: string, method: string, body?: unknown) {
+		saying = '';
+		failing = '';
+		if (page.url.searchParams.has('youtube_error')) replaceState('/settings#youtube', {});
+		working = true;
+		const res = await fetch(`/api/youtube/${path}`, {
+			method,
+			...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+		}).catch(() => null);
+		working = false;
+		if (!res?.ok) {
+			failing = res ? ((await res.json().catch(() => null))?.message ?? `Failed (${res.status})`) : "Can't reach clipper's server.";
+			return null;
+		}
+		await invalidateAll();
+		return res.json();
+	}
+
+	async function saveClient(e: SubmitEvent) {
+		e.preventDefault();
+		if (!(await youtube('client', 'PUT', { clientId, clientSecret }))) return;
+		clientId = '';
+		clientSecret = '';
+		replacing = false;
+		saying = 'Saved. Now press Connect.';
+	}
+
+	async function disconnect() {
+		const done = await youtube('disconnect', 'POST');
+		if (done) saying = done.revoked ? 'Disconnected. Google no longer lets clipper upload.' : 'Disconnected here, but Google didn’t confirm. Remove clipper at myaccount.google.com/permissions.';
+	}
+
+	async function forget() {
+		if (!confirm('Forget the client ID and secret? You’ll paste them again to reconnect.')) return;
+		if (await youtube('client', 'DELETE')) saying = 'Forgot the client ID and secret.';
 	}
 </script>
 
@@ -50,6 +99,59 @@
 		<p class="soft">Songs for reels. Any .mp3, .m4a, .wav, or .aac file in this folder is a choice on the Highlights page, where <b>Add a song</b> copies one in. {data.music.songs === 1 ? '1 song' : `${data.music.songs} songs`} here now.</p>
 	</section>
 
+	<section class="block" id="youtube" data-testid="youtube" data-state={data.youtube.kind}>
+		<h2>YouTube</h2>
+		{#if saying}<p class="ok">{saying}</p>{/if}
+		{#if problem}<p class="err">{problem}</p>{/if}
+
+		{#if data.youtube.kind === 'unavailable'}
+			<p class="soft">
+				clipper keeps the YouTube sign-in in its settings file, and this server has none, because <code>CLIPPER_LIBRARY</code> is set. Set
+				<code>CLIPPER_SETTINGS</code> to a file as well.
+			</p>
+		{:else if data.youtube.kind === 'connected'}
+			<div class="path-row">
+				<span class="path">Connected as <b>{data.youtube.channel}</b></span>
+				<button class="btn small" disabled={working} onclick={disconnect}>Disconnect</button>
+			</div>
+			<p class="soft">Upload a reel from its row on the Highlights page.</p>
+			<ul class="rules">
+				<li>YouTube keeps uploads from an unverified Google Cloud project private until Google reviews the project. If a video comes back private, change it in YouTube Studio.</li>
+				<li>While the consent screen is in Testing, Google ends the sign-in after 7 days. When an upload says so, press Connect again.</li>
+				<li>The project’s daily quota of 10,000 units covers about six uploads a day.</li>
+			</ul>
+		{:else if data.youtube.kind === 'configured' && !replacing}
+			<div class="path-row">
+				<span class="path">The client ID and secret are saved.</span>
+				<a class="btn primary small" href="/api/youtube/connect" data-sveltekit-reload>Connect</a>
+				<button class="btn small" onclick={() => (replacing = true)}>Replace</button>
+				<button class="btn small danger" disabled={working} onclick={forget}>Forget</button>
+			</div>
+			<p class="soft">Connect opens Google’s sign-in. Choose a Google account you added as a test user, and allow clipper to upload videos and see your channel.</p>
+		{:else}
+			<p class="soft">To upload reels, connect your own Google account. Do this once on each Mac, in about ten minutes:</p>
+			<ol class="steps">
+				<li>In the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud console</a>, create a project, such as “clipper”.</li>
+				<li>Enable the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer">YouTube Data API v3</a> for it.</li>
+				<li>
+					Set up the <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noreferrer">OAuth consent screen</a>: user type External,
+					publishing status Testing. Add each Google account that will upload as a test user.
+				</li>
+				<li>In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Credentials</a>, create an OAuth client ID of type <b>Desktop app</b>.</li>
+				<li>Paste its client ID and client secret here, press Save, then Connect.</li>
+			</ol>
+			<form class="client" onsubmit={saveClient}>
+				<label>Client ID <input class="field mono" bind:value={clientId} autocomplete="off" spellcheck="false" required /></label>
+				<label>Client secret <input class="field mono" type="password" bind:value={clientSecret} autocomplete="off" required /></label>
+				<div class="path-row">
+					<button class="btn primary small" disabled={working}>Save</button>
+					{#if replacing}<button type="button" class="btn small" onclick={() => (replacing = false)}>Cancel</button>{/if}
+				</div>
+			</form>
+			<p class="faint note">clipper keeps them in its settings file on this Mac and never shows them again. The daily quota of 10,000 units covers about six uploads a day.</p>
+		{/if}
+	</section>
+
 	<section class="block">
 		<h2>What clipper makes</h2>
 		<ul class="folders">
@@ -87,4 +189,11 @@
 	.folders .path { font-size: 13px; }
 	.folders .what { grid-column: 1; font-size: 12px; }
 	.folders .btn { grid-row: 1 / span 2; grid-column: 2; }
+	.steps { display: grid; gap: 6px; padding-left: 20px; list-style: decimal; font-size: 14px; }
+	.steps a { color: var(--accent); }
+	.client { display: grid; gap: 8px; }
+	.client label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+	.client .field { font-size: 13px; color: var(--ink); }
+	.ok { color: var(--ok); font-size: 13px; }
+	.err { color: var(--danger); font-size: 13px; }
 </style>

@@ -2,6 +2,7 @@ import { asc, count, desc, eq } from 'drizzle-orm';
 import { reelDates, reelDuration, reelLines, reelName, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
 import { actions, db, players, reelClips, reels, sessions } from './db/index.ts';
+import { running, uploadStates } from './jobs.ts';
 import { sessionOverview } from './queries.ts';
 
 /** The sessions (newest first, with their names), players, and actions a reel's name and filter chips draw on. */
@@ -103,4 +104,15 @@ export function listReels() {
 		.map((r) => ({ ...r.reel, clips: r.clips }));
 }
 
-export type ReelRow = ReturnType<typeof listReels>[number];
+/** Every reel as the Highlights page shows it: the running render's progress and the clip it is on, and each upload's state. */
+export function liveReels() {
+	const now = running();
+	const uploads = uploadStates();
+	return listReels().map((r) => ({
+		...r,
+		...(now?.kind === 'reel' && now.id === r.id ? { status: 'rendering' as const, progress: now.fraction, part: now.part, parts: now.parts } : {}),
+		upload: uploads.get(r.id) ?? null
+	}));
+}
+
+export type LiveReel = ReturnType<typeof liveReels>[number];

@@ -3,16 +3,15 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
-	import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from '$lib/domain';
+	import { REEL_AUDIO, REEL_ORDERS, YOUTUBE_PRIVACY, type ReelAudio, type ReelOrder, type YouTubePrivacy } from '$lib/domain';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
 	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
-	import type { ReelRow } from '$lib/server/reels';
+	import type { LiveReel } from '$lib/server/reels';
 	import { formatTimecode, toFrame } from '$lib/timecode';
+	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 
 	let { data } = $props();
-
-	type LiveReel = ReelRow & { part?: number; parts?: number };
 
 	const first = untrack(() => data);
 	let spec = $state<ReelSpec>(structuredClone(first.spec));
@@ -30,6 +29,10 @@
 	let listening = $state(false);
 	let player = $state<HTMLAudioElement>();
 	let songInput = $state<HTMLInputElement>();
+	let dialog = $state<HTMLDialogElement>();
+	/** The reel the Upload dialog is for, and what it will ask YouTube for. */
+	let toUpload = $state<{ reel: LiveReel; meta: VideoMeta } | null>(null);
+	let uploadError = $state('');
 
 	$effect(() => {
 		const d = data;
@@ -67,7 +70,8 @@
 		return () => clearTimeout(timer);
 	});
 
-	const busy = $derived(reels.some((r) => r.status === 'queued' || r.status === 'rendering'));
+	const busy = $derived(reels.some((r) => r.status === 'queued' || r.status === 'rendering' || r.upload?.status === 'queued' || r.upload?.status === 'uploading'));
+	const connected = $derived(data.youtube.kind === 'connected');
 	const reel = $derived(reels.find((r) => r.id === current) ?? null);
 	const changed = $derived(reel !== null && (!sameSpec(spec, reelSpecOf(reel)) || (name.trim() || preview.name) !== reel.name));
 
@@ -187,6 +191,35 @@
 	function reveal(r: LiveReel) {
 		fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reelId: r.id }) });
 	}
+
+	async function openUpload(r: LiveReel) {
+		uploadError = '';
+		const res = await fetch(`/api/reels/${r.id}/youtube`);
+		if (!res.ok) return;
+		toUpload = { reel: r, meta: await res.json() };
+		dialog?.showModal();
+	}
+
+	async function upload(e: SubmitEvent) {
+		e.preventDefault();
+		if (!toUpload) return;
+		sending = true;
+		const res = await fetch(`/api/reels/${toUpload.reel.id}/youtube`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(toUpload.meta)
+		}).catch(() => null);
+		sending = false;
+		if (!res?.ok) {
+			uploadError = res ? ((await res.json().catch(() => null))?.message ?? `Upload failed (${res.status})`) : "Can't reach clipper's server.";
+			return;
+		}
+		dialog?.close();
+		await poll();
+	}
+
+	const PRIVACY_LABELS: Record<YouTubePrivacy, string> = { private: 'Private', unlisted: 'Unlisted', public: 'Public' };
+	const sendingUp = (r: LiveReel) => r.upload?.status === 'queued' || r.upload?.status === 'uploading';
 
 	/** What the render is doing: the clip it is on, or joining the parts. */
 	function stage(r: LiveReel): string {
@@ -404,9 +437,12 @@
 
 	<section class="reels">
 		<h2>Reels <span class="faint">{reels.length}</span></h2>
+		{#if reels.length && !connected}
+			<p class="faint youtube-off">To upload reels to YouTube, connect it in <a href="/settings#youtube">Settings</a>.</p>
+		{/if}
 		{#if reels.length}
 			<table>
-				<thead><tr><th>Name</th><th class="num">Clips</th><th class="num">Length</th><th>Rendered</th><th>Status</th><th></th></tr></thead>
+				<thead><tr><th>Name</th><th class="num">Clips</th><th class="num">Length</th><th>Rendered</th><th>Status</th><th>YouTube</th><th></th></tr></thead>
 				<tbody>
 					{#each reels as r (r.id)}
 						<tr class:on={r.id === current} data-reel-row={r.id}>
@@ -422,12 +458,41 @@
 									<span class="status {r.status}" title={r.error ?? ''}>{r.status}</span>
 								{/if}
 							</td>
-							<td class="actions">
-								<button class="btn small" disabled={r.status !== 'ready'} onclick={() => open(r, true)}>Play</button>
-								<button class="btn small" disabled={!r.path} onclick={() => reveal(r)}>Reveal</button>
-								<button class="btn small danger" onclick={() => remove(r)}>Delete</button>
+							<td class="yt" data-youtube={r.upload?.status ?? (r.youtubeId ? 'uploaded' : 'none')}>
+								{#if r.upload?.status === 'queued' || r.upload?.status === 'uploading'}
+									<span class="bar small"><span style:width="{r.upload.fraction * 100}%"></span></span>
+									<span class="mono faint">{r.upload.status === 'queued' ? 'waiting' : `${Math.floor(r.upload.fraction * 100)}%`}</span>
+								{:else if r.upload?.status === 'failed'}
+									<span class="status failed">upload failed</span>
+								{:else if r.youtubeId}
+									<a href={youtubeUrl(r.youtubeId)} target="_blank" rel="noreferrer" class="mono">youtu.be/{r.youtubeId}</a>
+									<span class="faint">Uploaded {renderedOn(r.youtubeUploadedAt)} · {r.youtubePrivacy}</span>
+								{/if}
+							</td>
+							<td>
+								<div class="actions">
+									<button class="btn small" disabled={r.status !== 'ready'} onclick={() => open(r, true)}>Play</button>
+									<button class="btn small" disabled={!r.path} onclick={() => reveal(r)}>Reveal</button>
+									<button
+										class="btn small"
+										disabled={r.status !== 'ready' || !r.path || !connected || sendingUp(r)}
+										title={connected ? '' : 'Connect YouTube in Settings first'}
+										onclick={() => openUpload(r)}>Upload to YouTube</button
+									>
+									<button class="btn small danger" onclick={() => remove(r)}>Delete</button>
+								</div>
 							</td>
 						</tr>
+						{#if r.upload?.status === 'failed'}
+							<tr class="note"><td colspan="7" class="err">Upload failed: {r.upload.error} The reel’s file is still in the reels folder.</td></tr>
+						{:else if r.upload?.status === 'done' && r.upload.got !== r.upload.asked}
+							<tr class="note">
+								<td colspan="7">
+									You asked for {r.upload.asked}, and YouTube set it to {r.upload.got}. YouTube keeps uploads from an unverified Google Cloud project private
+									until Google reviews the project. Change it in YouTube Studio.
+								</td>
+							</tr>
+						{/if}
 					{/each}
 				</tbody>
 			</table>
@@ -436,6 +501,42 @@
 		{/if}
 	</section>
 </main>
+
+<dialog bind:this={dialog} class="upload" aria-label="Upload to YouTube" onclose={() => (toUpload = null)}>
+	{#if toUpload}
+		<form onsubmit={upload}>
+			<h2>Upload to YouTube</h2>
+			<p class="faint">
+				{[fileOf(toUpload.reel.path), formatLength(toUpload.reel.durationS ?? 0), data.youtube.kind === 'connected' && `to ${data.youtube.channel}`].filter(Boolean).join(' · ')}
+			</p>
+			<label class="field-label">
+				Title
+				<input class="field" bind:value={toUpload.meta.title} maxlength="100" required />
+			</label>
+			<label class="field-label">
+				Description
+				<textarea class="field" rows="5" bind:value={toUpload.meta.description}></textarea>
+			</label>
+			<div class="row">
+				<span class="label">Privacy</span>
+				<div class="seg" role="group" aria-label="Privacy">
+					{#each YOUTUBE_PRIVACY as p (p)}
+						<button type="button" class:on={toUpload.meta.privacy === p} onclick={() => toUpload && (toUpload.meta.privacy = p)}>{PRIVACY_LABELS[p]}</button>
+					{/each}
+				</div>
+			</div>
+			<p class="help faint">
+				YouTube keeps uploads from an unverified Google Cloud project private until Google reviews the project. clipper asks for the privacy you pick
+				and shows what YouTube set. If it comes back private, change it in YouTube Studio.
+			</p>
+			{#if uploadError}<p class="err">{uploadError}</p>{/if}
+			<div class="buttons">
+				<button type="button" class="btn" onclick={() => dialog?.close()}>Cancel</button>
+				<button type="submit" class="btn primary" disabled={sending}>Upload</button>
+			</div>
+		</form>
+	{/if}
+</dialog>
 
 <style>
 	.page { max-width: 1320px; margin: 0 auto; padding: 20px 16px 64px; display: grid; gap: 22px; }
@@ -567,6 +668,22 @@
 	.link { padding: 0; border: none; background: none; font-weight: 600; cursor: pointer; text-align: left; }
 	.link:hover { text-decoration: underline; }
 	.actions { display: flex; gap: 6px; justify-content: flex-end; }
+	.yt { white-space: nowrap; font-size: 12px; }
+	.yt a { color: var(--accent); }
+	.yt .faint { margin-left: 6px; }
+	.reels tr.note td { font-size: 12px; color: var(--ink-soft); border-bottom: 1px solid var(--line); padding-top: 0; }
+	.reels tr.note td.err { color: var(--danger); }
+	.youtube-off { font-size: 12px; margin-bottom: 8px; }
+	.youtube-off a { color: var(--accent); }
+
+	.upload { width: 560px; max-width: calc(100vw - 32px); margin: auto; padding: 20px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+	.upload::backdrop { background: rgb(0 0 0 / 55%); }
+	.upload form { display: grid; gap: 12px; }
+	.upload h2 { font-size: 16px; margin: 0; }
+	.field-label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+	.field-label .field { font-size: 14px; color: var(--ink); }
+	.upload textarea { resize: vertical; font: inherit; }
+	.buttons { display: flex; justify-content: flex-end; gap: 8px; }
 	.status.ready { color: var(--ok); }
 	.status.failed { color: var(--danger); }
 	.status.draft { color: var(--ink-faint); }

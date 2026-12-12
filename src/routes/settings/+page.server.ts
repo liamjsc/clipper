@@ -2,6 +2,7 @@ import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { library, PINNED } from '$lib/server/library';
 import { listSongs } from '$lib/server/music';
+import { connection } from '$lib/server/youtube';
 import type { PageServerLoad } from './$types';
 
 /** Where the open library keeps everything, and the space left on its disk. */
@@ -20,6 +21,7 @@ export const load: PageServerLoad = async () => {
 		],
 		music: { path: lib.music, songs: (await listSongs(lib)).length },
 		database: join(lib.root, 'clipper.db'),
+		youtube: connection(),
 		freeBytes: disk.bavail * disk.bsize,
 		diskBytes: disk.blocks * disk.bsize
 	};

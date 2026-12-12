@@ -1,21 +1,32 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { ExportMode, ExportState } from '../domain.ts';
+import type { ExportMode, ExportState, YouTubePrivacy } from '../domain.ts';
 import { exportFileName, exportFolder } from '../exportName.ts';
 import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
 import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
+import type { VideoMeta } from '../youtube.ts';
 import { clips, exports, reels, sessions, sources, type Source } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { library, type Library } from './library.ts';
 import { sessionClips, sessionSources } from './queries.ts';
 import { renderReel } from './render.ts';
+import { uploadReel } from './youtube.ts';
 
 type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode } | { kind: 'reel'; reelId: number };
 
 /** The running job. A reel also says which of its parts is encoding. */
 export type Running = { kind: Job['kind']; id: number; fraction: number; part?: number; parts?: number };
+
+/**
+ * A reel's upload to YouTube: queued, uploading with the fraction YouTube has, done with the
+ * privacy YouTube set, or failed with why. In memory only: the reels table keeps finished ones.
+ */
+export type UploadState =
+	| { status: 'queued' | 'uploading'; fraction: number; asked: YouTubePrivacy }
+	| { status: 'done'; asked: YouTubePrivacy; got: string }
+	| { status: 'failed'; asked: YouTubePrivacy; error: string };
 
 type State = {
 	running: Running | null;
@@ -27,6 +38,13 @@ type State = {
 	exportQueue: { clipId: number; mode: ExportMode }[];
 	/** In memory only: a restart drops queued exports; the exports table keeps finished ones. */
 	exportState: Map<number, ExportState>;
+	/**
+	 * Uploads run in their own lane, one at a time beside ffmpeg's, because they wait on the network
+	 * and would otherwise hold proxies and renders for minutes.
+	 */
+	uploadQueue: { reelId: number; meta: VideoMeta }[];
+	uploads: Map<number, UploadState>;
+	uploading: { reelId: number; stop: () => Promise<void> } | null;
 };
 
 const cache = globalThis as { clipperJobs?: State };
@@ -36,7 +54,10 @@ const state: State = (cache.clipperJobs ??= {
 	held: false,
 	encoder: null,
 	exportQueue: [],
-	exportState: new Map()
+	exportState: new Map(),
+	uploadQueue: [],
+	uploads: new Map(),
+	uploading: null
 });
 
 export function running(): Running | null {
@@ -56,6 +77,56 @@ export function queueExports(clipIds: number[], mode: ExportMode): void {
 		if (state.exportState.get(clipId)?.status !== 'running') state.exportState.set(clipId, { mode, status: 'queued' });
 	}
 	pump();
+}
+
+export function uploadStates(): Map<number, UploadState> {
+	return state.uploads;
+}
+
+/** Queues a reel's upload, unless it is already queued or uploading. */
+export function queueUpload(reelId: number, meta: VideoMeta): void {
+	const now = state.uploads.get(reelId)?.status;
+	if (now === 'queued' || now === 'uploading') return;
+	state.uploadQueue.push({ reelId, meta });
+	state.uploads.set(reelId, { status: 'queued', fraction: 0, asked: meta.privacy });
+	pumpUploads();
+}
+
+/** Stops a reel's upload, queued or running, and forgets it. */
+export async function stopUpload(reelId: number): Promise<void> {
+	state.uploadQueue = state.uploadQueue.filter((j) => j.reelId !== reelId);
+	state.uploads.delete(reelId);
+	if (state.uploading?.reelId === reelId) await state.uploading.stop();
+}
+
+function pumpUploads(): void {
+	if (state.held || state.uploading) return;
+	const job = state.uploadQueue.shift();
+	if (!job) return;
+	const lib = library();
+	const abort = new AbortController();
+	const asked = job.meta.privacy;
+	const now: UploadState = { status: 'uploading', fraction: 0, asked };
+	state.uploads.set(job.reelId, now);
+	const settle = (next: UploadState) => {
+		if (state.uploads.get(job.reelId) === now) state.uploads.set(job.reelId, next);
+	};
+	const done = uploadReel(lib, job.reelId, job.meta, abort.signal, (f) => (now.fraction = f))
+		.then((video) => settle({ status: 'done', asked, got: video.privacy }))
+		.catch((e) => {
+			if (!abort.signal.aborted) settle({ status: 'failed', asked, error: e instanceof Error ? e.message : String(e) });
+		})
+		.finally(() => {
+			state.uploading = null;
+			pumpUploads();
+		});
+	state.uploading = {
+		reelId: job.reelId,
+		stop: () => {
+			abort.abort();
+			return done;
+		}
+	};
 }
 
 /** Stops a reel's render if it is the running job. Its row decides what happens next: a queued reel renders again. */
@@ -121,17 +192,20 @@ export function pump(): void {
 	};
 }
 
-/** Holds the queue, drops queued exports, and stops the running job. A stopped proxy goes back to pending. */
+/** Holds the queue, drops queued exports and uploads, and stops the running job and upload. A stopped proxy goes back to pending. */
 export async function holdJobs(): Promise<void> {
 	state.held = true;
 	state.exportQueue = [];
 	state.exportState.clear();
-	await state.stop?.();
+	state.uploadQueue = [];
+	state.uploads.clear();
+	await Promise.all([state.stop?.(), state.uploading?.stop()]);
 }
 
 export function releaseJobs(): void {
 	state.held = false;
 	pump();
+	pumpUploads();
 }
 
 function encoderOrder(): Encoder[] {

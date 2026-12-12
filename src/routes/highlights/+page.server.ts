@@ -4,7 +4,8 @@ import { ALL_CLIPS, DEFAULT_SPEC, reelSpecOf, type ReelSpec } from '$lib/reels';
 import { db, reels } from '$lib/server/db/index';
 import { library } from '$lib/server/library';
 import { listSongs } from '$lib/server/music';
-import { known, listReels, previewReel, reelCandidates } from '$lib/server/reels';
+import { known, liveReels, previewReel, reelCandidates } from '$lib/server/reels';
+import { connection } from '$lib/server/youtube';
 import type { PageServerLoad } from './$types';
 
 /**
@@ -28,7 +29,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		name: reel?.name ?? '',
 		current: reel?.id ?? null,
 		preview: await previewReel(spec),
-		reels: listReels(),
-		songs: await listSongs(library())
+		reels: liveReels(),
+		songs: await listSongs(library()),
+		youtube: connection()
 	};
 };

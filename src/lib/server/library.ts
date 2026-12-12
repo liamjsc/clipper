@@ -4,11 +4,12 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { parseSettings, startingLibrary } from '../settings.ts';
+import { join, resolve } from 'node:path';
+import { startingLibrary } from '../settings.ts';
 import * as schema from './db/schema.ts';
+import { readSettings, saveSettings, SETTINGS_FILE } from './settings.ts';
 
 export type Db = BetterSQLite3Database<typeof schema>;
 
@@ -26,9 +27,7 @@ export type Library = {
 	close: () => void;
 };
 
-const SETTINGS_FILE = join(homedir(), 'Library', 'Application Support', 'clipper', 'settings.json');
-
-/** True when `CLIPPER_LIBRARY` is set. Then the settings file is never read or written. */
+/** True when `CLIPPER_LIBRARY` is set. Then the settings file's library is never read or written. */
 export const PINNED = Boolean(process.env.CLIPPER_LIBRARY);
 
 /** Creates whatever is missing at `root`, opens its database, and runs new migrations. */
@@ -91,20 +90,12 @@ function migrateSafely(sqlite: Database.Database, db: Db, root: string): void {
 	if (added > 0) throw new Error(`Migrating ${root}/clipper.db broke ${added} references. The database from before is ${backup}.`);
 }
 
-function readSettingsFile(): string | null {
-	try {
-		return readFileSync(SETTINGS_FILE, 'utf8');
-	} catch {
-		return null;
-	}
-}
-
 const cache = globalThis as { clipperLibrary?: Library };
 
 /** The open library. The first call opens the one the settings name. */
 export function library(): Library {
 	return (cache.clipperLibrary ??= openLibrary(
-		startingLibrary(process.env.CLIPPER_LIBRARY, PINNED ? {} : parseSettings(readSettingsFile()), homedir())
+		startingLibrary(process.env.CLIPPER_LIBRARY, PINNED ? {} : readSettings(), homedir())
 	));
 }
 
@@ -113,10 +104,8 @@ export function setLibrary(next: Library): void {
 	const previous = cache.clipperLibrary;
 	cache.clipperLibrary = next;
 	if (previous && previous !== next) previous.close();
-	if (PINNED) return;
-	mkdirSync(dirname(SETTINGS_FILE), { recursive: true });
-	writeFileSync(`${SETTINGS_FILE}.part`, JSON.stringify({ library: next.root }, null, '\t') + '\n');
-	renameSync(`${SETTINGS_FILE}.part`, SETTINGS_FILE);
+	if (PINNED || !SETTINGS_FILE) return;
+	saveSettings({ library: next.root });
 }
 
 export const FFMPEG = process.env.FFMPEG || 'ffmpeg';
