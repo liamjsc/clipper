@@ -67,16 +67,26 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 
 | Table | Holds |
 |---|---|
-| `games` | `date`, `name` (defaults to the date), `gym_id`, `team_a_id`, `team_b_id`, `notes` |
+| `games` | `date`, `name` (defaults to the date), `gym_id`, `notes` |
 | `folders` | A footage folder: `path` (unique), `added_at`. Scans read its top level only. |
 | `sources` | One video file, read in place: `path` (unique), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
 | `clips` | `source_id`, `game_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
-| `clip_tags` | `action` (`score`, `assist`, `block`, `steal`, `rebound`, `turnover`, `foul`, `other`), `player_id`, `points` (2 or 3, scores only) |
-| `players`, `teams`, `gyms` | `players.hotkey` is a unique digit |
+| `clip_tags` | `action_id`, `player_id` (null for a tag with no player), `points`, which only tags from before round 2 have (2 or 3). The app never sets it. |
+| `actions` | `key` (one letter, unique), `label`, `sort`. Seeded with Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. The Players page edits them. |
+| `players`, `gyms` | `players` has `name` and `hotkey`, a unique digit, and nothing about teams. When teams come back they belong to a game. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
 count is `out - in`. A clip never crosses a chapter boundary.
+
+A clip's name is computed, never stored. `clipName` in `src/lib/clips.ts` returns "Clip 4" until
+the clip has a tag, then "Linh Move 1 + Brian Score 3". Each tag is the player's first name, the
+action, and a count of that player's tags of that action in the game, in clip order. A tag with no
+player is the action alone. Exports keep the old file names (`exportFileName`).
+
+`parseAction` in `src/lib/actions.ts` refuses a key another action holds and the letters the
+editor uses (`RESERVED_KEYS` in `src/lib/domain.ts`: E, I, J, K, L, O). Deleting an action that
+tags use is refused with the count.
 
 `sources.missing` is null when clipper can read the file. `gone` means the last scan didn't find
 the file. The next scan that finds it clears the flag, so a file on an unplugged drive comes back
@@ -88,6 +98,22 @@ Every scan reads each folder, imports new files, and reconciles the sources it a
 runs on each Library page load and on Rescan. The first time a library opens with this schema,
 its `raw/` becomes its one folder. `PRAGMA user_version = 1` records that, so removing `raw/`
 later sticks.
+
+### Migrations
+
+`migrateSafely` in `src/lib/server/library.ts` runs them when a library opens. drizzle runs every
+pending migration in one transaction, where `PRAGMA foreign_keys` does nothing, so it turns foreign
+keys off first. With them on, rebuilding `players` cleared the player on every tag of a copy of
+Liam's library, and rebuilding `games` would delete its clips. Before migrating an existing library
+it copies `clipper.db` to `clipper-before-<when>.db` beside it. It stops if the migration breaks a
+reference that wasn't broken before.
+
+Dropping a column that has a foreign key rebuilds its table. drizzle-kit's SQL for that is wrong
+here. It adds `NOT NULL` columns with no data and doesn't move data between columns. Write those
+migrations by hand, as `drizzle/0002_actions_table.sql` does, and keep the snapshot drizzle-kit
+writes. drizzle-kit asks about renames and fails without a terminal, so run `npm run db:generate`
+in a terminal. Test a migration on a copy of a real `clipper.db` (with its `-wal` and `-shm`) and
+compare every row before and after.
 
 ## Code map
 
@@ -103,9 +129,10 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
 | `sources.ts` | Orders a game's chapters, and gives each source's offset on the game clock |
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
-| `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag prompt |
+| `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`) |
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
-| `clips.ts`, `sprite.ts` | Clip order and timeline lanes, sprite tile CSS |
+| `clips.ts`, `sprite.ts` | Clip order, timeline lanes, and clip names (`clipName`), sprite tile CSS |
+| `actions.ts` | Checks an action's key and name (`parseAction`) |
 | `ffmpeg.ts` | Every ffmpeg argument list, and `-progress` parsing |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
 | `scrubber/player.svelte.ts` | The `Player` class that drives the `<video>` |
@@ -114,7 +141,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/importer.ts`, `server/queries.ts` | Footage scans and single-file imports, shared reads |
 
 Routes: `/` is the Library with Footage, `/games/[id]` is the Game page with export,
-`/games/[id]/sources/[sid]` is the editor, and `/players` manages players, teams, and gyms. JSON
+`/games/[id]/sources/[sid]` is the editor, and `/players` manages players, actions, and gyms. JSON
 endpoints are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` streams files with `Range` support, which
@@ -165,12 +192,40 @@ most one seek in flight, always to the newest target. Seeks go to the middle of 
 - Bands are `pointer-events: none`, so a drag that starts over one still scrubs. Only the bottom
   bar and the number tab (`[data-clip]`) select a clip. The hover tooltip comes from the
   pointer's x against the bands, which adds no listeners.
+- The selected band has a grip just outside each edge (`[data-edge]`). Dragging one redraws the
+  band, scrubs to the edge, and calls `onresize` with the new span when it ends. Only the selected
+  band has grips, so a scrub that starts near another band never moves it. The grips hide while
+  E edits the clip.
 - A 5 s clip on a 22-minute file is about 4 px wide. The number tab shows when the next band
   starts at least a tab away. The I and O flags turn outward when the range is narrower than both.
-- Selecting a clip loads its span into the marks, and the readout's button reads Update clip.
-- The status line under the timeline describes the marks, unless `say()` posted a message while
-  the marks were the same object. `marks` is `$state.raw` and every change replaces it, so any
-  mark change clears the message.
+- The status line under the timeline describes the tag step, the edit, the marks, or the selected
+  clip, unless `say()` posted a message while the marks, the focus, and the tag step were the same
+  objects. Each is `$state.raw` and every change replaces it, so any change clears the message.
+
+## Selecting, editing, and tagging
+
+`Editor.svelte` keeps the clip it acts on in `focus`: `none`, `selected`, or `editing`.
+
+- Selecting a clip on its row or its band only moves the playhead to it. A clip you save becomes
+  the selected clip. I, O, and mark drags always mark a new clip, and Enter saves a new clip. Liam
+  asked for this on 2026-12-12, after I and O on a selected clip changed that clip.
+- E, or Edit on a row, makes the selected clip `editing` and loads its span into the marks. Enter
+  updates it and the button reads Update clip. Esc goes back to `selected` and clears the marks.
+- The selected clip is the tag target.
+
+The tag flow is `tagInput` in `src/lib/tags.ts`, a reducer over `TagStep`: `idle`, `player` (a
+pending tag waits for its player), and `naming` (the quick-add field is open). An action opens a
+pending tag and writes nothing. The tag is written when it gets a player, or none (Esc or another
+action). The editor runs inputs through one promise chain (`feed`), so a key pressed while a tag
+saves sees the step after it. When the selected clip changes, `settleTag` saves a pending tag with
+no player. A failed write leaves the step as it was, so the same key retries.
+
+The palette under the timeline is buttons that feed the same inputs. They prevent default on
+mousedown, so they never take focus and Space and Enter keep working after a click.
+
+`wrote(clipId)` runs after every write that works, undo and redo steps with server requests
+included, and shows "✓ Saved" on the status line and the clip's row for two seconds. `failed()`
+clears it and says "Not saved: <reason>".
 
 ## Undo
 
@@ -178,16 +233,19 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
 `src/lib/undo.ts`. In a text field the keys stay with the browser. The history lives in the
 `Editor` component, which is keyed on the source, so a reload or another file starts it empty.
 
-- `commit(label, views, server)` records an action. `views` is the editor state (`marks`,
-  `selected`, `lastSaved`) before and after it. `server` holds the requests that reverse and
+- `commit(label, views, server)` records an action. `views` is the editor state (`marks` and
+  `focus`) before and after it. `server` holds the requests that reverse and
   replay its writes. Mark changes carry only views, and tag changes carry only requests. A handle
   drag records one entry when it ends.
 - Every editor action that writes to the server must call `commit`. Otherwise undo skips it, and
   older entries can fail against rows they don't expect.
-- Restores keep ids, because entries refer to clips and tags by id. `POST /api/clips` takes an
-  optional `id`, `note`, and `tags` (each with `id`, `action`, `points`, `playerId`).
-  `POST /api/clips/<id>/tags` takes an optional `id`, `points`, and `playerId`. A taken id is a
-  409.
+- Restores keep ids, because entries refer to clips, tags, and players by id. `POST /api/clips`
+  takes an optional `id`, `note`, and `tags` (each with `id`, `actionId`, `points`, `playerId`).
+  `POST /api/clips/<id>/tags` takes `actionId` and an optional `id`, `points`, and `playerId`.
+  `POST /api/players` takes an optional `id`. A taken id is a 409.
+- A completed tag is one entry. A player added in the name field and the tag they complete are one
+  entry, and undo deletes the tag, then the player (`DELETE /api/players/<id>`). A band drag is
+  one entry. Cmd+Z while a tag waits for its player cancels the tag and leaves the history alone.
 - Steps run one at a time. A failed step clears the history and says why in the status line.
 - Undoing a delete restores the clip, its note, and its tags, but not its `exports` row.
 
@@ -224,14 +282,20 @@ skips files that already exist.
    that every arrow-key step shows the next burned-in frame. On 2026-12-11 it measured 59.5 to
    59.9 playhead updates per second while scrubbing, with seeks at 4 to 7 ms. On 2026-12-12,
    with clip bands on the strip, one run per file measured 59.3 to 59.9, the display's 60 Hz
-   ceiling, with seeks at 4 to 7 ms. It stops each shuttle with K, which toggles, so a shuttle
-   that has already stopped at either end of the file would start playing again.
+   ceiling, with seeks at 4 to 7 ms. Later that day, with the tag palette and the selected band's
+   grips, one run per file measured 59.5 to 59.9, with seeks at 4 to 8 ms. It stops each shuttle
+   with K, which toggles, so a shuttle that has already stopped at either end of the file would
+   start playing again.
 4. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
    must write `out - in` frames, and the first frame's barcode must equal the in frame.
 
 To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
 on another port. To test the settings file itself, set `HOME` to a scratch folder instead. That
 moves both `~/Clipper` and the settings file.
+
+To test a failed write, run the production build
+(`CLIPPER_LIBRARY=/tmp/<dir> HOST=127.0.0.1 PORT=<port> node build`) and stop it. Under
+`npm run dev`, Vite reloads the page when the server comes back, which drops the editor's state.
 
 ## Known traps
 
@@ -245,5 +309,7 @@ moves both `~/Clipper` and the settings file.
   that run during a test run can lose their page.
 - drizzle-kit 0.31 leaves `ON DELETE` off a foreign key that it adds with `ALTER TABLE ... ADD` in
   SQLite. Check the generated SQL. `drizzle/0001_footage_folders.sql` adds it by hand.
+- The `sqlite3` command line runs with foreign keys off, so a delete there leaves orphan rows. Run
+  `PRAGMA foreign_keys = ON;` first.
 - Recordings group by `chapter_group` alone. Copies of one recording in two footage folders
   import as separate sources, and a game shows them as one recording with doubled chapters.

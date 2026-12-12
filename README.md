@@ -79,26 +79,59 @@ In a file's editor:
 | ← → | One frame back or forward |
 | Shift + ← → | One second |
 | ↓ ↑ | Ten seconds back or forward |
-| I, O | Mark in, mark out at the playhead. O with no in marks the in 8 seconds earlier. |
+| I, O | Mark the in and out of a new clip at the playhead. O with no in marks the in 8 seconds earlier. |
 | [ ] | Move the mark nearest the playhead one frame |
-| Enter | Save the clip, or the changes to the selected clip. The **Save clip** button next to the IN and OUT times does the same. |
-| Esc | Clear the marks, or leave the selected clip |
-| S, A, B, T, R, V, F | Tag the clip you just saved, or the selected one. S score, A assist, B block, T steal, R rebound, V turnover, F foul. |
-| 2, 3 | After S, the points |
-| 1 to 9, 0 | The player with that hotkey |
-| + | Add a player |
+| Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. |
+| E | Edit the selected clip's in and out |
+| S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move |
+| 1 to 9, 0 | After an action key, the player with that hotkey |
+| + | Add a player. After an action key, the new player gets the tag. |
+| Esc | Save a waiting tag with no player, cancel an edit, or clear the marks and the selection |
 | Delete | Delete the selected clip |
-| Cmd + Z | Undo the last change to a mark, a clip, or a tag. Ctrl + Z works too. |
+| Cmd + Z | Undo the last change to a mark, a clip, a tag, or a player added while tagging. Ctrl + Z works too. |
 | Cmd + Shift + Z | Redo |
 
 You can also drag on the timeline to scrub, hover it to preview, and click a clip in the list to
 select it. On the timeline, saved clips are green bands with their number at the left end. Hover
-one to see its times and tags, and click its number or its bottom bar to select it. The in and out
+one to see its name and times, and click its number or its bottom bar to select it. The in and out
 you are marking are the purple I and O handles, which you can drag. The line under the timeline
-says what Enter does next.
+says what the next key does.
 
-Undo history lasts until you reload the page or open another file. Player hotkeys, teams, and
-gyms live on the **Players** page.
+Undo history lasts until you reload the page or open another file.
+
+## Tag a clip
+
+The clip you just saved is selected, and so is any clip you click. To tag it:
+
+1. Press an action key, or click the action in the **Tag** row under the timeline.
+2. Press the player's digit, or click them in the **Player** row. To tag someone who isn't a
+   player yet, press + or click **New**, type their name, and press Enter. They get the next free
+   digit and the tag.
+3. Press another action key to tag the same clip again, or I and O to mark the next clip.
+
+A tag doesn't need a player. Esc, or the next action key, saves it with none. Until a tag has its
+player, it shows dashed on the clip and nothing is saved. Cmd + Z cancels it.
+
+A clip is named after its tags. It is "Clip 4" until it has one, then "Linh Move 1 + Brian Score
+3". The number counts that player's tags of that action in the game, in clip order. A tag with no
+player is the action alone, like "Steal".
+
+After every change, "✓ Saved" shows under the timeline and on the clip for two seconds. If a change
+fails, the line says "Not saved" and why, in red. Whatever you were doing stays as it was, so press
+the same key again to retry.
+
+Actions, player hotkeys, and gyms live on the **Players** page. You can rename an action, give it
+another key, add one, or delete one that no tag uses. E, I, J, K, L, and O belong to the editor.
+More than ten players is fine. Players past the tenth have no digit, so you click them instead.
+
+## Edit a clip
+
+Selecting a clip never changes it. I and O always mark a new clip, even with a clip selected.
+
+To move a selected clip's in or out, press E or click **Edit** on its row. Its in and out become
+the marks. Adjust them with I, O, [ and ], then press Enter. Esc leaves the clip as it was. You can
+also drag the grips at the edges of the selected clip's band on the timeline. The clip saves when
+you let go, and Cmd + Z undoes the whole drag.
 
 ## Export
 
