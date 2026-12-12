@@ -936,7 +936,7 @@
 		padding: 12px;
 	}
 	h2 { font-size: 14px; margin: 4px 0 8px; }
-	.clips { display: grid; gap: 4px; }
+	.clips { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 	.clip {
 		border: 1px solid var(--line);
 		border-left: 3px solid var(--line-strong);
@@ -961,7 +961,7 @@
 	.play:hover { background: var(--line); }
 	.pick { display: grid; gap: 1px; flex: 1; min-width: 0; text-align: left; }
 	.name { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-	.meta { display: flex; gap: 8px; font-size: 12px; color: var(--ink-faint); }
+	.meta { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; color: var(--ink-faint); }
 	.n { color: var(--clip); font-weight: 700; }
 	.chips { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 6px 6px 34px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
