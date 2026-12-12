@@ -7,7 +7,7 @@
 	import { sumFacts, VIDEO_STATES } from '$lib/facts';
 	import { Importer } from '$lib/import.svelte';
 	import { ProxyWatch } from '$lib/jobs.svelte';
-	import { count, filtering, matchClips, NO_FILTER, type ClipFilter } from '$lib/library';
+	import { count, dayTints, filtering, matchClips, NO_FILTER, type ClipFilter } from '$lib/library';
 	import { sessionUrl, videoUrl } from '$lib/sessions';
 	import { formatClock } from '$lib/timecode';
 	import type { PageData } from './$types';
@@ -22,13 +22,14 @@
 	const videos = $derived(data.sessions.flatMap((s) => s.videos));
 	const watch = new ProxyWatch(() => videos);
 	const all = $derived(sumFacts(data.sessions.map((s) => s.facts)));
+	const tints = $derived(dayTints(data.sessions.map((s) => s.date)));
 
 	let filter = $state.raw<ClipFilter>(NO_FILTER);
 	let only = $state<string>('all');
 	let collapsed = $state.raw<ReadonlySet<number>>(new Set());
 	let selectedId = $state<number | null>(null);
 
-	type SortKey = 'recorded' | 'name' | 'duration' | 'clips' | 'untagged' | 'players' | 'proxy';
+	type SortKey = 'recorded' | 'name' | 'duration' | 'clips' | 'untagged' | 'proxy';
 	let sort = $state<{ key: SortKey; dir: 1 | -1 }>({ key: 'recorded', dir: 1 });
 	const SORT: Record<SortKey, (r: Row) => number | string> = {
 		recorded: (r) => r.recordedAt,
@@ -36,7 +37,6 @@
 		duration: (r) => r.durationS,
 		clips: (r) => r.matched.length,
 		untagged: (r) => r.facts.untagged,
-		players: (r) => r.facts.players.length,
 		proxy: (r) => VIDEO_STATES.indexOf(r.state)
 	};
 	const COLUMNS: { key: SortKey; label: string; num?: boolean }[] = [
@@ -45,7 +45,6 @@
 		{ key: 'duration', label: 'Length', num: true },
 		{ key: 'clips', label: 'Clips', num: true },
 		{ key: 'untagged', label: 'Untagged', num: true },
-		{ key: 'players', label: 'Players' },
 		{ key: 'proxy', label: 'Proxy' }
 	];
 
@@ -167,20 +166,20 @@
 					{#each groups as g (g.session.id)}
 						{@const s = g.session}
 						{@const shut = collapsed.has(s.id)}
-						<tbody data-session={s.id}>
+						<tbody data-session={s.id} style:--tint="var(--day-{tints.get(s.date)})">
 							<tr class="group">
 								<td colspan="2">
 									<div class="gcell">
 										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} {s.name}" onclick={() => collapse(s.id)}>{shut ? '▸' : '▾'}</button>
 										<a class="gname" href={sessionUrl(s.date)}>{s.name}</a>
-										<span class="faint">{count(s.videos.length, 'video')}</span>
-										{#if s.facts.clips}<a class="ghl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights ›</a>{/if}
+										{#if s.gym}<span class="soft">{s.gym}</span>{/if}
+										<span class="faint">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
+										{#if s.facts.clips}<a class="btn small ghl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>{/if}
 									</div>
 								</td>
 								<td class="num mono">{formatClock(s.durationS)}</td>
 								<td class="num mono green">{filtering(filter) ? `${g.matched}/${s.facts.clips}` : s.facts.clips}</td>
 								<td class="num mono" class:due={s.facts.untagged > 0}>{s.facts.untagged}</td>
-								<td class="players">{s.facts.players.map((p) => `${firstName(p.label)} ${p.count}`).join(', ')}</td>
 								<td class="mono faint">{s.states.ready}/{s.videos.length} ready</td>
 							</tr>
 							{#if !shut}
@@ -202,7 +201,6 @@
 										<td class="num mono">{formatClock(r.durationS)}</td>
 										<td class="num mono" class:green={r.matched.length > 0}>{filtering(filter) ? `${r.matched.length}/${r.facts.clips}` : r.facts.clips}</td>
 										<td class="num mono" class:due={r.facts.untagged > 0}>{r.facts.untagged}</td>
-										<td class="players">{r.facts.players.map((p) => firstName(p.label)).join(', ')}</td>
 										<td class="proxy {r.state}">
 											{#if r.state === 'encoding'}{watch.percent(r.id)}%{:else}{r.state}{/if}
 										</td>
@@ -319,21 +317,20 @@
 	.arrow { margin-left: 4px; color: var(--accent); }
 	td { padding: 0 10px; height: 38px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 	td.num { text-align: right; }
-	.group td { height: 40px; background: var(--bg); border-bottom-color: var(--line-strong); }
+	tbody td { background: color-mix(in srgb, var(--tint) 7%, var(--surface)); }
+	tbody td:first-child { box-shadow: inset 3px 0 0 var(--tint); }
+	.group td { height: 44px; background: color-mix(in srgb, var(--tint) 16%, var(--surface)); border-top: 2px solid var(--bg); border-bottom-color: var(--line-strong); }
 	.gcell { display: flex; align-items: center; gap: 10px; }
 	.caret { width: 18px; border: none; background: none; color: var(--ink-soft); cursor: pointer; padding: 0; }
 	.gname { font-weight: 600; text-decoration: none; }
 	.gname:hover { color: var(--accent); }
-	.gwhen { font-size: 12px; color: var(--ink-soft); }
-	.ghl { font-size: 12px; color: var(--ink-soft); text-decoration: none; }
-	.ghl:hover { color: var(--accent); }
+	.ghl { margin-left: 4px; }
 	.row { cursor: default; }
-	.row:hover td { background: var(--raised); }
+	.row:hover td { background: color-mix(in srgb, var(--tint) 13%, var(--raised)); }
 	.row.on td { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 	.row.on td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 	.video { display: flex; align-items: center; gap: 10px; padding-left: 28px; }
 	.video :global(.thumb) { border-radius: 2px; }
-	.players { max-width: 200px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); }
 	.green { color: var(--clip); }
 	.due { color: var(--accent); }
 	.proxy { font-size: 12px; color: var(--ink-faint); }

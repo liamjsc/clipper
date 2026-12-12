@@ -3,6 +3,18 @@ export function count(n: number, word: string): string {
 	return `${n} ${n === 1 ? word : `${word}s`}`;
 }
 
+/** How many tints the Library cycles through, `--day-0` to `--day-4` in `app.css`. */
+export const DAY_TINTS = 5;
+
+/**
+ * The tint each session's rows share, by date: the date's place among all the dates counted from
+ * the oldest, modulo `DAY_TINTS`. Neighbouring sessions never share a tint, and a newer session
+ * never changes an older one's.
+ */
+export function dayTints(dates: readonly string[]): Map<string, number> {
+	return new Map([...new Set(dates)].sort().map((date, i) => [date, i % DAY_TINTS]));
+}
+
 /** What the table's filter chips select. Players and actions narrow together; untagged stands alone. */
 export type ClipFilter = { players: ReadonlySet<number>; actions: ReadonlySet<number>; untagged: boolean };
 
