@@ -1,0 +1,33 @@
+{
+	"name": "clipper",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev --host 127.0.0.1",
+		"build": "vite build",
+		"start": "HOST=127.0.0.1 PORT=5173 node build",
+		"preview": "vite preview --host 127.0.0.1",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "vitest run",
+		"db:generate": "drizzle-kit generate"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-node": "^5.5.8",
+		"@sveltejs/kit": "^2.63.0",
+		"@sveltejs/vite-plugin-svelte": "^7.1.2",
+		"@types/better-sqlite3": "^9.6.0",
+		"@types/node": "^22.20.5",
+		"drizzle-kit": "^0.31.11",
+		"svelte": "^5.56.1",
+		"svelte-check": "^4.6.0",
+		"typescript": "^6.0.3",
+		"vite": "^8.0.16",
+		"vitest": "^4.1.12"
+	},
+	"dependencies": {
+		"better-sqlite3": "^13.2.0",
+		"drizzle-orm": "^0.45.4"
+	}
+}

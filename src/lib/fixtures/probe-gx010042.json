@@ -1,0 +1,50 @@
+{
+	"streams": [
+		{
+			"index": 0,
+			"codec_name": "h264",
+			"codec_type": "video",
+			"width": 1920,
+			"height": 1080,
+			"r_frame_rate": "60/1",
+			"avg_frame_rate": "60/1",
+			"duration": "75.000000",
+			"nb_frames": "4500",
+			"tags": {
+				"creation_time": "2026-12-06T18:00:00.000000Z",
+				"language": "und",
+				"handler_name": "VideoHandler",
+				"vendor_id": "[0][0][0][0]",
+				"encoder": "Lavc60.31.102 libx264"
+			}
+		},
+		{
+			"index": 1,
+			"codec_name": "aac",
+			"codec_type": "audio",
+			"r_frame_rate": "0/0",
+			"avg_frame_rate": "0/0",
+			"duration": "75.000000",
+			"nb_frames": "3517",
+			"tags": {
+				"creation_time": "2026-12-06T18:00:00.000000Z",
+				"language": "und",
+				"handler_name": "SoundHandler",
+				"vendor_id": "[0][0][0][0]"
+			}
+		}
+	],
+	"format": {
+		"filename": "/Users/liamjsc/Clipper/raw/GX010042.MP4",
+		"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+		"duration": "75.000000",
+		"size": "129874585",
+		"tags": {
+			"major_brand": "isom",
+			"minor_version": "512",
+			"compatible_brands": "isomiso2avc1mp41",
+			"creation_time": "2026-12-06T18:00:00.000000Z",
+			"encoder": "Lavf60.16.100"
+		}
+	}
+}

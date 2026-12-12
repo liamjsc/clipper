@@ -1,0 +1,96 @@
+{
+	"streams": [
+		{
+			"index": 0,
+			"codec_name": "hevc",
+			"codec_type": "video",
+			"codec_tag_string": "hvc1",
+			"width": 1920,
+			"height": 1080,
+			"pix_fmt": "yuvj420p",
+			"r_frame_rate": "30000/1001",
+			"avg_frame_rate": "30000/1001",
+			"duration": "1317.783133",
+			"nb_frames": "39494",
+			"disposition": {
+				"attached_pic": 0
+			},
+			"tags": {
+				"creation_time": "2026-07-10T03:53:41.000000Z",
+				"language": "eng",
+				"handler_name": "GoPro H.265",
+				"vendor_id": "[0][0][0][0]",
+				"encoder": "GoPro H.265 encoder",
+				"timecode": "20:53:41;14"
+			}
+		},
+		{
+			"index": 1,
+			"codec_name": "aac",
+			"codec_type": "audio",
+			"codec_tag_string": "mp4a",
+			"r_frame_rate": "0/0",
+			"avg_frame_rate": "0/0",
+			"duration": "1317.717333",
+			"nb_frames": "61768",
+			"disposition": {
+				"attached_pic": 0
+			},
+			"tags": {
+				"creation_time": "2026-07-10T03:53:41.000000Z",
+				"handler_name": "GoPro AAC",
+				"vendor_id": "[0][0][0][0]",
+				"timecode": "20:53:41;14"
+			}
+		},
+		{
+			"index": 2,
+			"codec_type": "data",
+			"codec_tag_string": "tmcd",
+			"r_frame_rate": "0/0",
+			"avg_frame_rate": "30000/1001",
+			"duration": "1317.783133",
+			"nb_frames": "1",
+			"disposition": {
+				"attached_pic": 0
+			},
+			"tags": {
+				"creation_time": "2026-07-10T03:53:41.000000Z",
+				"language": "eng",
+				"handler_name": "GoPro TCD",
+				"timecode": "20:53:41;14"
+			}
+		},
+		{
+			"index": 3,
+			"codec_name": "bin_data",
+			"codec_type": "data",
+			"codec_tag_string": "gpmd",
+			"r_frame_rate": "0/0",
+			"avg_frame_rate": "0/0",
+			"duration": "1317.783000",
+			"nb_frames": "1317",
+			"disposition": {
+				"attached_pic": 0
+			},
+			"tags": {
+				"creation_time": "2026-07-10T03:53:41.000000Z",
+				"language": "eng",
+				"handler_name": "GoPro MET"
+			}
+		}
+	],
+	"format": {
+		"filename": "/Users/liamjsc/Clipper/raw/GX010092.MP4",
+		"format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+		"duration": "1317.783133",
+		"size": "399163564",
+		"tags": {
+			"major_brand": "mp41",
+			"minor_version": "538120216",
+			"compatible_brands": "mp41",
+			"creation_time": "2026-07-10T03:53:41.000000Z",
+			"firmware": "H23.01.02.20.00"
+		}
+	}
+}
