@@ -1,8 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { SpriteIndex } from '$lib/ffmpeg';
-import { db, games, players } from '$lib/server/db/index';
+import { db, games, players, sources as sourcesTable } from '$lib/server/db/index';
+import { pump } from '$lib/server/jobs';
 import { gameClips, gameSources } from '$lib/server/queries';
 import type { PageServerLoad } from './$types';
 
@@ -10,8 +12,14 @@ export const load: PageServerLoad = async ({ params }) => {
 	const game = db().select().from(games).where(eq(games.id, Number(params.id))).get();
 	if (!game) error(404, 'No such game');
 	const sources = gameSources(game.id);
-	const source = sources.find((s) => s.id === Number(params.sid));
+	let source = sources.find((s) => s.id === Number(params.sid));
 	if (!source) error(404, 'No such source in this game');
+	const files = [source.proxyPath, source.thumbsPath, source.thumbsPath?.replace(/\.jpg$/, '.json')];
+	if (source.proxyStatus === 'ready' && !files.every((f) => f && existsSync(f))) {
+		db().update(sourcesTable).set({ proxyStatus: 'pending' }).where(eq(sourcesTable.id, source.id)).run();
+		source = { ...source, proxyStatus: 'pending' };
+		pump();
+	}
 	const sprite =
 		source.proxyStatus === 'ready' && source.thumbsPath
 			? {

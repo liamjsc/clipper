@@ -8,6 +8,13 @@
       "when": 1797042978921,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797065683583,
+      "tag": "0001_footage_folders",
+      "breakpoints": true
     }
   ]
 }

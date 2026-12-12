@@ -326,8 +326,20 @@
 			</ul>
 		{:else}
 			<div class="waiting">
-				<p>The scrubbing proxy for this file is {source.proxyStatus}.</p>
-				<p class="soft">Progress shows on the <a href="/">Library</a> page.</p>
+				{#if source.missing}
+					<p>This file is missing, and it has no scrubbing proxy.</p>
+					<p class="soft">
+						{#if source.missing === 'removed'}
+							Add its folder or the file back on the <a href="/">Library</a> page.
+						{:else}
+							Put it back at <span class="mono">{source.path}</span>, then open the <a href="/">Library</a> page.
+						{/if}
+						clipper rebuilds the proxy then. Its clips are kept.
+					</p>
+				{:else}
+					<p>The scrubbing proxy for this file is {source.proxyStatus}.</p>
+					<p class="soft">Progress shows on the <a href="/">Library</a> page.</p>
+				{/if}
 			</div>
 		{/if}
 	</section>

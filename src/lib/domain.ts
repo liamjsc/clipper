@@ -1,6 +1,14 @@
 export const PROXY_STATUSES = ['pending', 'running', 'ready', 'failed'] as const;
 export type ProxyStatus = (typeof PROXY_STATUSES)[number];
 
+/**
+ * Why a source can't be read. `gone`: its file was not found on the last scan, and it comes back
+ * when the file does. `removed`: the user removed its folder or file from Footage, and it stays
+ * missing until they add it back.
+ */
+export const MISSING = ['gone', 'removed'] as const;
+export type Missing = (typeof MISSING)[number];
+
 export const EXPORT_MODES = ['copy', 'encode'] as const;
 export type ExportMode = (typeof EXPORT_MODES)[number];
 export type ExportState = { mode: ExportMode; status: 'queued' | 'running' | 'done' | 'failed'; error?: string };

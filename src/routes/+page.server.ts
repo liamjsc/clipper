@@ -1,11 +1,12 @@
 import { fail } from '@sveltejs/kit';
-import { asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
-import { existsSync } from 'node:fs';
-import { isAbsolute, resolve } from 'node:path';
+import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { existsSync, statSync } from 'node:fs';
+import { basename, isAbsolute, resolve } from 'node:path';
 import { gameDate } from '$lib/games';
+import { isVideoFile } from '$lib/gopro';
 import { chapterGroups } from '$lib/sources';
-import { clips, db, games, sources } from '$lib/server/db/index';
-import { importRaw, type ImportResult } from '$lib/server/importer';
+import { clips, db, folders, games, sources } from '$lib/server/db/index';
+import { importFile, importFootage, importSettled, type ImportResult } from '$lib/server/importer';
 import { pump } from '$lib/server/jobs';
 import { checkTools, library, PINNED } from '$lib/server/library';
 import { switchLibrary } from '$lib/server/switch';
@@ -13,24 +14,37 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
 	const tools = checkTools();
-	const imported: ImportResult = tools.ffprobe ? await importRaw() : { added: [], failed: [] };
-	if (imported.added.length) pump();
+	const imported: ImportResult = tools.ffprobe ? await importFootage() : { added: [], failed: [] };
 	const allGames = db().select().from(games).orderBy(desc(games.date), desc(games.id)).all();
 	const allSources = db().select().from(sources).orderBy(asc(sources.recordedAt)).all();
 	return {
 		library: { root: library().root, pinned: PINNED },
 		tools,
 		imported,
-		games: allGames.map((g) => ({
-			...g,
-			groups: chapterGroups(
-				allSources
-					.filter((s) => s.gameId === g.id)
-					.map((s) => ({ ...s, missing: !existsSync(s.path) }))
-			)
-		}))
+		footage: {
+			folders: db()
+				.select()
+				.from(folders)
+				.orderBy(asc(folders.id))
+				.all()
+				.map((f) => ({ ...f, found: existsSync(f.path), files: allSources.filter((s) => s.folderId === f.id).length })),
+			files: allSources
+				.filter((s) => s.folderId === null && s.missing !== 'removed')
+				.map(({ id, path, missing }) => ({ id, path, missing }))
+		},
+		games: allGames.map((g) => ({ ...g, groups: chapterGroups(allSources.filter((s) => s.gameId === g.id)) }))
 	};
 };
+
+/** A path from the folder browser, checked to be the kind of thing the action wants. */
+function chosenPath(form: FormData, want: 'folder' | 'video'): string | null {
+	const raw = String(form.get('path') ?? '');
+	if (!isAbsolute(raw)) return null;
+	const path = resolve(raw);
+	const info = statSync(path, { throwIfNoEntry: false });
+	if (want === 'folder') return info?.isDirectory() ? path : null;
+	return info?.isFile() && isVideoFile(basename(path)) ? path : null;
+}
 
 function id(form: FormData, key: string): number | null {
 	const n = Number(form.get(key));
@@ -49,8 +63,43 @@ export const actions: Actions = {
 	},
 
 	rescan: async () => {
-		await importRaw();
-		pump();
+		await importFootage();
+	},
+
+	addFolder: async ({ request }) => {
+		const path = chosenPath(await request.formData(), 'folder');
+		if (!path) return fail(400, { error: 'Choose a folder.' });
+		const row = db().insert(folders).values({ path }).onConflictDoNothing().returning().get();
+		// A scan already running listed the folders before this one.
+		await importSettled();
+		await importFootage();
+		return { notice: row ? `Added ${path}.` : `${path} is already a footage folder.` };
+	},
+
+	addFile: async ({ request }) => {
+		const path = chosenPath(await request.formData(), 'video');
+		if (!path) return fail(400, { error: 'Choose an .mp4 or .mov file.' });
+		try {
+			const added = await importFile(path);
+			return { notice: added ? `Added ${basename(path)}.` : `${basename(path)} is already in the library.` };
+		} catch (e) {
+			return fail(400, { error: `Couldn't read ${basename(path)}: ${e instanceof Error ? e.message : e}` });
+		}
+	},
+
+	removeFolder: async ({ request }) => {
+		const folderId = id(await request.formData(), 'folderId');
+		if (!folderId) return fail(400, { error: 'No such folder.' });
+		db().transaction((tx) => {
+			tx.update(sources).set({ folderId: null, missing: 'removed' }).where(eq(sources.folderId, folderId)).run();
+			tx.delete(folders).where(eq(folders.id, folderId)).run();
+		});
+	},
+
+	removeFile: async ({ request }) => {
+		const sourceId = id(await request.formData(), 'sourceId');
+		if (!sourceId) return fail(400, { error: 'No such file.' });
+		db().update(sources).set({ missing: 'removed' }).where(and(eq(sources.id, sourceId), isNull(sources.folderId))).run();
 	},
 
 	retryProxy: async ({ request }) => {

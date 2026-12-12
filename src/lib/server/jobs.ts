@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ExportMode, ExportState } from '../domain.ts';
@@ -62,7 +62,7 @@ function takeNext(lib: Library): Job | null {
 	const source = lib.db
 		.select()
 		.from(sources)
-		.where(eq(sources.proxyStatus, 'pending'))
+		.where(and(eq(sources.proxyStatus, 'pending'), isNull(sources.missing)))
 		.orderBy(asc(sources.id))
 		.get();
 	return source ? { kind: 'proxy', source } : null;

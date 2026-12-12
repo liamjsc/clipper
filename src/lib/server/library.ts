@@ -37,6 +37,12 @@ export function openLibrary(root: string): Library {
 		sqlite.pragma('foreign_keys = ON');
 		const db = drizzle(sqlite, { schema });
 		migrate(db, { migrationsFolder: resolve('drizzle') });
+		// A library from before footage folders scanned only raw/. Version 1 marks that raw/ was
+		// added once, so removing it from Footage later sticks.
+		if (sqlite.pragma('user_version', { simple: true }) === 0) {
+			db.insert(schema.folders).values({ path: dirs.raw }).onConflictDoNothing().run();
+			sqlite.pragma('user_version = 1');
+		}
 		// No job runs on a library that is just opening, so a running proxy was cut off.
 		db.update(schema.sources).set({ proxyStatus: 'pending' }).where(eq(schema.sources.proxyStatus, 'running')).run();
 		return { root, ...dirs, db, close: () => sqlite.close() };

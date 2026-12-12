@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { ACTIONS, EXPORT_MODES, PROXY_STATUSES } from '../../domain.ts';
+import { ACTIONS, EXPORT_MODES, MISSING, PROXY_STATUSES } from '../../domain.ts';
 
 const id = () => integer('id').primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -28,12 +28,24 @@ export const games = sqliteTable('games', {
 	notes: text('notes')
 });
 
+/** A folder clipper scans for footage, top level only. */
+export const folders = sqliteTable('folders', {
+	id: id(),
+	path: text('path').notNull().unique(),
+	addedAt: text('added_at')
+		.notNull()
+		.default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`)
+});
+
 export const sources = sqliteTable('sources', {
 	id: id(),
 	gameId: integer('game_id')
 		.notNull()
 		.references(() => games.id),
 	path: text('path').notNull().unique(),
+	/** Null for a file the user added on its own. */
+	folderId: integer('folder_id').references(() => folders.id, { onDelete: 'set null' }),
+	missing: text('missing', { enum: MISSING }),
 	fileName: text('file_name').notNull(),
 	chapterGroup: text('chapter_group').notNull(),
 	chapterIndex: integer('chapter_index').notNull(),
@@ -93,6 +105,7 @@ export const exports = sqliteTable('exports', {
 	createdAt: createdAt()
 });
 
+export type Folder = typeof folders.$inferSelect;
 export type Game = typeof games.$inferSelect;
 export type Source = typeof sources.$inferSelect;
 export type Clip = typeof clips.$inferSelect;
