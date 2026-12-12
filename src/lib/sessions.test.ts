@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSessionDate, sessionDate, sessionName, videoUrl } from './sessions.ts';
+import { dateName, isSessionDate, sessionDate, sessionName, typedName, videoUrl } from './sessions.ts';
 
 const local = (month: number, day: number, hour: number, minute = 0) => new Date(2026, month - 1, day, hour, minute).toISOString();
 
@@ -18,9 +18,16 @@ describe('sessionDate', () => {
 });
 
 describe('sessionName', () => {
-	it('writes the date out with its weekday', () => {
-		expect(sessionName('2026-07-09')).toBe('Thursday, July 9, 2026');
-		expect(sessionName('2026-12-06')).toBe('Sunday, December 6, 2026');
+	it('writes the date out with its weekday until someone names the session', () => {
+		expect(dateName('2026-07-09')).toBe('Thursday, July 9, 2026');
+		expect(sessionName({ name: null, date: '2026-12-06' })).toBe('Sunday, December 6, 2026');
+		expect(sessionName({ name: 'Second run', date: '2026-12-06' })).toBe('Second run');
+	});
+
+	it('stores no name for an empty one or the date’s own', () => {
+		expect(typedName('  Second run ', '2026-07-09')).toBe('Second run');
+		expect(typedName('  ', '2026-07-09')).toBeNull();
+		expect(typedName('Thursday, July 9, 2026', '2026-07-09')).toBeNull();
 	});
 });
 

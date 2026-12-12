@@ -2,7 +2,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ExportMode, ExportState } from '../domain.ts';
-import { exportFileName } from '../exportName.ts';
+import { exportFileName, exportFolder } from '../exportName.ts';
 import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
 import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
@@ -186,7 +186,7 @@ function exportTarget(lib: Library, clipId: number) {
 	const index = all.findIndex((c) => c.id === clipId);
 	const clock = (sourceOffsets(order).get(source.id) ?? 0) + clip.inS;
 	const name = exportFileName(index + 1, all.length, clock, all[index].tags);
-	return { clip, source, output: join(lib.clips, session.date, name) };
+	return { clip, source, output: join(lib.clips, exportFolder(session), name) };
 }
 
 async function runExport(lib: Library, clipId: number, mode: ExportMode, signal: AbortSignal): Promise<void> {

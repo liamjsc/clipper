@@ -4,17 +4,22 @@
 	import ImportZone from '$lib/components/ImportZone.svelte';
 	import { Importer } from '$lib/import.svelte';
 	import { count } from '$lib/library';
-	import { sessionName, sessionUrl } from '$lib/sessions';
+	import { sessionUrl } from '$lib/sessions';
 
 	let { data } = $props();
 
 	const importer = new Importer(() => invalidateAll());
 
-	/** How many videos went to each session, by its date. */
+	/** How many videos went to each session. */
 	const placed = $derived.by(() => {
-		const by = new Map<string, number>();
-		for (const u of importer.uploads) if (u.step.kind === 'added') by.set(u.step.date, (by.get(u.step.date) ?? 0) + 1);
-		return [...by].sort(([a], [b]) => b.localeCompare(a));
+		const by = new Map<number, { name: string; videos: number }>();
+		for (const u of importer.uploads) {
+			if (u.step.kind !== 'added') continue;
+			const s = by.get(u.step.sessionId) ?? { name: u.step.sessionName, videos: 0 };
+			s.videos++;
+			by.set(u.step.sessionId, s);
+		}
+		return [...by];
 	});
 </script>
 
@@ -42,8 +47,8 @@
 				<h2>Done</h2>
 				{#if placed.length && !importer.busy}
 					<ul class="placed">
-						{#each placed as [date, videos] (date)}
-							<li>{count(videos, 'video')} added to <a href={sessionUrl(date)}>{sessionName(date)}</a></li>
+						{#each placed as [id, s] (id)}
+							<li>{count(s.videos, 'video')} added to <a href={sessionUrl(id)}>{s.name}</a></li>
 						{/each}
 					</ul>
 					<p class="soft">Each one gets a scrubbing proxy in the background. <a href="/">Back to the Library</a></p>

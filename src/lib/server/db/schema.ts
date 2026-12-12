@@ -14,10 +14,15 @@ export const gyms = sqliteTable('gyms', {
 	name: text('name').notNull()
 });
 
-/** One day of footage: the videos recorded on `date` (`YYYY-MM-DD`, see `sessionDate`). Its name is the date written out. */
+/**
+ * One run: usually the videos recorded on `date` (`YYYY-MM-DD`, see `sessionDate`). A second run on
+ * the same day can be its own session. `name` is null until someone types one, and then the name is
+ * the date written out (`sessionName`).
+ */
 export const sessions = sqliteTable('sessions', {
 	id: id(),
-	date: text('date').notNull().unique(),
+	date: text('date').notNull(),
+	name: text('name'),
 	gymId: integer('gym_id').references(() => gyms.id, { onDelete: 'set null' }),
 	notes: text('notes')
 });

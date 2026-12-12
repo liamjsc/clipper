@@ -8,11 +8,11 @@ import { sessionOverview } from './queries.ts';
 export function known() {
 	return {
 		sessions: db()
-			.select({ id: sessions.id, date: sessions.date })
+			.select({ id: sessions.id, date: sessions.date, name: sessions.name })
 			.from(sessions)
-			.orderBy(desc(sessions.date))
+			.orderBy(desc(sessions.date), desc(sessions.id))
 			.all()
-			.map((s) => ({ ...s, name: sessionName(s.date) })),
+			.map((s) => ({ ...s, name: sessionName(s) })),
 		players: db().select({ id: players.id, name: players.name }).from(players).orderBy(asc(players.name)).all(),
 		actions: db().select({ key: actions.key, label: actions.label }).from(actions).orderBy(asc(actions.sort), asc(actions.id)).all()
 	} satisfies Known;

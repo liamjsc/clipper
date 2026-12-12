@@ -10,6 +10,7 @@ import { db, sessions } from '$lib/server/db/index';
 import { importCopied } from '$lib/server/importer';
 import { library } from '$lib/server/library';
 import { checkLibraryUploads } from '$lib/server/uploads';
+import { sessionName } from '$lib/sessions';
 import type { RequestHandler } from './$types';
 
 const message = (e: unknown) => (e instanceof Error ? e.message.split('\n')[0] : String(e));
@@ -46,8 +47,8 @@ export const POST: RequestHandler = async ({ request, url }) => {
 
 	try {
 		const placed = await importCopied(file);
-		const session = db().select({ date: sessions.date }).from(sessions).where(eq(sessions.id, placed.sessionId)).get()!;
-		return json({ ...placed, date: session.date }, { status: 201 });
+		const session = db().select().from(sessions).where(eq(sessions.id, placed.sessionId)).get()!;
+		return json({ ...placed, sessionName: sessionName(session) }, { status: 201 });
 	} catch (e) {
 		await rm(file, { force: true });
 		error(400, `clipper couldn't read ${name}: ${message(e)}`);

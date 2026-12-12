@@ -1,6 +1,6 @@
 import { firstName } from './clips.ts';
 import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from './domain.ts';
-import { sessionName } from './sessions.ts';
+import { dateName } from './sessions.ts';
 import { frameStart } from './timecode.ts';
 
 /** Every part of a reel is re-encoded to this rate, so parts from any source concatenate. */
@@ -88,7 +88,7 @@ export function padSpan(clip: { inS: number; outS: number; sourceDurationS: numb
 	return { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
 }
 
-const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionDate.localeCompare(b.sessionDate) || a.n - b.n;
+const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionDate.localeCompare(b.sessionDate) || a.sessionId - b.sessionId || a.n - b.n;
 
 /** A random number generator that gives the same sequence for the same seed (mulberry32). */
 function seeded(seed: number) {
@@ -197,13 +197,13 @@ export function reelName(filter: ReelFilter, known: Known): string {
 }
 
 /**
- * The days a reel's clips come from: "Thursday, July 9, 2026" for one session, "July 9 and
+ * The days a reel's clips come from: "Thursday, July 9, 2026" for one day, "July 9 and
  * December 11, 2026" for two, "July 9 to December 11, 2026" for more. `dates` are session dates.
  */
 export function reelDates(dates: readonly string[]): string {
 	const days = [...new Set(dates)].sort();
 	if (days.length === 0) return '';
-	if (days.length === 1) return sessionName(days[0]);
+	if (days.length === 1) return dateName(days[0]);
 	const fmt = (date: string, o: Intl.DateTimeFormatOptions) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
 	const first = days[0];
 	const last = days[days.length - 1];

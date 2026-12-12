@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { count, dayTints, matchClips, NO_FILTER } from './library.ts';
+import { count, matchClips, NO_FILTER, sessionTints } from './library.ts';
 
 describe('count', () => {
 	it('says one or many', () => {
@@ -8,20 +8,27 @@ describe('count', () => {
 	});
 });
 
-describe('dayTints', () => {
-	it('counts tints from the oldest date, so neighbours differ', () => {
-		const tints = dayTints(['2026-12-11', '2026-07-09', '2026-12-06']);
+describe('sessionTints', () => {
+	it('counts tints from the oldest session, so neighbours differ, two on one day included', () => {
+		const tints = sessionTints([
+			{ id: 3, date: '2026-12-11' },
+			{ id: 1, date: '2026-07-09' },
+			{ id: 2, date: '2026-12-06' },
+			{ id: 7, date: '2026-12-11' }
+		]);
 		expect([...tints]).toEqual([
-			['2026-07-09', 0],
-			['2026-12-06', 1],
-			['2026-12-11', 2]
+			[1, 0],
+			[2, 1],
+			[3, 2],
+			[7, 3]
 		]);
 	});
 
-	it('keeps older dates’ tints when a newer one arrives, and wraps after five', () => {
-		const dates = ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'];
-		expect(dayTints([...dates, '2026-01-06']).get('2026-01-06')).toBe(0);
-		expect(dayTints([...dates, '2026-01-06']).get('2026-01-05')).toBe(dayTints(dates).get('2026-01-05'));
+	it('keeps older sessions’ tints when a newer one arrives, and wraps after five', () => {
+		const five = [1, 2, 3, 4, 5].map((id) => ({ id, date: `2026-01-0${id}` }));
+		const six = [...five, { id: 6, date: '2026-01-06' }];
+		expect(sessionTints(six).get(6)).toBe(0);
+		expect(sessionTints(six).get(5)).toBe(sessionTints(five).get(5));
 	});
 });
 

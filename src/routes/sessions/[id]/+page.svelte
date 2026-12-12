@@ -2,12 +2,13 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { clipName, firstName } from '$lib/clips';
+	import SessionName from '$lib/components/SessionName.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
 	import { formatBytes, formatFps } from '$lib/format';
 	import { ProxyWatch } from '$lib/jobs.svelte';
 	import { count } from '$lib/library';
-	import { videoUrl } from '$lib/sessions';
+	import { dateName, videoUrl } from '$lib/sessions';
 	import { tagLabel } from '$lib/tags';
 	import { formatClock, formatTimecode, toFrame } from '$lib/timecode';
 
@@ -83,8 +84,8 @@
 <main class="page">
 	<a class="back soft" href="/">‹ Library</a>
 	<header class="head">
-		<p class="when">Session{session.gym ? ` · ${session.gym}` : ''}</p>
-		<h1>{session.name}</h1>
+		<p class="when">{session.name === dateName(session.date) ? 'Session' : dateName(session.date)}{session.gym ? ` · ${session.gym}` : ''}</p>
+		<h1><SessionName id={session.id} name={session.name} /></h1>
 		<p class="counts">
 			<span><b class="mono">{session.videos.length}</b> {session.videos.length === 1 ? 'video' : 'videos'}</span>
 			<span><b class="mono green">{session.facts.clips}</b> {session.facts.clips === 1 ? 'clip' : 'clips'}</span>
@@ -141,12 +142,23 @@
 							<span class="faint">queued</span>
 						{/if}
 					</span>
+					<form method="POST" action="/?/moveSource" use:enhance class="move">
+						<input type="hidden" name="sourceId" value={v.id} />
+						<select class="field" name="sessionId" value={String(session.id)} onchange={submit} aria-label="Move to session">
+							{#each data.sessions as g (g.id)}<option value={String(g.id)}>{g.id === session.id ? 'In this session' : `Move to ${g.name}`}</option>{/each}
+							<option value="new">Move to a new session</option>
+						</select>
+					</form>
 				</li>
 			{/each}
 		</ul>
 	</section>
 
 	<form method="POST" action="?/save" use:enhance={() => async ({ update }) => update({ reset: false })} class="details">
+		<label>
+			Date
+			<input class="field" type="date" name="date" value={session.date} required onchange={submit} />
+		</label>
 		<label>
 			Gym
 			<select class="field" name="gymId" value={session.gymId ? String(session.gymId) : ''} onchange={submit}>
@@ -157,6 +169,7 @@
 		<label class="notes">Notes <input class="field" name="notes" value={session.notes ?? ''} placeholder="Who ran, the score, anything to remember" /></label>
 		<button class="btn">Save</button>
 		{#if form?.saved}<span class="ok">Saved</span>{/if}
+		{#if form?.error}<span class="err">{form.error}</span>{/if}
 		<a class="faint add-gym" href="/players">Gyms are added on the Players page</a>
 	</form>
 
@@ -248,6 +261,8 @@
 	.status form { display: flex; gap: 6px; align-items: center; }
 	.cue { color: var(--ink-soft); font-size: 13px; }
 	.video.ready:has(.filename:hover) .cue { color: var(--accent); }
+	.move { position: relative; flex: none; }
+	.move select { width: 170px; height: 26px; font-size: 12px; color: var(--ink-soft); }
 	.bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 	.bar span { display: block; height: 100%; background: var(--accent); }
 	.err { color: var(--danger); }

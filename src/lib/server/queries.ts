@@ -57,7 +57,7 @@ export async function sessionOverview(sessionId?: number) {
 		.leftJoin(gyms, eq(gyms.id, sessions.gymId))
 		.where(where)
 		.all()
-		.map((r) => ({ ...r.session, name: sessionName(r.session.date), gym: r.gym }));
+		.map((r) => ({ ...r.session, name: sessionName(r.session), gym: r.gym }));
 	const ids = rows.map((r) => r.id);
 	const allSources = db().select().from(sources).where(inArray(sources.sessionId, ids)).all();
 	const withSprites = await Promise.all(allSources.map(async (s) => ({ ...s, sprite: await spriteOf(s) })));

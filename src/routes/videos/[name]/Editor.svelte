@@ -560,7 +560,7 @@
 <div class="editor" data-fps={fps}>
 	<section class="main">
 		<header class="bar">
-			<a class="soft" href={sessionUrl(data.session.date)}>{data.session.name}</a>
+			<a class="soft" href={sessionUrl(data.session.id)}>{data.session.name}</a>
 			<span class="faint">/</span>
 			<span class="mono">{source.fileName}</span>
 			<span class="faint">recording {source.chapterGroup} · chapter {source.chapterIndex} · {formatFps(fps)} fps</span>

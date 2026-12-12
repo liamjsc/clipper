@@ -7,7 +7,7 @@
 	import { sumFacts, VIDEO_STATES } from '$lib/facts';
 	import { Importer } from '$lib/import.svelte';
 	import { ProxyWatch } from '$lib/jobs.svelte';
-	import { count, dayTints, filtering, matchClips, NO_FILTER, type ClipFilter } from '$lib/library';
+	import { count, filtering, matchClips, NO_FILTER, sessionTints, type ClipFilter } from '$lib/library';
 	import { sessionUrl, videoUrl } from '$lib/sessions';
 	import { formatClock } from '$lib/timecode';
 	import type { PageData } from './$types';
@@ -22,7 +22,7 @@
 	const videos = $derived(data.sessions.flatMap((s) => s.videos));
 	const watch = new ProxyWatch(() => videos);
 	const all = $derived(sumFacts(data.sessions.map((s) => s.facts)));
-	const tints = $derived(dayTints(data.sessions.map((s) => s.date)));
+	const tints = $derived(sessionTints(data.sessions));
 
 	let filter = $state.raw<ClipFilter>(NO_FILTER);
 	let only = $state<string>('all');
@@ -166,12 +166,12 @@
 					{#each groups as g (g.session.id)}
 						{@const s = g.session}
 						{@const shut = collapsed.has(s.id)}
-						<tbody data-session={s.id} style:--tint="var(--day-{tints.get(s.date)})">
+						<tbody data-session={s.id} style:--tint="var(--day-{tints.get(s.id)})">
 							<tr class="group">
 								<td colspan="2">
 									<div class="gcell">
 										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} {s.name}" onclick={() => collapse(s.id)}>{shut ? '▸' : '▾'}</button>
-										<a class="gname" href={sessionUrl(s.date)}>{s.name}</a>
+										<a class="gname" href={sessionUrl(s.id)}>{s.name}</a>
 										{#if s.gym}<span class="soft">{s.gym}</span>{/if}
 										<span class="faint">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
 										{#if s.facts.clips}<a class="btn small ghl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>{/if}

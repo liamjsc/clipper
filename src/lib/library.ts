@@ -7,12 +7,13 @@ export function count(n: number, word: string): string {
 export const DAY_TINTS = 5;
 
 /**
- * The tint each session's rows share, by date: the date's place among all the dates counted from
- * the oldest, modulo `DAY_TINTS`. Neighbouring sessions never share a tint, and a newer session
- * never changes an older one's.
+ * The tint each session's rows share, by id: the session's place in date order counted from the
+ * oldest, modulo `DAY_TINTS`. Neighbouring sessions never share a tint, a second run on one day
+ * included, and a newer session never changes an older one's.
  */
-export function dayTints(dates: readonly string[]): Map<string, number> {
-	return new Map([...new Set(dates)].sort().map((date, i) => [date, i % DAY_TINTS]));
+export function sessionTints(sessions: readonly { id: number; date: string }[]): Map<number, number> {
+	const ordered = [...sessions].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+	return new Map(ordered.map((s, i) => [s.id, i % DAY_TINTS]));
 }
 
 /** What the table's filter chips select. Players and actions narrow together; untagged stands alone. */

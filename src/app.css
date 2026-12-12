@@ -37,7 +37,7 @@ a { color: inherit; }
 	--ok: #3dd68c;
 	--info: #6cb6ff;
 
-	/* A session's rows in the Library share one of these, by its date (dayTints in src/lib/library.ts). */
+	/* A session's rows in the Library share one of these, in date order (sessionTints in src/lib/library.ts). */
 	--day-0: #4f8fe8;
 	--day-1: #2bb5a0;
 	--day-2: #c45fa0;

@@ -43,6 +43,13 @@
       "when": 1797100379551,
       "tag": "0005_simplify",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797101022391,
+      "tag": "0006_session_names",
+      "breakpoints": true
     }
   ]
 }

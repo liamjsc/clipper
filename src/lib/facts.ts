@@ -105,7 +105,7 @@ export function groupSessions<R extends { id: number; date: string }, S extends 
 	const tagsOf = new Map<number, FactTag[]>();
 	for (const t of [...tags].sort((a, b) => a.id - b.id)) tagsOf.set(t.clipId, [...(tagsOf.get(t.clipId) ?? []), t]);
 	return [...sessions]
-		.sort((a, b) => b.date.localeCompare(a.date))
+		.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
 		.map((session) => {
 			const ordered = orderSources(sources.filter((s) => s.sessionId === session.id));
 			const inOrder = sortClips(

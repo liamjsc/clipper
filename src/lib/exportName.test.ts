@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { exportFileName, slug } from './exportName.ts';
+import { exportFileName, exportFolder, slug } from './exportName.ts';
+
+describe('exportFolder', () => {
+	it('is the date, with the name when someone gave one', () => {
+		expect(exportFolder({ date: '2026-07-09', name: null })).toBe('2026-07-09');
+		expect(exportFolder({ date: '2026-07-09', name: 'Second run' })).toBe('2026-07-09-second-run');
+		expect(exportFolder({ date: '2026-07-09', name: '!!!' })).toBe('2026-07-09');
+	});
+});
 
 describe('exportFileName', () => {
 	const score = { actionLabel: 'Score', points: 3, playerName: 'Liam' };

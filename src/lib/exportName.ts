@@ -10,6 +10,12 @@ export function slug(text: string): string {
 		.replace(/^-+|-+$/g, '');
 }
 
+/** `<date>-<name>` for a session someone named, or just `<date>` for one still named after its date. */
+export function exportFolder(session: { date: string; name: string | null }): string {
+	const name = slug(session.name ?? '');
+	return name ? `${session.date}-${name}` : session.date;
+}
+
 function tagSlug(t: TagLike): string {
 	const head = `${slug(t.actionLabel)}${t.points ?? ''}`;
 	return t.playerName ? `${head}-${slug(t.playerName)}` : head;

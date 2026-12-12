@@ -29,7 +29,7 @@ export const load: PageServerLoad = async ({ params }) => {
 				}
 			: null;
 	return {
-		session: { ...session, name: sessionName(session.date) },
+		session: { ...session, name: sessionName(session) },
 		source,
 		sources: sources.map(({ id, fileName, chapterGroup, chapterIndex, proxyStatus, durationS, fps }) => ({
 			id,

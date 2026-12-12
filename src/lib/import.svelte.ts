@@ -7,8 +7,7 @@ export type Step =
 	| { kind: 'waiting' }
 	| { kind: 'copying'; sent: number }
 	| { kind: 'reading' }
-	/** `date` is the session it went to. */
-	| { kind: 'added'; date: string; seconds: number }
+	| { kind: 'added'; sessionId: number; sessionName: string; seconds: number }
 	| { kind: 'failed'; reason: string };
 
 export type Upload = { key: number; name: string; size: number; step: Step };
@@ -107,7 +106,7 @@ export class Importer {
 				if (xhr.status !== 201) return finish({ kind: 'failed', reason: body.message ?? `HTTP ${xhr.status}` });
 				const seconds = (performance.now() - started) / 1000;
 				await this.#onadded();
-				finish({ kind: 'added', date: body.date, seconds });
+				finish({ kind: 'added', sessionId: body.sessionId, sessionName: body.sessionName, seconds });
 			};
 			xhr.onerror = () => finish({ kind: 'failed', reason: "Can't reach clipper's server." });
 			xhr.onabort = () => finish({ kind: 'failed', reason: 'Cancelled.' });
