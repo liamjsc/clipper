@@ -14,8 +14,8 @@
 		importer: Importer;
 		title?: string;
 		hint?: string;
-		/** `band` is a wide strip, `rail` fits a sidebar, `stage` is the big empty-library and import-page zone. */
-		variant?: 'band' | 'rail' | 'stage';
+		/** `band` is a wide strip, `stage` is the big empty-library and import-page zone. */
+		variant?: 'band' | 'stage';
 		/** Shows Add a folder beside Choose videos. */
 		onaddfolder?: () => void;
 		children?: Snippet;
@@ -73,11 +73,6 @@
 	.title { font-weight: 600; }
 	.hint { color: var(--ink-soft); font-size: 13px; }
 	.controls { display: flex; gap: 8px; flex: none; }
-	.rail { padding: 12px; }
-	.rail .target { flex-direction: column; align-items: stretch; gap: 10px; }
-	.rail .title { font-size: 13px; }
-	.rail .hint { font-size: 12px; }
-	.rail .controls .btn { flex: 1; justify-content: center; }
 	.stage { padding: 40px 32px; gap: 20px; }
 	.stage .target { flex-direction: column; text-align: center; gap: 18px; }
 	.stage .title { font-size: 20px; }

@@ -5,26 +5,25 @@
 	import type { FootageView } from '$lib/server/footage';
 
 	/** The library folder and the footage clipper reads in place: folders, single files, and Rescan. */
-	let { view, variant = 'full' }: { view: FootageView; variant?: 'full' | 'rail' } = $props();
+	let { view }: { view: FootageView } = $props();
 
 	const empty = $derived(view.footage.folders.length === 0 && view.footage.files.length === 0);
 	const form = $derived(page.form as { error?: string; notice?: string } | null);
-	const short = (path: string) => (variant === 'rail' ? path.replace(/^\/Users\/[^/]+/, '~') : path);
 </script>
 
-<section class="footage {variant}" data-testid="footage">
+<section class="footage" data-testid="footage">
 	<div class="where">
 		<span class="label">Library</span>
-		<span class="mono path" title={view.library.root}>{short(view.library.root)}</span>
+		<span class="mono path" title={view.library.root}>{view.library.root}</span>
 		<button class="btn small" onclick={() => browse('useLibrary')}>Change</button>
 	</div>
-	{#if view.library.pinned && variant === 'full'}
+	{#if view.library.pinned}
 		<p class="faint note">Set by <code>CLIPPER_LIBRARY</code>, so a change here lasts until clipper restarts.</p>
 	{/if}
 
 	<header>
 		<h2>Footage</h2>
-		{#if variant === 'full'}<span class="soft">Read in place, never changed.</span>{/if}
+		<span class="soft">Read in place, never changed.</span>
 		<span class="spacer"></span>
 		<button class="btn small" onclick={() => browse('addFolder')}>Add folder</button>
 		<button class="btn small" onclick={() => browse('addFile')}>Add file</button>
@@ -36,7 +35,7 @@
 		{#each view.footage.folders as f (f.id)}
 			<li data-folder={f.id}>
 				<span class="kind faint">Folder</span>
-				<span class="mono path" title={f.path}>{short(f.path)}</span>
+				<span class="mono path" title={f.path}>{f.path}</span>
 				<span class="soft count">{f.files} {f.files === 1 ? 'file' : 'files'}</span>
 				{#if !f.found}<span class="missing">not found</span>{/if}
 				<form method="POST" action="/?/removeFolder" use:enhance>
@@ -48,7 +47,7 @@
 		{#each view.footage.files as file (file.id)}
 			<li data-file={file.id}>
 				<span class="kind faint">File</span>
-				<span class="mono path" title={file.path}>{short(file.path)}</span>
+				<span class="mono path" title={file.path}>{file.path}</span>
 				{#if file.missing}<span class="missing">missing</span>{/if}
 				<form method="POST" action="/?/removeFile" use:enhance>
 					<input type="hidden" name="sourceId" value={file.id} />
@@ -88,11 +87,4 @@
 	.count { font-size: 12px; white-space: nowrap; }
 	.missing { color: var(--danger); font-size: 12px; white-space: nowrap; }
 	.notice { padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--raised); }
-	.rail { font-size: 12px; gap: 6px; }
-	.rail header { flex-wrap: wrap; gap: 6px; }
-	.rail h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-soft); width: 100%; }
-	.rail .spacer { display: none; }
-	.rail .kind { display: none; }
-	.rail li { min-height: 30px; gap: 6px; }
-	.rail .count { color: var(--ink-faint); }
 </style>
