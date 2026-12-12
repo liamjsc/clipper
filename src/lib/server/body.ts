@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { ACTIONS, type Action } from '../domain.ts';
 import { round3 } from '../timecode.ts';
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -22,4 +23,17 @@ export function optionalId(value: unknown): number | null {
 	const n = Number(value);
 	if (!Number.isInteger(n) || n <= 0) error(400, 'Bad id');
 	return n;
+}
+
+export type TagInput = { id: number | null; action: Action; points: number | null; playerId: number | null };
+
+/** A tag to add. Undo restores a removed tag with its old id, points, and player. */
+export function parseTag(body: Record<string, unknown>): TagInput {
+	const action = body.action as Action;
+	if (!ACTIONS.includes(action)) error(400, 'Unknown action');
+	const points = body.points ?? null;
+	if (points !== null && !(action === 'score' && (points === 2 || points === 3))) {
+		error(400, 'Points are 2 or 3, on a score');
+	}
+	return { id: optionalId(body.id), action, points, playerId: optionalId(body.playerId) };
 }

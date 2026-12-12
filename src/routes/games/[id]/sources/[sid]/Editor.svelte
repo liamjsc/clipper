@@ -11,6 +11,7 @@
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
 	import { promptAfter, promptKey, tagLabel, type Prompt, type TagPatch } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
+	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -88,37 +89,122 @@
 		note = { text, tone, marks };
 	}
 
-	async function api(method: string, url: string, body?: unknown) {
+	async function call(method: string, url: string, body?: unknown) {
 		const res = await fetch(url, {
 			method,
 			headers: body ? { 'content-type': 'application/json' } : undefined,
 			body: body ? JSON.stringify(body) : undefined
 		});
-		if (!res.ok) {
-			say(`Not saved: ${(await res.json().catch(() => null))?.message ?? res.status}`, 'error');
-			return null;
-		}
+		if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? `HTTP ${res.status}`);
 		return res.status === 204 ? {} : res.json();
 	}
+
+	async function api(method: string, url: string, body?: unknown) {
+		try {
+			return await call(method, url, body);
+		} catch (e) {
+			say(`Not saved: ${(e as Error).message}`, 'error');
+			return null;
+		}
+	}
+
+	/** The editor state an undo puts back, besides the rows on the server. */
+	type View = { marks: Marks; selected: number | null; lastSaved: number | null };
+	type Requests = { undo: () => Promise<unknown>; redo: () => Promise<unknown> };
+
+	let history = $state.raw<History>(emptyHistory());
+	let stepping = Promise.resolve();
+	let dragFrom: View | null = null;
+
+	const view = (): View => ({ marks, selected, lastSaved });
+	function show(v: View) {
+		marks = v.marks;
+		selected = v.selected;
+		lastSaved = v.lastSaved;
+	}
+
+	/** Records an action: `views` is the editor state before and after it, `server` the requests that reverse and replay its writes. */
+	function commit(label: string, views: { before: View; after: View } | null, server?: Requests) {
+		history = record(history, {
+			label,
+			undo: async () => {
+				if (server) await server.undo().then(() => invalidateAll());
+				if (views) show(views.before);
+			},
+			redo: async () => {
+				if (server) await server.redo().then(() => invalidateAll());
+				if (views) show(views.after);
+			}
+		});
+	}
+
+	function setMarks(next: Marks, label: string) {
+		if (next.in === marks.in && next.out === marks.out) return;
+		const before = view();
+		marks = next;
+		commit(label, { before, after: view() });
+	}
+
+	function step(direction: 'undo' | 'redo') {
+		stepping = stepping.then(async () => {
+			const next = direction === 'undo' ? undo(history) : redo(history);
+			if (!next) {
+				say(`Nothing to ${direction}.`, 'hint');
+				return;
+			}
+			history = next.history;
+			try {
+				await next.entry[direction]();
+				say(`${direction === 'undo' ? 'Undid' : 'Redid'}: ${next.entry.label}`);
+			} catch (e) {
+				history = emptyHistory();
+				await invalidateAll();
+				say(`Could not ${direction} ${next.entry.label}: ${(e as Error).message}. Undo history cleared.`, 'error');
+			}
+		});
+	}
+
+	type TagRow = ClipRow['tags'][number];
+	const findTag = (id: number) => data.clips.flatMap((c) => c.tags).find((t) => t.id === id);
+	const tagBody = (t: Pick<TagRow, 'id' | 'action' | 'points' | 'playerId'>) => ({
+		id: t.id,
+		action: t.action,
+		points: t.points,
+		playerId: t.playerId
+	});
 
 	async function save() {
 		if (!isRange(marks)) {
 			say(marks.in === null ? 'Mark an in (I) and an out (O) first.' : 'Mark an out (O) first.', 'error');
 			return;
 		}
-		const editing = selected;
+		const before = view();
+		const old = data.clips.find((c) => c.id === selected);
 		const span = { inS: frameStart(marks.in, fps), outS: frameStart(marks.out, fps) };
-		const clip = editing
-			? await api('PATCH', `/api/clips/${editing}`, span)
+		const clip = old
+			? await api('PATCH', `/api/clips/${old.id}`, span)
 			: await api('POST', '/api/clips', { sourceId: source.id, ...span });
 		if (!clip) return;
 		lastSaved = clip.id;
 		selected = null;
 		marks = NO_MARKS;
-		if (!editing) flash = clip.id;
+		if (!old) flash = clip.id;
+		const views = { before, after: view() };
 		await invalidateAll();
 		const n = numberOf(clip.id);
-		say(editing ? `Clip ${n} updated.` : `Clip ${n} saved. Tag it: S A B T R V F`);
+		if (old) {
+			const was = { inS: old.inS, outS: old.outS };
+			commit(`update clip ${n}`, views, {
+				undo: () => call('PATCH', `/api/clips/${old.id}`, was),
+				redo: () => call('PATCH', `/api/clips/${old.id}`, span)
+			});
+		} else {
+			commit(`save clip ${n}`, views, {
+				undo: () => call('DELETE', `/api/clips/${clip.id}`),
+				redo: () => call('POST', '/api/clips', { id: clip.id, sourceId: source.id, ...span })
+			});
+		}
+		say(old ? `Clip ${n} updated.` : `Clip ${n} saved. Tag it: S A B T R V F`);
 	}
 
 	function select(clip: ClipRow) {
@@ -146,25 +232,51 @@
 		marks = NO_MARKS;
 	}
 
+	function clear() {
+		if (selected === null && marks.in === null && marks.out === null) return;
+		const before = view();
+		deselect();
+		commit('clear marks', { before, after: view() });
+	}
+
 	async function remove() {
 		const clip = data.clips.find((c) => c.id === selected);
 		if (!clip) return;
-		if (!confirm(`Delete clip ${data.clips.indexOf(clip) + 1}?`)) return;
+		const n = numberOf(clip.id);
+		if (!confirm(`Delete clip ${n}?`)) return;
+		const before = view();
 		if (!(await api('DELETE', `/api/clips/${clip.id}`))) return;
 		if (lastSaved === clip.id) lastSaved = null;
 		deselect();
+		const views = { before, after: view() };
 		await invalidateAll();
+		const { id, sourceId, inS, outS, note: clipNote, tags } = clip;
+		commit(`delete clip ${n}`, views, {
+			undo: () => call('POST', '/api/clips', { id, sourceId, inS, outS, note: clipNote, tags: tags.map(tagBody) }),
+			redo: () => call('DELETE', `/api/clips/${id}`)
+		});
+		say(`Clip ${n} deleted.`);
 	}
 
 	async function addTag(action: Action) {
-		if (tagTarget === null || targetIndex === -1) {
+		const clipId = tagTarget;
+		if (clipId === null || targetIndex === -1) {
 			say('Save or select a clip first, then tag it.', 'error');
 			return;
 		}
-		const tag = await api('POST', `/api/clips/${tagTarget}/tags`, { action });
+		const tag = await api('POST', `/api/clips/${clipId}/tags`, { action });
 		if (!tag) return;
 		prompt = promptAfter(action, tag.id);
 		await invalidateAll();
+		let last = tagBody(tag);
+		commit(`tag ${ACTION_LABELS[action]} on clip ${numberOf(clipId)}`, null, {
+			undo: () => {
+				last = tagBody(findTag(tag.id) ?? last);
+				if (prompt.kind !== 'idle' && prompt.tagId === tag.id) prompt = { kind: 'idle' };
+				return call('DELETE', `/api/tags/${tag.id}`);
+			},
+			redo: () => call('POST', `/api/clips/${clipId}/tags`, last)
+		});
 	}
 
 	async function patchTag(tagId: number, patch: TagPatch) {
@@ -172,8 +284,15 @@
 	}
 
 	async function removeTag(tagId: number) {
+		const tag = findTag(tagId);
+		if (!tag) return;
 		if (prompt.kind !== 'idle' && prompt.tagId === tagId) prompt = { kind: 'idle' };
-		if (await api('DELETE', `/api/tags/${tagId}`)) await invalidateAll();
+		if (!(await api('DELETE', `/api/tags/${tagId}`))) return;
+		await invalidateAll();
+		commit(`remove ${tagLabel(tag)} from clip ${numberOf(tag.clipId)}`, null, {
+			undo: () => call('POST', `/api/clips/${tag.clipId}/tags`, tagBody(tag)),
+			redo: () => call('DELETE', `/api/tags/${tagId}`)
+		});
 	}
 
 	async function addPlayer(e: SubmitEvent) {
@@ -193,8 +312,9 @@
 
 	function nudgeMark(delta: number) {
 		const result = nudge(marks, player.frame, delta, player.frames);
-		marks = result.marks;
-		if (result.moved) player.seek(result.marks[result.moved] ?? player.frame);
+		if (!result.moved) return;
+		setMarks(result.marks, `nudge ${result.moved}`);
+		player.seek(result.marks[result.moved] ?? player.frame);
 	}
 
 	const keys: Record<string, (e: KeyboardEvent) => void> = {
@@ -206,10 +326,10 @@
 		ArrowRight: (e) => player.step(e.shiftKey ? second : 1),
 		ArrowUp: () => player.step(10 * second),
 		ArrowDown: () => player.step(-10 * second),
-		i: () => (marks = markIn(marks, player.frame)),
-		o: () => (marks = markOut(marks, player.frame, fps)),
+		i: () => setMarks(markIn(marks, player.frame), 'set in'),
+		o: () => setMarks(markOut(marks, player.frame, fps), 'set out'),
 		Enter: () => void save(),
-		Escape: () => (prompt.kind !== 'idle' ? (prompt = { kind: 'idle' }) : deselect()),
+		Escape: () => (prompt.kind !== 'idle' ? (prompt = { kind: 'idle' }) : clear()),
 		'[': () => nudgeMark(-1),
 		']': () => nudgeMark(1),
 		Delete: () => void remove(),
@@ -218,12 +338,19 @@
 	};
 
 	function onkeydown(e: KeyboardEvent) {
+		const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]') !== null;
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
+			if (typing) return;
+			e.preventDefault();
+			step(e.shiftKey ? 'redo' : 'undo');
+			return;
+		}
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		if (adding && e.key === 'Escape') {
 			adding = false;
 			return;
 		}
-		if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]')) return;
+		if (typing) return;
 		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 		if (prompt.kind !== 'idle' && key !== 'Escape' && key !== '+') {
 			const result = promptKey(prompt, key, hotkeys);
@@ -303,7 +430,15 @@
 					if (clip) select(clip);
 				}}
 				onmark={(which, frame) => {
+					dragFrom ??= view();
 					marks = which === 'in' ? markIn(marks, frame) : markOut(marks, frame, fps);
+				}}
+				onmarkend={(which) => {
+					const before = dragFrom;
+					dragFrom = null;
+					if (before && (before.marks.in !== marks.in || before.marks.out !== marks.out)) {
+						commit(`move ${which}`, { before, after: view() });
+					}
 				}}
 			/>
 
@@ -323,6 +458,8 @@
 				<li><kbd>1</kbd>–<kbd>0</kbd> player</li>
 				<li><kbd>+</kbd> new player</li>
 				<li><kbd>Del</kbd> delete clip</li>
+				<li><kbd>⌘</kbd><kbd>Z</kbd> undo</li>
+				<li><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Z</kbd> redo</li>
 			</ul>
 		{:else}
 			<div class="waiting">

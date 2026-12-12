@@ -1,15 +1,16 @@
 import { error, json } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { ACTIONS, type Action } from '$lib/domain';
-import { readJson } from '$lib/server/body';
-import { clips, clipTags, db } from '$lib/server/db/index';
+import { parseTag, readJson } from '$lib/server/body';
+import { clips, clipTags, db, players } from '$lib/server/db/index';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ params, request }) => {
 	const clip = db().select({ id: clips.id }).from(clips).where(eq(clips.id, Number(params.id))).get();
 	if (!clip) error(404, 'No such clip');
-	const { action } = await readJson(request);
-	if (!ACTIONS.includes(action as Action)) error(400, 'Unknown action');
-	const tag = db().insert(clipTags).values({ clipId: clip.id, action: action as Action }).returning().get();
-	return json(tag, { status: 201 });
+	const { id, ...tag } = parseTag(await readJson(request));
+	if (id && db().select({ id: clipTags.id }).from(clipTags).where(eq(clipTags.id, id)).get()) error(409, 'That tag already exists');
+	if (tag.playerId && !db().select({ id: players.id }).from(players).where(eq(players.id, tag.playerId)).get()) {
+		error(404, 'No such player');
+	}
+	return json(db().insert(clipTags).values({ id: id ?? undefined, clipId: clip.id, ...tag }).returning().get(), { status: 201 });
 };

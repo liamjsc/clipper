@@ -17,7 +17,8 @@
 		selected,
 		flash,
 		onselect,
-		onmark
+		onmark,
+		onmarkend
 	}: {
 		player: Player;
 		durationS: number;
@@ -28,6 +29,7 @@
 		flash: number | null;
 		onselect: (id: number) => void;
 		onmark: (which: 'in' | 'out', frame: number) => void;
+		onmarkend: (which: 'in' | 'out') => void;
 	} = $props();
 
 	const STRIP_H = 64;
@@ -139,6 +141,7 @@
 			apply();
 		}
 		if (drag === 'playhead') player.endScrub();
+		else onmarkend(drag);
 		drag = null;
 	}
 </script>
