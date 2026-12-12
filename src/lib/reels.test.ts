@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatLength } from './format.ts';
 import {
 	ALL_CLIPS,
 	matchClips,
@@ -12,6 +13,8 @@ import {
 	reelLines,
 	reelName,
 	reelSlug,
+	reelSpecOf,
+	sameSpec,
 	DEFAULT_SPEC,
 	type ReelCandidate,
 	type ReelTag
@@ -237,5 +240,23 @@ describe('parseReelSpec', () => {
 		expect(parseReelSpec({ audio: 'music' })).toEqual({ error: 'Audio is original or none' });
 		expect(parseReelSpec({ filter: { sessionIds: ['1'] } })).toEqual({ error: 'sessionIds must be a list of ids' });
 		expect(parseReelSpec({ filter: { actionKeys: ['steal'] } })).toEqual({ error: 'actionKeys must be a list of letters' });
+	});
+});
+
+describe('sameSpec', () => {
+	it('ignores the order chips were picked in, and sees any setting change', () => {
+		const a = { ...DEFAULT_SPEC, filter: { ...ALL_CLIPS, playerIds: [11, 8] } };
+		const saved = { ...reelSpecOf(a), id: 3, name: 'Andrew & Ben highlights', status: 'ready' };
+		expect(sameSpec({ ...a, filter: { ...a.filter, playerIds: [8, 11] } }, reelSpecOf(saved))).toBe(true);
+		expect(sameSpec({ ...a, padAfterS: 2 }, a)).toBe(false);
+		expect(sameSpec({ ...a, filter: { ...a.filter, excludeClipIds: [4] } }, a)).toBe(false);
+	});
+});
+
+describe('formatLength', () => {
+	it('reads like a player’s clock', () => {
+		expect(formatLength(26.43)).toBe('0:26');
+		expect(formatLength(112)).toBe('1:52');
+		expect(formatLength(3723)).toBe('1:02:03');
 	});
 });

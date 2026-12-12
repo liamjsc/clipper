@@ -9,6 +9,7 @@
 
 	const nav = [
 		{ href: '/', label: 'Library' },
+		{ href: '/highlights', label: 'Highlights' },
 		{ href: '/players', label: 'Players' }
 	];
 	const current = (href: string) =>
@@ -38,7 +39,7 @@
 			<a href={item.href} class:on={current(item.href)}>{item.label}</a>
 		{/each}
 	</nav>
-	{#if !inEditor && page.url.pathname !== '/players'}
+	{#if !inEditor && page.url.pathname !== '/players' && page.url.pathname !== '/highlights'}
 		<div class="switch" role="group" aria-label="Library layout" data-testid="ui-switch">
 			<span class="faint">Layout</span>
 			{#each Object.entries(DIRECTIONS) as [key, label] (key)}

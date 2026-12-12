@@ -292,3 +292,37 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 		audio: audio as ReelAudio
 	};
 }
+
+/** The spec a saved reel renders with. */
+export function reelSpecOf(r: ReelSpec): ReelSpec {
+	return {
+		filter: { ...r.filter },
+		padBeforeS: r.padBeforeS,
+		padAfterS: r.padAfterS,
+		order: r.order,
+		titleCard: r.titleCard,
+		captions: r.captions,
+		audio: r.audio
+	};
+}
+
+/** True when two specs render the same reel, whatever order their chips were picked in. */
+export function sameSpec(a: ReelSpec, b: ReelSpec): boolean {
+	const norm = (s: ReelSpec) => {
+		const sorted = <T>(xs: readonly T[]) => [...xs].sort();
+		const f = s.filter;
+		return JSON.stringify([
+			sorted(f.sessionIds),
+			sorted(f.playerIds),
+			sorted(f.actionKeys),
+			sorted(f.excludeClipIds),
+			s.padBeforeS,
+			s.padAfterS,
+			s.order,
+			s.titleCard,
+			s.captions,
+			s.audio
+		]);
+	};
+	return norm(a) === norm(b);
+}

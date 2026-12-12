@@ -1,0 +1,36 @@
+import { desc, eq } from 'drizzle-orm';
+import { firstName } from '$lib/clips';
+import { ALL_CLIPS, DEFAULT_SPEC, reelSpecOf, type ReelSpec } from '$lib/reels';
+import { db, reels, sessions } from '$lib/server/db/index';
+import { known, listReels, previewReel, reelCandidates } from '$lib/server/reels';
+import type { PageServerLoad } from './$types';
+
+/**
+ * `?reel=<id>` opens a saved reel. `?session=<id>` and `?player=<id>` (each repeatable) start a
+ * new one with those chips picked, which is how the session and player buttons link here.
+ */
+export const load: PageServerLoad = async ({ url }) => {
+	const ids = (key: string) => url.searchParams.getAll(key).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+	const reel = ids('reel').length ? db().select().from(reels).where(eq(reels.id, ids('reel')[0])).get() : undefined;
+	const spec: ReelSpec = reel ? reelSpecOf(reel) : { ...DEFAULT_SPEC, filter: { ...ALL_CLIPS, sessionIds: ids('session'), playerIds: ids('player') } };
+
+	const candidates = await reelCandidates();
+	const clipsWith = (has: (t: (typeof candidates)[number]['tags'][number]) => boolean) => candidates.filter((c) => c.tags.some(has)).length;
+	const k = known();
+	return {
+		sessions: db()
+			.select({ id: sessions.id, name: sessions.name, startsAt: sessions.startsAt })
+			.from(sessions)
+			.orderBy(desc(sessions.startsAt))
+			.all()
+			.map((s) => ({ ...s, clips: candidates.filter((c) => c.sessionId === s.id).length })),
+		players: k.players.map((p) => ({ ...p, first: firstName(p.name), clips: clipsWith((t) => t.playerId === p.id) })),
+		actions: k.actions.map((a) => ({ ...a, clips: clipsWith((t) => t.actionKey === a.key) })),
+		total: candidates.length,
+		spec,
+		name: reel?.name ?? '',
+		current: reel?.id ?? null,
+		preview: await previewReel(spec),
+		reels: listReels()
+	};
+};

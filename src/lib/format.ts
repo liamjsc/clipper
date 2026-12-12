@@ -29,3 +29,12 @@ export function formatWhen(iso: string): string {
 		minute: '2-digit'
 	});
 }
+
+/** A video's length as a player shows it: "0:26", "1:52", "1:02:03". */
+export function formatLength(seconds: number): string {
+	const whole = Math.max(0, Math.round(seconds));
+	const h = Math.floor(whole / 3600);
+	const m = Math.floor((whole % 3600) / 60);
+	const s = String(whole % 60).padStart(2, '0');
+	return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
