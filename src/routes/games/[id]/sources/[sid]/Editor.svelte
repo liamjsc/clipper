@@ -4,12 +4,12 @@
 	import { untrack } from 'svelte';
 	import { assignLanes } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
-	import { ACTION_KEYS, ACTION_LABELS, PLAYER_HOTKEYS, type Action } from '$lib/domain';
+	import { PLAYER_HOTKEYS } from '$lib/domain';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
-	import { promptAfter, promptKey, tagLabel, type Prompt, type TagPatch } from '$lib/tags';
+	import { promptKey, tagLabel, type Prompt } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
 	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
 	import type { PageData } from './$types';
@@ -30,6 +30,9 @@
 	let adding = $state(false);
 
 	type ClipRow = (typeof data.clips)[number];
+	type ActionRow = (typeof data.actions)[number];
+	const actionByKey = $derived(new Map(data.actions.map((a) => [a.key, a])));
+	const actionKeys = $derived(data.actions.map((a) => a.key.toUpperCase()).join(' '));
 	const tagTarget = $derived(selected ?? lastSaved);
 	const targetIndex = $derived(data.clips.findIndex((c) => c.id === tagTarget));
 	const hotkeys = $derived(new Map(data.players.filter((p) => p.hotkey).map((p) => [p.hotkey!, p.id])));
@@ -166,9 +169,9 @@
 
 	type TagRow = ClipRow['tags'][number];
 	const findTag = (id: number) => data.clips.flatMap((c) => c.tags).find((t) => t.id === id);
-	const tagBody = (t: Pick<TagRow, 'id' | 'action' | 'points' | 'playerId'>) => ({
+	const tagBody = (t: Pick<TagRow, 'id' | 'actionId' | 'points' | 'playerId'>) => ({
 		id: t.id,
-		action: t.action,
+		actionId: t.actionId,
 		points: t.points,
 		playerId: t.playerId
 	});
@@ -204,7 +207,7 @@
 				redo: () => call('POST', '/api/clips', { id: clip.id, sourceId: source.id, ...span })
 			});
 		}
-		say(old ? `Clip ${n} updated.` : `Clip ${n} saved. Tag it: S A B T R V F`);
+		say(old ? `Clip ${n} updated.` : `Clip ${n} saved. Tag it: ${actionKeys}`);
 	}
 
 	function select(clip: ClipRow) {
@@ -258,18 +261,18 @@
 		say(`Clip ${n} deleted.`);
 	}
 
-	async function addTag(action: Action) {
+	async function addTag(action: ActionRow) {
 		const clipId = tagTarget;
 		if (clipId === null || targetIndex === -1) {
 			say('Save or select a clip first, then tag it.', 'error');
 			return;
 		}
-		const tag = await api('POST', `/api/clips/${clipId}/tags`, { action });
+		const tag = await api('POST', `/api/clips/${clipId}/tags`, { actionId: action.id });
 		if (!tag) return;
-		prompt = promptAfter(action, tag.id);
+		prompt = { kind: 'player', tagId: tag.id };
 		await invalidateAll();
 		let last = tagBody(tag);
-		commit(`tag ${ACTION_LABELS[action]} on clip ${numberOf(clipId)}`, null, {
+		commit(`tag ${action.label} on clip ${numberOf(clipId)}`, null, {
 			undo: () => {
 				last = tagBody(findTag(tag.id) ?? last);
 				if (prompt.kind !== 'idle' && prompt.tagId === tag.id) prompt = { kind: 'idle' };
@@ -279,8 +282,8 @@
 		});
 	}
 
-	async function patchTag(tagId: number, patch: TagPatch) {
-		if (await api('PATCH', `/api/tags/${tagId}`, patch)) await invalidateAll();
+	async function patchTag(tagId: number, playerId: number) {
+		if (await api('PATCH', `/api/tags/${tagId}`, { playerId })) await invalidateAll();
 	}
 
 	async function removeTag(tagId: number) {
@@ -302,7 +305,7 @@
 		if (!created) return;
 		adding = false;
 		if (prompt.kind !== 'idle') {
-			await patchTag(prompt.tagId, { playerId: created.id });
+			await patchTag(prompt.tagId, created.id);
 			prompt = { kind: 'idle' };
 		}
 		await invalidateAll();
@@ -355,16 +358,13 @@
 		if (prompt.kind !== 'idle' && key !== 'Escape' && key !== '+') {
 			const result = promptKey(prompt, key, hotkeys);
 			prompt = result.next;
-			if (result.patch) {
-				const { tagId, ...patch } = result.patch;
-				void patchTag(tagId, patch);
-			}
+			if (result.patch) void patchTag(result.patch.tagId, result.patch.playerId);
 			if (result.consumed) {
 				e.preventDefault();
 				return;
 			}
 		}
-		const action = ACTION_KEYS[key];
+		const action = actionByKey.get(key);
 		if (action && !e.repeat) {
 			e.preventDefault();
 			void addTag(action);
@@ -454,7 +454,7 @@
 				<li><kbd>[</kbd><kbd>]</kbd> nudge mark</li>
 				<li><kbd>Enter</kbd> save clip</li>
 				<li><kbd>Esc</kbd> clear</li>
-				<li><kbd>S</kbd><kbd>A</kbd><kbd>B</kbd><kbd>T</kbd><kbd>R</kbd><kbd>V</kbd><kbd>F</kbd> tag</li>
+				<li>{#each data.actions as a (a.id)}<kbd>{a.key.toUpperCase()}</kbd>{/each} tag</li>
 				<li><kbd>1</kbd>–<kbd>0</kbd> player</li>
 				<li><kbd>+</kbd> new player</li>
 				<li><kbd>Del</kbd> delete clip</li>
@@ -485,14 +485,9 @@
 		{#if prompt.kind !== 'idle' && promptTag}
 			<div class="prompt" data-testid="prompt">
 				<p>
-					<strong>{ACTION_LABELS[promptTag.action]}</strong>
-					{prompt.kind === 'points' ? 'points? 2 or 3, or a player' : 'by which player?'}
+					<strong>{promptTag.actionLabel}</strong> by which player?
 				</p>
 				<ul class="keys">
-					{#if prompt.kind === 'points'}
-						<li><kbd>2</kbd> 2 pts</li>
-						<li><kbd>3</kbd> 3 pts</li>
-					{/if}
 					{#each keyed as p (p.id)}
 						<li><kbd>{p.hotkey}</kbd> {p.name}</li>
 					{/each}
@@ -506,7 +501,6 @@
 			<form class="quick" onsubmit={addPlayer}>
 				<p class="soft">New player</p>
 				<input class="field" name="name" placeholder="Name" required use:focus />
-				<input class="field num" name="number" placeholder="#" />
 				<select class="field" name="hotkey" value={freeHotkey} aria-label="Hotkey">
 					<option value="">no key</option>
 					{#each PLAYER_HOTKEYS as k (k)}
@@ -537,7 +531,7 @@
 					{#if clip.tags.length}
 						<div class="chips">
 							{#each clip.tags as tag (tag.id)}
-								<span class="chip" class:score={tag.action === 'score'} class:pending={prompt.kind !== 'idle' && prompt.tagId === tag.id}>
+								<span class="chip" class:pending={prompt.kind !== 'idle' && prompt.tagId === tag.id}>
 									{tagLabel(tag)}
 									<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
 								</span>
@@ -684,5 +678,4 @@
 	}
 	.quick p { width: 100%; font-size: 12px; }
 	.quick input[name='name'] { flex: 1; min-width: 120px; }
-	.quick .num { width: 52px; }
 </style>

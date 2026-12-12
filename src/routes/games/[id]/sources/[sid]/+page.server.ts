@@ -1,9 +1,9 @@
 import { error } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { SpriteIndex } from '$lib/ffmpeg';
-import { db, games, players, sources as sourcesTable } from '$lib/server/db/index';
+import { actions, db, games, players, sources as sourcesTable } from '$lib/server/db/index';
 import { pump } from '$lib/server/jobs';
 import { gameClips, gameSources } from '$lib/server/queries';
 import type { PageServerLoad } from './$types';
@@ -41,6 +41,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		})),
 		sprite,
 		clips: gameClips(game.id, sources.map((s) => s.id)),
-		players: db().select().from(players).all()
+		players: db().select().from(players).all(),
+		actions: db().select().from(actions).orderBy(asc(actions.sort), asc(actions.id)).all()
 	};
 };

@@ -17,7 +17,7 @@ export function exportFolder(game: { date: string; name: string }): string {
 }
 
 function tagSlug(t: TagLike): string {
-	const head = t.action === 'score' && t.points ? `score${t.points}` : t.action;
+	const head = `${slug(t.actionLabel)}${t.points ?? ''}`;
 	return t.playerName ? `${head}-${slug(t.playerName)}` : head;
 }
 

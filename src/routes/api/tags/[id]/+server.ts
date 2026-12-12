@@ -12,22 +12,11 @@ function find(id: string) {
 
 export const PATCH: RequestHandler = async ({ params, request }) => {
 	const tag = find(params.id);
-	const body = await readJson(request);
-	const patch: { points?: number | null; playerId?: number | null } = {};
-	if ('points' in body) {
-		if (body.points !== null && !(tag.action === 'score' && (body.points === 2 || body.points === 3))) {
-			error(400, 'Points are 2 or 3, on a score');
-		}
-		patch.points = body.points as number | null;
+	const playerId = optionalId((await readJson(request)).playerId);
+	if (playerId && !db().select({ id: players.id }).from(players).where(eq(players.id, playerId)).get()) {
+		error(404, 'No such player');
 	}
-	if ('playerId' in body) {
-		const playerId = optionalId(body.playerId);
-		if (playerId && !db().select({ id: players.id }).from(players).where(eq(players.id, playerId)).get()) {
-			error(404, 'No such player');
-		}
-		patch.playerId = playerId;
-	}
-	return json(db().update(clipTags).set(patch).where(eq(clipTags.id, tag.id)).returning().get());
+	return json(db().update(clipTags).set({ playerId }).where(eq(clipTags.id, tag.id)).returning().get());
 };
 
 export const DELETE: RequestHandler = ({ params }) => {

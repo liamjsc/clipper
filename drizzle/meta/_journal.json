@@ -15,6 +15,13 @@
       "when": 1797065683583,
       "tag": "0001_footage_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797069071494,
+      "tag": "0002_actions_table",
+      "breakpoints": true
     }
   ]
 }

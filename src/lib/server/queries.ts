@@ -1,9 +1,9 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { sortClips } from '../clips.ts';
 import { orderSources } from '../sources.ts';
-import { clips, clipTags, db, players, sources, type Clip, type ClipTag } from './db/index.ts';
+import { actions, clips, clipTags, db, players, sources, type Clip, type ClipTag } from './db/index.ts';
 
-export type TagView = ClipTag & { playerName: string | null };
+export type TagView = ClipTag & { actionLabel: string; playerName: string | null };
 export type ClipView = Clip & { tags: TagView[] };
 
 export function gameSources(gameId: number) {
@@ -14,8 +14,9 @@ export function gameClips(gameId: number, sourceOrder: number[]): ClipView[] {
 	const rows = db().select().from(clips).where(eq(clips.gameId, gameId)).all();
 	const tags = rows.length
 		? db()
-				.select({ tag: clipTags, playerName: players.name })
+				.select({ tag: clipTags, actionLabel: actions.label, playerName: players.name })
 				.from(clipTags)
+				.innerJoin(actions, eq(actions.id, clipTags.actionId))
 				.leftJoin(players, eq(players.id, clipTags.playerId))
 				.where(
 					inArray(
@@ -28,6 +29,6 @@ export function gameClips(gameId: number, sourceOrder: number[]): ClipView[] {
 		: [];
 	return sortClips(rows, sourceOrder).map((c) => ({
 		...c,
-		tags: tags.filter((t) => t.tag.clipId === c.id).map((t) => ({ ...t.tag, playerName: t.playerName }))
+		tags: tags.filter((t) => t.tag.clipId === c.id).map((t) => ({ ...t.tag, actionLabel: t.actionLabel, playerName: t.playerName }))
 	}));
 }

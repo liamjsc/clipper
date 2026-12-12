@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { ACTIONS, EXPORT_MODES, MISSING, PROXY_STATUSES } from '../../domain.ts';
+import { EXPORT_MODES, MISSING, PROXY_STATUSES } from '../../domain.ts';
 
 const id = () => integer('id').primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -13,18 +13,11 @@ export const gyms = sqliteTable('gyms', {
 	name: text('name').notNull()
 });
 
-export const teams = sqliteTable('teams', {
-	id: id(),
-	name: text('name').notNull()
-});
-
 export const games = sqliteTable('games', {
 	id: id(),
 	date: text('date').notNull(),
 	name: text('name').notNull(),
 	gymId: integer('gym_id').references(() => gyms.id, { onDelete: 'set null' }),
-	teamAId: integer('team_a_id').references(() => teams.id, { onDelete: 'set null' }),
-	teamBId: integer('team_b_id').references(() => teams.id, { onDelete: 'set null' }),
 	notes: text('notes')
 });
 
@@ -80,9 +73,15 @@ export const clips = sqliteTable('clips', {
 export const players = sqliteTable('players', {
 	id: id(),
 	name: text('name').notNull(),
-	number: text('number'),
-	teamId: integer('team_id').references(() => teams.id, { onDelete: 'set null' }),
 	hotkey: text('hotkey').unique()
+});
+
+/** What a tag says happened. `key` is the one letter that tags it in the editor. */
+export const actions = sqliteTable('actions', {
+	id: id(),
+	key: text('key').notNull().unique(),
+	label: text('label').notNull(),
+	sort: integer('sort').notNull()
 });
 
 export const clipTags = sqliteTable('clip_tags', {
@@ -90,7 +89,9 @@ export const clipTags = sqliteTable('clip_tags', {
 	clipId: integer('clip_id')
 		.notNull()
 		.references(() => clips.id, { onDelete: 'cascade' }),
-	action: text('action', { enum: ACTIONS }).notNull(),
+	actionId: integer('action_id')
+		.notNull()
+		.references(() => actions.id),
 	playerId: integer('player_id').references(() => players.id, { onDelete: 'set null' }),
 	points: integer('points')
 });
@@ -110,7 +111,7 @@ export type Game = typeof games.$inferSelect;
 export type Source = typeof sources.$inferSelect;
 export type Clip = typeof clips.$inferSelect;
 export type Player = typeof players.$inferSelect;
-export type Team = typeof teams.$inferSelect;
+export type Action = typeof actions.$inferSelect;
 export type Gym = typeof gyms.$inferSelect;
 export type ClipTag = typeof clipTags.$inferSelect;
 export type Export = typeof exports.$inferSelect;

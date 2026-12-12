@@ -10,8 +10,8 @@ describe('exportFolder', () => {
 });
 
 describe('exportFileName', () => {
-	const score = { action: 'score' as const, points: 3, playerName: 'Liam' };
-	const assist = { action: 'assist' as const, points: null, playerName: 'Ben' };
+	const score = { actionLabel: 'Score', points: 3, playerName: 'Liam' };
+	const assist = { actionLabel: 'Assist', points: null, playerName: 'Ben' };
 
 	it('pads the index, uses the game clock, and lists the tags', () => {
 		expect(exportFileName(3, 12, 263.6, [score, assist])).toBe('03-04-23-score3-liam_assist-ben.mp4');
@@ -22,8 +22,8 @@ describe('exportFileName', () => {
 	});
 
 	it('keeps an untagged player and an action with no player readable', () => {
-		expect(exportFileName(1, 1, 5, [{ action: 'block', points: null, playerName: null }])).toBe('01-00-05-block.mp4');
-		expect(exportFileName(1, 1, 5, [{ action: 'score', points: null, playerName: 'José Ñ' }])).toBe('01-00-05-score-jose-n.mp4');
+		expect(exportFileName(1, 1, 5, [{ actionLabel: 'Block', points: null, playerName: null }])).toBe('01-00-05-block.mp4');
+		expect(exportFileName(1, 1, 5, [{ actionLabel: 'Score', points: null, playerName: 'José Ñ' }])).toBe('01-00-05-score-jose-n.mp4');
 	});
 });
 

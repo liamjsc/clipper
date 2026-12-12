@@ -114,7 +114,6 @@ kbd {
 	font-size: 12px;
 	white-space: nowrap;
 }
-.chip.score { border-color: var(--accent); color: var(--accent); }
 
 .banner {
 	padding: 10px 14px;

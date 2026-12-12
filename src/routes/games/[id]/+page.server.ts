@@ -1,6 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { asc, eq } from 'drizzle-orm';
-import { clips, db, exports, games, gyms, teams } from '$lib/server/db/index';
+import { clips, db, exports, games, gyms } from '$lib/server/db/index';
 import { exportFolder } from '$lib/exportName';
 import { library } from '$lib/server/library';
 import { gameClips, gameSources } from '$lib/server/queries';
@@ -22,7 +22,6 @@ export const load: PageServerLoad = ({ params }) => {
 			.where(eq(clips.gameId, game.id))
 			.all(),
 		folder: join(library().clips, exportFolder(game)),
-		teams: db().select().from(teams).orderBy(asc(teams.name)).all(),
 		gyms: db().select().from(gyms).orderBy(asc(gyms.name)).all()
 	};
 };
@@ -40,8 +39,6 @@ export const actions: Actions = {
 			.set({
 				name,
 				date,
-				teamAId: optional(form, 'teamAId'),
-				teamBId: optional(form, 'teamBId'),
 				gymId: optional(form, 'gymId'),
 				notes: String(form.get('notes') ?? '').trim() || null
 			})

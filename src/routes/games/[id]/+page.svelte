@@ -9,7 +9,6 @@
 	let { data, form } = $props();
 
 	const sourceOf = (id: number) => data.sources.find((s) => s.id === id)!;
-	const team = (id: number | null) => data.teams.find((t) => t.id === id)?.name;
 	const gym = $derived(data.gyms.find((g) => g.id === data.game.gymId)?.name);
 
 	let exact = $state(false);
@@ -72,28 +71,11 @@
 	<header>
 		<p class="date">{formatGameDate(data.game.date)}{gym ? ` · ${gym}` : ''}</p>
 		<h1>{data.game.name}</h1>
-		{#if data.game.teamAId || data.game.teamBId}
-			<p class="soft">{team(data.game.teamAId) ?? '?'} vs {team(data.game.teamBId) ?? '?'}</p>
-		{/if}
 	</header>
 
 	<form method="POST" action="?/save" use:enhance={() => async ({ update }) => update({ reset: false })} class="details">
 		<label>Name <input class="field" name="name" value={data.game.name} required /></label>
 		<label>Date <input class="field" type="date" name="date" value={data.game.date} required /></label>
-		<label>
-			Team A
-			<select class="field" name="teamAId" value={data.game.teamAId ? String(data.game.teamAId) : ''}>
-				<option value="">none</option>
-				{#each data.teams as t (t.id)}<option value={String(t.id)}>{t.name}</option>{/each}
-			</select>
-		</label>
-		<label>
-			Team B
-			<select class="field" name="teamBId" value={data.game.teamBId ? String(data.game.teamBId) : ''}>
-				<option value="">none</option>
-				{#each data.teams as t (t.id)}<option value={String(t.id)}>{t.name}</option>{/each}
-			</select>
-		</label>
 		<label>
 			Gym
 			<select class="field" name="gymId" value={data.game.gymId ? String(data.game.gymId) : ''}>
@@ -104,7 +86,7 @@
 		<label class="notes">Notes <textarea class="field" name="notes" rows="2">{data.game.notes ?? ''}</textarea></label>
 		<div class="actions">
 			<button class="btn primary">Save game</button>
-			<a class="soft" href="/players">Add teams and gyms</a>
+			<a class="soft" href="/players">Add gyms</a>
 			{#if form?.error}<span class="err">{form.error}</span>{:else if form?.saved}<span class="ok">Saved</span>{/if}
 		</div>
 	</form>
@@ -147,7 +129,7 @@
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 					<span class="chips">
 						{#each clip.tags as tag (tag.id)}
-							<span class="chip" class:score={tag.action === 'score'}>{tagLabel(tag)}</span>
+							<span class="chip">{tagLabel(tag)}</span>
 						{/each}
 					</span>
 					<span class="spacer"></span>

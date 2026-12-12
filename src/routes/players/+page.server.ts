@@ -1,12 +1,19 @@
 import { fail } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
-import { db, gyms, players, teams } from '$lib/server/db/index';
+import { asc, count, eq, max, ne } from 'drizzle-orm';
+import { parseAction } from '$lib/actions';
+import { actions as actionsTable, clipTags, db, gyms, players } from '$lib/server/db/index';
 import { parsePlayer, savePlayer } from '$lib/server/players';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => ({
 	players: db().select().from(players).orderBy(asc(players.name)).all(),
-	teams: db().select().from(teams).orderBy(asc(teams.name)).all(),
+	actions: db()
+		.select({ id: actionsTable.id, key: actionsTable.key, label: actionsTable.label, tags: count(clipTags.id) })
+		.from(actionsTable)
+		.leftJoin(clipTags, eq(clipTags.actionId, actionsTable.id))
+		.groupBy(actionsTable.id)
+		.orderBy(asc(actionsTable.sort), asc(actionsTable.id))
+		.all(),
 	gyms: db().select().from(gyms).orderBy(asc(gyms.name)).all()
 });
 
@@ -22,17 +29,31 @@ export const actions: Actions = {
 		const id = idOf(await request.formData());
 		if (id) db().delete(players).where(eq(players.id, id)).run();
 	},
-	saveTeam: async ({ request }) => {
+	saveAction: async ({ request }) => {
 		const form = await request.formData();
-		const name = nameOf(form);
-		if (!name) return fail(400, { error: 'A team needs a name.' });
 		const id = idOf(form);
-		if (id) db().update(teams).set({ name }).where(eq(teams.id, id)).run();
-		else db().insert(teams).values({ name }).run();
+		const others = db()
+			.select()
+			.from(actionsTable)
+			.where(id ? ne(actionsTable.id, id) : undefined)
+			.all();
+		const parsed = parseAction(Object.fromEntries(form), others);
+		if ('error' in parsed) return fail(400, { error: parsed.error });
+		if (id) {
+			db().update(actionsTable).set(parsed).where(eq(actionsTable.id, id)).run();
+		} else {
+			const last = db().select({ sort: max(actionsTable.sort) }).from(actionsTable).get()?.sort ?? 0;
+			db().insert(actionsTable).values({ ...parsed, sort: last + 1 }).run();
+		}
 	},
-	deleteTeam: async ({ request }) => {
+	deleteAction: async ({ request }) => {
 		const id = idOf(await request.formData());
-		if (id) db().delete(teams).where(eq(teams.id, id)).run();
+		if (!id) return;
+		const action = db().select().from(actionsTable).where(eq(actionsTable.id, id)).get();
+		if (!action) return;
+		const tags = db().select({ n: count() }).from(clipTags).where(eq(clipTags.actionId, id)).get()?.n ?? 0;
+		if (tags) return fail(400, { error: `${action.label} is on ${tags} ${tags === 1 ? 'tag' : 'tags'}. Remove them from their clips first.` });
+		db().delete(actionsTable).where(eq(actionsTable.id, id)).run();
 	},
 	saveGym: async ({ request }) => {
 		const form = await request.formData();

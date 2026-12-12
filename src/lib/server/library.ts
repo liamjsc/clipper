@@ -2,8 +2,9 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseSettings, startingLibrary } from '../settings.ts';
@@ -34,9 +35,9 @@ export function openLibrary(root: string): Library {
 	const sqlite = new Database(join(root, 'clipper.db'));
 	try {
 		sqlite.pragma('journal_mode = WAL');
-		sqlite.pragma('foreign_keys = ON');
 		const db = drizzle(sqlite, { schema });
-		migrate(db, { migrationsFolder: resolve('drizzle') });
+		migrateSafely(sqlite, db, root);
+		sqlite.pragma('foreign_keys = ON');
 		// A library from before footage folders scanned only raw/. Version 1 marks that raw/ was
 		// added once, so removing it from Footage later sticks.
 		if (sqlite.pragma('user_version', { simple: true }) === 0) {
@@ -50,6 +51,29 @@ export function openLibrary(root: string): Library {
 		sqlite.close();
 		throw e;
 	}
+}
+
+/**
+ * Copies the database to `clipper-before-<when>.db` when a migration is pending, then migrates
+ * with foreign keys off. drizzle runs all migrations in one transaction, where PRAGMA
+ * foreign_keys does nothing, so a migration that rebuilds a table would otherwise fire its
+ * ON DELETE actions. A broken reference afterwards stops the library opening.
+ */
+function migrateSafely(sqlite: Database.Database, db: Db, root: string): void {
+	const migrationsFolder = resolve('drizzle');
+	const newest = readMigrationFiles({ migrationsFolder }).at(-1)?.folderMillis ?? 0;
+	const tracked = sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE name = '__drizzle_migrations'`).get();
+	const applied = tracked
+		? Number((sqlite.prepare('SELECT max(created_at) AS at FROM __drizzle_migrations').get() as { at: number | null }).at ?? 0)
+		: 0;
+	if (tracked && applied < newest) {
+		const backup = join(root, `clipper-before-${newest}.db`);
+		if (!existsSync(backup)) sqlite.prepare('VACUUM INTO ?').run(backup);
+	}
+	sqlite.pragma('foreign_keys = OFF');
+	migrate(db, { migrationsFolder });
+	const broken = sqlite.pragma('foreign_key_check') as unknown[];
+	if (broken.length) throw new Error(`The migration left ${broken.length} broken references in ${root}/clipper.db`);
 }
 
 function readSettingsFile(): string | null {
