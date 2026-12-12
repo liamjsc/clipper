@@ -1,11 +1,13 @@
 import { fail } from '@sveltejs/kit';
 import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { existsSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
+import type { SpriteIndex } from '$lib/ffmpeg';
 import { gameDate } from '$lib/games';
 import { isVideoFile } from '$lib/gopro';
 import { chapterGroups } from '$lib/sources';
-import { clips, db, folders, games, sources } from '$lib/server/db/index';
+import { clips, db, folders, games, sources, type Source } from '$lib/server/db/index';
 import { importFile, importFootage, importSettled, type ImportResult } from '$lib/server/importer';
 import { pump } from '$lib/server/jobs';
 import { checkTools, library, PINNED } from '$lib/server/library';
@@ -17,6 +19,7 @@ export const load: PageServerLoad = async () => {
 	const imported: ImportResult = tools.ffprobe ? await importFootage() : { added: [], failed: [] };
 	const allGames = db().select().from(games).orderBy(desc(games.date), desc(games.id)).all();
 	const allSources = db().select().from(sources).orderBy(asc(sources.recordedAt)).all();
+	const withSprites = await Promise.all(allSources.map(async (s) => ({ ...s, sprite: await spriteOf(s) })));
 	return {
 		library: { root: library().root, pinned: PINNED },
 		tools,
@@ -32,9 +35,16 @@ export const load: PageServerLoad = async () => {
 				.filter((s) => s.folderId === null && s.missing !== 'removed')
 				.map(({ id, path, missing }) => ({ id, path, missing }))
 		},
-		games: allGames.map((g) => ({ ...g, groups: chapterGroups(allSources.filter((s) => s.gameId === g.id)) }))
+		games: allGames.map((g) => ({ ...g, groups: chapterGroups(withSprites.filter((s) => s.gameId === g.id)) }))
 	};
 };
+
+/** The sprite index of a source whose proxy is ready. Its first tile is the row's thumbnail. */
+async function spriteOf(source: Source): Promise<SpriteIndex | null> {
+	if (source.proxyStatus !== 'ready' || !source.thumbsPath) return null;
+	const json = await readFile(source.thumbsPath.replace(/\.jpg$/, '.json'), 'utf8').catch(() => null);
+	return json ? (JSON.parse(json) as SpriteIndex) : null;
+}
 
 /** A path from the folder browser, checked to be the kind of thing the action wants. */
 function chosenPath(form: FormData, want: 'folder' | 'video'): string | null {

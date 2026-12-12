@@ -2,7 +2,9 @@
 	import { applyAction, deserialize, enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import FolderBrowser from '$lib/components/FolderBrowser.svelte';
+	import type { Missing, ProxyStatus } from '$lib/domain';
 	import { formatBytes, formatFps, formatGameDate, formatRecorded } from '$lib/format';
+	import { spriteTile } from '$lib/sprite';
 	import { formatClock } from '$lib/timecode';
 
 	let { data, form } = $props();
@@ -65,6 +67,12 @@
 
 	const percent = (id: number) =>
 		jobs?.running?.kind === 'proxy' && jobs.running.id === id ? Math.floor(jobs.running.fraction * 100) : 0;
+
+	/** What a file's row shows at its right end. Only an `open` row links to the editor. */
+	const ROW_KIND = { ready: 'open', running: 'encoding', failed: 'failed', pending: 'queued' } as const;
+	const rowKind = (s: { missing: Missing | null; proxyStatus: ProxyStatus }) => (s.missing ? 'missing' : ROW_KIND[s.proxyStatus]);
+
+	const THUMB_H = 54;
 </script>
 
 <main class="library">
@@ -174,68 +182,69 @@
 						{group.chapters.length === 1 ? 'chapter' : 'chapters'} · {formatClock(group.durationS)}
 						· {formatRecorded(group.chapters[0].recordedAt)}
 					</p>
-					<table>
-						<thead>
-							<tr>
-								<th>File</th>
-								<th>Chapter</th>
-								<th>Duration</th>
-								<th>Format</th>
-								<th>Size</th>
-								<th>Proxy</th>
-								<th>Game</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each group.chapters as s (s.id)}
-								<tr data-source={s.id}>
-									<td class="mono">
-										{s.fileName}
-										{#if s.missing}
-											<span
-												class="missing"
-												title={s.missing === 'removed' ? 'Its folder or file was removed from Footage. Add it back to use it.' : `Not found at ${s.path}`}
-												>missing</span
-											>
-										{/if}
-									</td>
-									<td class="mono">{s.chapterIndex}</td>
-									<td class="mono">{formatClock(s.durationS)}</td>
-									<td class="mono soft">{s.width}×{s.height} · {formatFps(s.fps)} fps · {s.codec}</td>
-									<td class="mono soft">{formatBytes(s.sizeBytes)}</td>
-									<td class="mono proxy">
-										{#if s.proxyStatus === 'ready'}
-											<a class="btn small" href="/games/{game.id}/sources/{s.id}">Open ▸</a>
-										{:else if s.proxyStatus === 'running'}
-											<span class="bar"><span style:width="{percent(s.id)}%"></span></span>
-											<span class="pct">{percent(s.id)}%</span>
-										{:else if s.proxyStatus === 'failed'}
-											<form method="POST" action="?/retryProxy" use:enhance>
-												<input type="hidden" name="sourceId" value={s.id} />
-												<span class="failed" title={s.error}>failed</span>
-												<button class="btn small">Retry</button>
-											</form>
-										{:else if s.missing}
-											<span class="faint">waiting for the file</span>
-										{:else}
-											<span class="faint">queued</span>
-										{/if}
-									</td>
-									<td>
-										<form method="POST" action="?/moveSource" use:enhance>
+					<ul class="files">
+						{#each group.chapters as s (s.id)}
+							{@const row = rowKind(s)}
+							<li class="file {row}" data-source={s.id}>
+								<span class="thumb">
+									{#if s.sprite}
+										{@const tile = spriteTile(s.sprite, 0, THUMB_H)}
+										<span
+											style:width="{tile.width}px"
+											style:height="{tile.height}px"
+											style:background-image="url(/media/thumbs/{s.id})"
+											style:background-size={tile.size}
+										></span>
+									{/if}
+								</span>
+								<span class="text">
+									{#if row === 'open'}
+										<a class="filename mono" href="/games/{game.id}/sources/{s.id}">{s.fileName}</a>
+									{:else}
+										<span class="filename mono">{s.fileName}</span>
+									{/if}
+									<span class="facts mono soft">
+										Chapter {s.chapterIndex} · {formatClock(s.durationS)} · {s.width}×{s.height} · {formatFps(s.fps)} fps
+										· {s.codec} · {formatBytes(s.sizeBytes)}
+									</span>
+								</span>
+								<span class="status">
+									{#if row === 'open'}
+										<span class="cue">Open ›</span>
+									{:else if row === 'encoding'}
+										<span class="bar"><span style:width="{percent(s.id)}%"></span></span>
+										<span class="mono">{percent(s.id)}%</span>
+									{:else if row === 'failed'}
+										<form method="POST" action="?/retryProxy" use:enhance>
 											<input type="hidden" name="sourceId" value={s.id} />
-											<select class="field" name="gameId" value={String(game.id)} onchange={submit} aria-label="Move to game">
-												{#each data.games as g (g.id)}
-													<option value={String(g.id)}>{g.name}</option>
-												{/each}
-												<option value="new">New game</option>
-											</select>
+											<span class="failed" title={s.error}>failed</span>
+											<button class="btn small">Retry</button>
 										</form>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
+									{:else if row === 'missing'}
+										<span
+											class="missing"
+											title={s.missing === 'removed' ? 'Its folder or file was removed from Footage. Add it back to use it.' : `Not found at ${s.path}`}
+											>missing</span
+										>
+									{:else}
+										<span class="faint">queued</span>
+									{/if}
+								</span>
+								<form method="POST" action="?/moveSource" use:enhance class="move">
+									<input type="hidden" name="sourceId" value={s.id} />
+									<label class="faint">
+										Game
+										<select class="field" name="gameId" value={String(game.id)} onchange={submit} aria-label="Move to game">
+											{#each data.games as g (g.id)}
+												<option value={String(g.id)}>{g.name}</option>
+											{/each}
+											<option value="new">New game</option>
+										</select>
+									</label>
+								</form>
+							</li>
+						{/each}
+					</ul>
 				</div>
 			{/each}
 		</section>
@@ -297,23 +306,56 @@
 	.name:hover { border-color: var(--line-strong); }
 	.group { padding: 8px 12px 12px; }
 	.group-head { font-size: 12px; padding: 4px 0 6px; }
-	table { width: 100%; border-collapse: collapse; }
-	th { text-align: left; font-weight: 500; font-size: 12px; color: var(--ink-faint); padding: 4px 8px; }
-	td { padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
-	td select { max-width: 160px; height: 26px; }
-	.missing { margin-left: 6px; color: var(--danger); font-size: 11px; white-space: nowrap; }
-	.proxy { white-space: nowrap; width: 150px; }
-	.proxy form { display: flex; gap: 6px; align-items: center; }
+	.files { display: grid; gap: 6px; }
+	.file {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 6px 10px 6px 6px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius-sm);
+	}
+	.file.open:has(.filename:hover) {
+		background: var(--raised);
+		border-color: var(--line-strong);
+		box-shadow: inset 3px 0 0 var(--accent);
+	}
+	.file:has(.filename:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+	.thumb {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 96px;
+		height: 54px;
+		border-radius: 4px;
+		background: var(--sunk);
+		overflow: hidden;
+	}
+	.thumb span { display: block; background-repeat: no-repeat; }
+	.file:not(.open) .thumb span { opacity: 0.5; }
+	.text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+	.filename { font-size: 13px; text-decoration: none; outline: none; }
+	.file:not(.open) .filename { color: var(--ink-soft); }
+	.filename::after { content: ''; position: absolute; inset: 0; }
+	.facts { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.status { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 120px; font-size: 12px; }
+	.status form { display: flex; gap: 6px; align-items: center; }
+	.cue { color: var(--ink-soft); font-size: 13px; }
+	.file.open:has(.filename:hover) .cue { color: var(--accent); }
+	/* The link's ::after covers the whole row. Positioned after it, the form sits on top and takes its own clicks. */
+	.move { position: relative; flex: none; }
+	.move label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+	.move select { width: 160px; height: 26px; color: var(--ink); font-size: 12px; }
+	.missing { color: var(--danger); font-size: 12px; white-space: nowrap; }
 	.bar {
 		display: inline-block;
 		width: 80px;
 		height: 6px;
 		border-radius: 3px;
 		background: var(--sunk);
-		vertical-align: middle;
 		overflow: hidden;
 	}
 	.bar span { display: block; height: 100%; background: var(--accent); transition: width 0.9s linear; }
-	.pct { margin-left: 6px; font-size: 12px; }
 	.failed { color: var(--danger); }
 </style>

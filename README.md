@@ -61,7 +61,8 @@ move a file to another game from the Library page.
 
 Each file then gets a scrubbing proxy in the background. The Library shows its progress. On an
 M1 Pro, a 1080p file takes about 4 to 6 seconds per minute of footage, so a 20-minute file is
-ready in under 2 minutes. When a file says **Open**, it's ready to cut.
+ready in under 2 minutes. When a file's row says **Open**, it's ready to cut. Click anywhere on
+the row to open it in the editor.
 
 If a file disappears, for example because its drive is unplugged, clipper marks it missing and
 keeps its clips. It comes back on its own the next time clipper finds the file. Add each game's
