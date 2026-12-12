@@ -33,6 +33,7 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 | `proxy/`, `thumbs/` | Small copies for smooth scrubbing, made by clipper. |
 | `clips/` | Exported clips, one folder per session, named by its date. |
 | `reels/` | Highlight videos, one file each. See Make a highlight. |
+| `music/` | Songs for highlights. See Add a song. |
 | `clipper.db` | Your sessions, clips, tags, and players, and where your footage is. |
 
 Back up or move the library as one thing. **Settings** in the top bar shows every one of these
@@ -226,17 +227,73 @@ on the Players page, opens it with that session or player already picked.
    play the clip as the reel will cut it. Press × to leave a clip out of this reel. It moves to
    **Left out**, where a click puts it back.
 3. Set the padding. Each clip runs this long before and after your marks, 1.5 seconds each by
-   default, which leaves room to cut to music later. **Order** sorts by time, groups by player,
-   or shuffles. A shuffle keeps its order until the clips change.
-4. Name the reel or keep the suggested name, and press **Render**.
+   default, which leaves room for music. **Order** sorts by time, groups by player, or shuffles.
+   A shuffle keeps its order until the clips change.
+4. Give the reel a **Title**, or keep the suggested one. The reel opens with the title over the
+   first clip's first frame, held on a darkened picture for 2 seconds, and then it fades into the
+   clip. **Hold** sets how long: Off, 1.5, 2, or 3 seconds. The title also names the file and the
+   YouTube video.
+5. Pick a song under **Music** if you want one, and press **Render**.
 
 The reel renders in the background, clip by clip, and plays on the page when it is ready. On an
-M1 Pro it renders about 4.5 times faster than it plays, so a 2-minute reel takes about 30
-seconds. It is saved as `reels/<name>-<date>.mp4` in your library, 1080p at 30 frames a second. A reel is
-the padded clips joined end to end, with nothing drawn on them. Set **Audio** to **None** before you
-render to leave the sound out. Footage shot at 60 frames a second plays at 30 in a reel.
+M1 Pro it renders about 4.5 times faster than it plays, so a 2-minute reel takes about 30 seconds.
+It is saved as `reels/<title>-<date>.mp4` in your library, 1080p at 30 frames a second. Apart from
+the opening title, nothing is drawn on the clips. Set **Audio** to **None** before you render to
+leave the clips' own sound out. Footage shot at 60 frames a second plays at 30 in a reel.
 
 A reel keeps the clips and spans it rendered. **Re-render** saves what the page shows into the
 reel and renders it again, so clips marked or tagged since then join it. **New reel** starts
-another reel from the same picks. The **Reels** list opens, plays, reveals, and deletes past reels.
-Deleting a reel deletes its file too.
+another reel from the same picks. The **Reels** list opens, plays, reveals, uploads, and deletes
+past reels. Deleting a reel deletes its file too. A video already on YouTube stays there.
+
+## Add a song
+
+A reel can play a song under its clips. The song starts with the reel, starts again if it ends
+first, and fades out over the reel's last 2 seconds.
+
+1. Under **Music** on the Highlights page, press **Add a song** and choose a file, or drop the file
+   on the Music row. clipper copies it into the library's `music/` folder. You can also put files
+   in that folder yourself. **Settings** shows the folder with **Reveal in Finder**.
+2. Pick the song in the list. ▶ plays it so you can check it.
+3. Set the two volumes. **Music** is the song. **Original** is the clips' own sound under it, 35% at
+   first so the squeaks and the calls stay.
+4. Press **Render** or **Re-render**.
+
+clipper takes `.mp3`, `.m4a`, `.wav`, and `.aac` files. Pick **None** to take the song off.
+
+## Upload to YouTube
+
+clipper uploads a reel to your own YouTube channel. Each Mac connects its own Google account once,
+which takes about ten minutes. Open **Settings**, and follow the steps under **YouTube**:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/projectcreate), create a project,
+   such as "clipper".
+2. Enable the [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com)
+   for it.
+3. Set up the [OAuth consent screen](https://console.cloud.google.com/apis/credentials/consent)
+   with user type External and publishing status Testing. Add each Google account that will
+   upload as a test user.
+4. In [Credentials](https://console.cloud.google.com/apis/credentials), create an OAuth client ID
+   of type **Desktop app**.
+5. Paste its client ID and client secret into Settings, and press **Save**.
+6. Press **Connect**, sign in with one of the test accounts, and allow clipper to upload videos and
+   see your channel. Settings then says "Connected as" your channel.
+
+To upload, press **Upload to YouTube** on a rendered reel in the **Reels** list. Check the title, the
+description, which names the reel's sessions and players, and the privacy, which is **Unlisted**
+unless you change it. Then press **Upload**. The row shows the progress, then the video's link,
+the day it went up, and its privacy on YouTube. If the upload fails, the row says why, and the
+reel's file stays in the `reels/` folder.
+
+Some limits come from Google:
+
+- YouTube keeps every upload from an unverified Google Cloud project private until Google reviews
+  the project. clipper asks for the privacy you pick and shows what YouTube set. If a video comes
+  back private, change it in YouTube Studio.
+- While the consent screen is in Testing, Google ends the sign-in after 7 days. When an upload
+  says the sign-in expired, press **Connect** again in Settings.
+- Each project gets 10,000 quota units a day, which covers about six uploads.
+
+clipper keeps the client ID, the secret, and the sign-in in its settings file,
+`~/Library/Application Support/clipper/settings.json`, readable only by you. **Disconnect** revokes
+clipper's access at Google and forgets the sign-in.

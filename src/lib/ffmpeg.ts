@@ -258,7 +258,7 @@ const MUSIC_FADE_S = 2;
  * over the last 2 seconds, then summed with the clips' sound when the reel has it. The song input
  * loops, so a song shorter than the reel starts again. Each loop of an mp3 leaves a gap in its
  * timestamps, so the song is stamped again by sample count before the cut. The sum is amerge and
- * pan, not amix: with the video copied, amix in ffmpeg 6.1 dropped the reel's last 70 ms of audio.
+ * pan, not amix: with the video copied, amix in ffmpeg 6.1 cut up to 70 ms off the end of the audio.
  */
 function musicGraph(m: ReelMusic, original: boolean): string {
 	const d = m.durationS;

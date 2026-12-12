@@ -16,6 +16,9 @@ Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. P
 | `scripts/make-test-footage.sh` | Writes the barcode test footage into the library's `raw/`. See Test footage. |
 | `node scripts/verify-scrub.mjs <editor url> [--barcode]` | Measures the scrubber in Chrome. See Verify a change. |
 | `node --experimental-strip-types scripts/verify-reel-sync.mjs [dir] [encoder]` | Renders a reel from generated footage and measures audio against video at every join. See Reels. |
+| `node --experimental-strip-types scripts/verify-reel-music.mjs [dir]` | Mixes a generated song into a reel and measures it. `--reels <with song> <without> [gain]` measures two real reels instead. See Reels. |
+| `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
+| `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
 
 Install with `npm ci`. To add a package, run `npx npm@11.21.1 install <pkg>` (npm 11.4 crashes).
 ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variables.
@@ -25,12 +28,26 @@ ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variable
 The library is the one folder clipper writes to. Footage is what clipper reads, and it can live
 anywhere on the Mac.
 
-At startup the server opens `CLIPPER_LIBRARY` if it is set, then the `library` path in
-`~/Library/Application Support/clipper/settings.json`, then `~/Clipper` (`startingLibrary` in
-`src/lib/settings.ts`). Choosing a library on the Library page writes the settings file. While
-`CLIPPER_LIBRARY` is set, the server never reads or writes the settings file, so a test or a
-runner can't change the user's choice. `openLibrary` in `src/lib/server/library.ts` creates what
-is missing and runs new migrations.
+At startup the server opens `CLIPPER_LIBRARY` if it is set, then the `library` path in the settings
+file, then `~/Clipper` (`startingLibrary` in `src/lib/settings.ts`). Choosing a library on the
+Library page writes the settings file. `openLibrary` in `src/lib/server/library.ts` creates what is
+missing and runs new migrations.
+
+The settings file is `~/Library/Application Support/clipper/settings.json`, or the file
+`CLIPPER_SETTINGS` names (`settingsPath`). While `CLIPPER_LIBRARY` is set, the server never reads
+or writes the file's `library`, and with no `CLIPPER_SETTINGS` it has no settings file at all, so
+a test or a runner can't change the user's library or use their YouTube sign-in. A runner that
+needs YouTube sets both. The keys:
+
+| Key | Holds |
+|---|---|
+| `library` | The library the user chose |
+| `youtube.clientId`, `youtube.clientSecret` | The Google OAuth client, type Desktop app, that the user made |
+| `youtube.refreshToken`, `youtube.channelTitle` | Set by Connect, removed by Disconnect or when Google stops taking the token |
+
+`saveSettings` in `src/lib/server/settings.ts` writes the keys it is given over the file's others
+and replaces the file whole with mode 600. Never write the file another way. Before the publish job,
+a library switch rewrote it as `{ library }` alone.
 
 | Path | Owner | Contents |
 |---|---|---|
@@ -39,6 +56,7 @@ is missing and runs new migrations.
 | `thumbs/<sourceId>.jpg`, `.json` | clipper | Sprite sheet and its index (`SpriteIndex` in `src/lib/ffmpeg.ts`) |
 | `clips/<date>/`, `clips/<date>-<name>/` | clipper | Exports. A session someone named gets its name in the folder (`exportFolder`). |
 | `reels/<slug>-<yyyymmdd>.mp4` | clipper | Rendered reels. See Reels. |
+| `music/` | The user | Songs for reels: any `.mp3`, `.m4a`, `.wav`, or `.aac` file at its top level (`isMusicFile`). Add a song copies files in. |
 | `clipper.db` | clipper | SQLite, WAL mode |
 
 Never write, move, or delete anything in a footage folder or in a file added on its own. There are
@@ -80,7 +98,7 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `actions` | `key` (one letter, unique), `label`, `sort`. Seeded with Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. The Players page edits them. |
 | `players`, `gyms` | `players` has `name` and `hotkey`, a unique digit, and nothing about teams. When teams come back they belong to a session. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
-| `reels` | A highlight video: `name`, `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at` |
+| `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at` |
 | `reel_clips` | A reel's snapshot: `reel_id`, `clip_id`, `position`, and the padded `in_s` and `out_s` it renders. Keyed on `(reel_id, position)`. |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
@@ -144,6 +162,12 @@ it back as null, so every existing name becomes the date written out. 0006 also 
 index on `date`, so a second run on one day can be its own session. Migrating a copy of Liam's
 library kept 19 clips, 9 tags, and every clip, tag, export, and reel snapshot row identical.
 
+`drizzle/0007_publish.sql` adds the title, music, and YouTube columns to `reels` with `ALTER TABLE`.
+Its statements are drizzle-kit's, which asked nothing, with a comment added, and the snapshot is the
+one drizzle-kit wrote. `scripts/verify-migration.mjs` migrated a copy of Liam's library with it: 36
+clips, 52 tags, and 34 reel snapshot rows before and after, every row identical, no broken
+references.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -151,7 +175,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | Module | Does |
 |---|---|
 | `gopro.ts` | GoPro names (`GX010042.MP4` is chapter 1 of clip 0042) and video file filtering |
-| `settings.ts` | Parses the settings file and picks the starting library |
+| `settings.ts` | Parses the settings file, says where it is (`settingsPath`), and picks the starting library |
 | `footage.ts` | `reconcile` decides what a scan changes about the sources clipper has |
 | `browse.ts` | What the folder browser lists |
 | `sessions.ts` | A recording's day (`sessionDate`, with the day starting at 4 am), a session's name (`sessionName`, the typed name or the date written out by `dateName`), what a typed name stores (`typedName`), and the `/sessions/<id>` and `/videos/<fileName>` URLs |
@@ -162,8 +186,10 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
 | `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipName`), sprite tile CSS |
 | `actions.ts` | Checks an action's key and name (`parseAction`) |
-| `ffmpeg.ts` | Every ffmpeg argument list (reel parts and the concat included) and `-progress` parsing |
-| `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
+| `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`), and `-progress` parsing |
+| `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
+| `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
+| `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
 | `facts.ts` | Each video's and session's facts, and the Library's sessions built from rows (`groupSessions`) |
 | `library.ts` | The Library table's helpers: counts, each session's tint (`sessionTints`), and the clip filter (`matchClips`) |
@@ -177,7 +203,10 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview` |
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | The session a new recording joins (`sessionFor`) and `dropEmptySessions`, the upload check against the open library, and the footage list |
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
-| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, saving and queueing a reel with its snapshot (`queueReel`), and the reel render job (`renderReel`) |
+| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, saving and queueing a reel with its snapshot (`queueReel`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
+| `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`). The songs in `music/` |
+| `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
+| `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
 
 Routes: `/` is the Library table, `/sessions/[id]` is the session page with its videos and
 export, `/videos/[name]` is the editor for the video with that file name (any case), `/import` is
@@ -192,7 +221,9 @@ its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>
 `Range` support, which seeking depends on. The reel endpoints are `GET /api/reels/preview`,
 `GET` and `POST /api/reels`, and `POST` (re-render) and `DELETE /api/reels/<id>`.
 `DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
-the library's folders in Finder.
+the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in, and
+`/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
+`/api/reels/<id>/youtube`. See YouTube.
 
 ## The job queue
 
@@ -210,18 +241,24 @@ encode never slows the editor.
 - A proxy job runs two ffmpeg passes. The first writes the proxy. The second reads only the
   proxy's keyframes to build the sprite.
 - Outputs go to `.part` files and are renamed when ffmpeg exits 0.
+- Uploads to YouTube have their own lane, one at a time beside ffmpeg's, since they wait on the
+  network and would hold proxies and renders for minutes. They are in memory, like exports:
+  `UploadState` is `queued`, `uploading` with a fraction, `done` with the privacy YouTube set, or
+  `failed` with why. The reel row keeps finished ones. Re-render, Delete, and a library switch stop
+  a reel's upload (`stopUpload`, `holdJobs`).
 - The encoder order is libx264, then h264_videotoolbox. On an M1 Pro, VideoToolbox was slower
   for these proxies (5.2 against 3.5 seconds per minute of 1080p30 HEVC).
 
-The open library, the queue state, and the running scan are `globalThis` singletons, so Vite's
-hot reload never opens a second database or starts a second queue. If you change the shape of any
-of them, restart the dev server.
+The open library, the queue state (uploads included), the running scan, and YouTube's sign-ins and
+access token are `globalThis` singletons, so Vite's hot reload never opens a second database or
+starts a second queue. If you change the shape of any of them, restart the dev server.
 
 ## Reels
 
-A reel is a filter over every clip in the library, rendered as one video. The video is the padded
-clips joined, with nothing drawn on them. The Highlights page previews it live (`GET /api/reels/preview`), and
-Render saves it with `queueReel`.
+A reel is a filter over every clip in the library, rendered as one video. The video is an opening
+title, then the padded clips joined with nothing drawn on them, with an optional song under them.
+The Highlights page previews it live (`GET /api/reels/preview`), and Render saves it with
+`queueReel`.
 
 **Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
 spans. The job renders the snapshot, so a render that restarts after a library switch or a server
@@ -238,19 +275,30 @@ one chapter. Padded clips can overlap, and the overlap plays twice.
 
 **Render pipeline** (`renderReel` in `src/lib/server/render.ts`):
 
-1. Each clip is encoded as one part into a temp folder from `mkdtemp`. A part (`reelClipArgs`) is
+1. With `title_s` above 0, the first part is the opening title (`reelTitleArgs`). It takes the
+   first clip's first frame with the same seek and scaling as that clip's part, holds it for
+   `title_s` seconds, darkens it, and draws the reel's name in Arial Bold (`titleLines` sets one
+   line, or two past 28 characters). It fades in from black over 0.4 s, and the darkening and the
+   name fade out over the last 0.5 s, so it opens onto clip 1's first frame. Its audio is PCM
+   silence of the same length. The name and the font path go into `drawtext` escaped by
+   `filterValue`, with `expansion=none`, so any character in a name draws as itself.
+2. Each clip is encoded as one part into a temp folder from `mkdtemp`. A part (`reelClipArgs`) is
    cut from the original. It seeks
    to the start of its in frame, truncated to the microsecond, and writes `partFrames` whole frames
    at 30 fps (`fps=30`, then scale and pad to 1920x1080, limited range, BT.709 tags), so its first frame
    is the padded in frame. Audio is resampled to 48 kHz stereo PCM, padded, and cut to the same
    length. A source with no audio gets silence from `anullsrc`.
-2. The concat demuxer joins the parts (`reelConcatArgs`). It copies the video and encodes the audio
+3. The concat demuxer joins the parts (`reelConcatArgs`). It copies the video and encodes the audio
    to AAC 160k once, into `<slug>-<yyyymmdd>.part.mp4`, which is renamed when ffmpeg exits 0. A name
-   another file holds gets `-2`, `-3`. A re-render deletes the reel's previous file.
-3. The temp folder is deleted whether the render worked or not.
+   another file holds gets `-2`, `-3`. A re-render deletes the reel's previous file. A song is
+   mixed in here (`musicGraph`), so the parts keep their PCM audio. The song input loops
+   (`-stream_loop -1`). It is stamped again by sample count, cut to the reel's length, faded out
+   over the last 2 s, and summed with the clips' sound at `original_gain` by `amerge` and `pan`. A
+   song missing from `music/` fails the render before any part is encoded.
+4. The temp folder is deleted whether the render worked or not.
 
 Progress is by part. The parts take 97% and the concat the rest. `GET /api/reels` reports the
-running part, and the page shows it as "Clip 3 of 14" or joining.
+running part, and the page shows it as "Opening title", "Clip 3 of 14", or joining.
 
 Why the parts look like this:
 
@@ -266,8 +314,20 @@ Why the parts look like this:
 - **Rate.** On 2026-12-12 a 14-clip, 2:11 reel of Liam's 1080p30 footage rendered in 28.4 s
   (4.62 times real time) at nice 10. About a third of each part is decoding.
 
-A reel's length is the sum of its padded spans, each cut to whole 30 fps frames (`reelDuration`).
-Liam's three July clips at 1.5 s padding span 23.957 s and render as 718 frames, 23.933 s.
+Why the song mix looks like this. Both came from `verify-reel-music.mjs`, which checks that the
+reel's audio is as long as its video to 5 ms:
+
+- **Stamped again.** Looping an mp3 leaves a gap in its timestamps at each loop, about 25 ms for the
+  test tone, so a song cut by time came out short. `asetpts=N/SR/TB` stamps it by sample count
+  first.
+- **amerge and pan, not amix.** With the video copied, `amix` in ffmpeg 6.1 cut 27 to 70 ms off the
+  end of the reel's audio in every shape tried but one, a song that ended before the reel. `amerge`
+  and `pan` kept every sample in each shape.
+
+A reel's length is the title's frames plus the sum of its padded spans, each cut to whole 30 fps
+frames (`reelDuration`). Liam's three July clips at 1.5 s padding span 23.957 s and render as 718
+frames, 23.933 s, or 778 frames and 25.933 s with a 2 s title. On that reel, every frame from 2.0 s
+on equals the same reel rendered with no title.
 
 ## The editor and frame math
 
@@ -428,8 +488,48 @@ order:
 ## Settings
 
 `/settings` shows the library folder with Change, the `raw/` folder with the rules for keeping
-videos there, the folders clipper makes, and the free space on the library's disk. Reveal in Finder
-posts `{ folder }` to `/api/reveal`, which opens only the library's own folders by name.
+videos there, the `music/` folder, YouTube, the folders clipper makes, and the free space on the
+library's disk. Reveal in Finder posts `{ folder }` to `/api/reveal`, which opens only the library's
+own folders by name.
+
+## YouTube
+
+Each Mac connects its own Google account. The user makes a Google Cloud project with the YouTube
+Data API, an External consent screen in Testing with their accounts as test users, and an OAuth
+client of type Desktop app, then pastes its ID and secret into Settings. Settings lists the steps.
+`youtubeState` gives the section's state: `unavailable` (no settings file), `unconfigured`,
+`configured`, or `connected` with the channel's title. That title is the only thing about the
+account that reaches the browser. Never log or return the client secret or a token.
+
+- **Connect** (`GET /api/youtube/connect`) keeps a PKCE verifier under a random state for 10 minutes
+  (`startConnect`) and sends the browser to Google's sign-in, with the scopes `youtube.upload` and
+  `youtube.readonly` and the redirect `http://127.0.0.1:<port>/api/youtube/callback`. A Desktop app
+  client takes any loopback port, so nothing is registered. The callback trades the code with the
+  verifier, reads the channel's title, saves the refresh token and title, and redirects to Settings.
+- **Tokens.** Access tokens are refreshed on use and kept in memory. When Google refuses the refresh
+  token (`invalid_grant`), `accessToken` removes it, so Settings offers Connect again. A consent
+  screen in Testing gets refresh tokens that Google ends after 7 days.
+- **Disconnect** (`POST /api/youtube/disconnect`) revokes the refresh token at Google and removes
+  it. `PUT /api/youtube/client` saves a new client and drops any token, and `DELETE` forgets both.
+- **Upload** (`POST /api/reels/<id>/youtube` with `{ title, description, privacy }`, checked by
+  `parseUpload`) queues the reel in the upload lane. `GET` gives the dialog's defaults
+  (`uploadDefaults`): the reel's name, its sessions and tagged players, and its last privacy.
+  `uploadVideo` uses YouTube's resumable protocol in 8 MiB chunks. After a network error, a 5xx, or
+  a 401 (with a fresh token), it asks the session how much arrived (`Content-Range: bytes */<size>`)
+  and goes on from there, with backoff, up to 6 tries in a row. A 404 starts a new session once.
+  Then the reel row gets `youtube_id`, `youtube_privacy` (what YouTube set), and
+  `youtube_uploaded_at`. YouTube keeps an unverified project's uploads private, so the Highlights
+  page says so when the privacy it got differs from the one asked for.
+- **Quota.** A project gets 10,000 units a day, and an upload costs 1,600.
+
+**The mock.** `src/lib/server/google-mock.ts` serves Google's endpoints at the paths `googleAt`
+expects, and checks the client, the PKCE verifier, the redirect URI, bearer tokens, and each chunk's
+`Content-Range`. It can make every upload private, keep half a chunk and answer 503, or deny the
+sign-in. `google.test.ts` runs the protocol against it. To click through Connect and Upload on a dev
+server, run `node --experimental-strip-types scripts/mock-google.mjs 5199 [--private] [--drop 1]`
+and start the server with `CLIPPER_GOOGLE=http://127.0.0.1:5199` and a scratch
+`CLIPPER_SETTINGS`. The client ID and secret it prints are the ones to save.
+`GET http://127.0.0.1:5199/mock/videos` lists what arrived with each video's SHA-256.
 
 ## Undo
 
@@ -500,13 +600,19 @@ skips files that already exist.
 5. For export changes, export a test clip in both modes and check it with ffprobe. Exact mode
    must write `out - in` frames, and the first frame's barcode must equal the in frame.
 6. For reel changes, run `scripts/verify-reel-sync.mjs` (every part's audio samples must equal its
-   frames × 1600, and no join may be more than 20 ms off). Then render the test footage session and
-   read the barcodes. The first frame of each clip must be its padded in frame, and 60 fps footage
-   steps by 2. In ffprobe, the reel's frames must equal the sum of each part's `partFrames`.
+   frames × 1600, and no join may be more than 20 ms off). It includes a 2 s title. Then render the
+   test footage session and read the barcodes. The first frame of each clip must be its padded in
+   frame, and 60 fps footage steps by 2. In ffprobe, the reel's frames must equal the sum of each
+   part's `partFrames` and the title's frames.
+7. For changes to the song mix, run `scripts/verify-reel-music.mjs`, and on a real reel, render it
+   with and without a song made by `ffmpeg -f lavfi -i sine=frequency=440:duration=10` and run it
+   with `--reels`. It checks that the audio is as long as the video, that the song holds steady,
+   loops, and falls over the last 2 s, and that the clips' sound is under it at `original_gain`.
+8. For YouTube changes, run `npm test` (the mock tests) and then Connect and Upload against the mock
+   (see YouTube). There is no real upload until a user connects.
 
 To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
-on another port. To test the settings file itself, set `HOME` to a scratch folder instead. That
-moves both `~/Clipper` and the settings file.
+on another port. To test the settings file or YouTube, add `CLIPPER_SETTINGS=/tmp/<file>`.
 
 To test a failed write, run the production build
 (`CLIPPER_LIBRARY=/tmp/<dir> HOST=127.0.0.1 PORT=<port> node build`) and stop it. Under
@@ -546,3 +652,7 @@ To test a failed write, run the production build
   with ffmpeg, seek to its start.
 - Headless Chrome leaves an unmuted `<video>` at its start with `paused` false. Mute it to check
   playback there.
+- Under `npm run dev`, a route that cancels the request body (`request.body.cancel()`) makes Vite
+  drop the connection, and the client gets an empty reply. Read the body to the end instead, as
+  `POST /api/music` does for a song it already has.
+- `npm run check` also runs `svelte-kit sync`, so it reloads open pages the way `vitest` does.
