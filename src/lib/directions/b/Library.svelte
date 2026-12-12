@@ -166,6 +166,7 @@
 		max-height: 100vh;
 		overflow-y: auto;
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 18px;
 		padding: 18px 16px 24px;
 	}
@@ -197,7 +198,7 @@
 	.icount { grid-area: count; align-self: center; font-size: 13px; color: var(--clip); }
 	.sum { margin-top: 10px; font-size: 11px; }
 
-	.feed { display: grid; gap: 34px; padding: 22px 28px 80px; min-width: 0; }
+	.feed { display: grid; align-content: start; gap: 34px; padding: 22px 28px 80px; min-width: 0; }
 	.session { display: grid; gap: 12px; scroll-margin-top: 12px; }
 	.session header {
 		position: sticky;

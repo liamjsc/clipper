@@ -72,7 +72,7 @@
 </section>
 
 <style>
-	.footage { display: grid; gap: 8px; font-size: 13px; }
+	.footage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }
 	.where { display: flex; align-items: center; gap: 10px; min-width: 0; }
 	.label { color: var(--ink-faint); font-size: 12px; }
 	.note { font-size: 12px; }
