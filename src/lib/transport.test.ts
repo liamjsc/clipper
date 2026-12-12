@@ -15,9 +15,18 @@ describe('shuttle', () => {
 		expect(press(['l', 'l', 'l', 'j'])).toEqual({ kind: 'reverse', rate: 1 });
 	});
 
-	it('K stops and Space toggles 1x play', () => {
-		expect(press(['l', 'l', 'k'])).toEqual({ kind: 'paused' });
-		expect(press(['space'])).toEqual({ kind: 'forward', rate: 1 });
-		expect(press(['j', 'space'])).toEqual({ kind: 'paused' });
+	it('K plays at 1x from paused', () => {
+		expect(press(['k'])).toEqual({ kind: 'forward', rate: 1 });
+	});
+
+	it('K pauses from any motion', () => {
+		expect(press(['l', 'l', 'l', 'k'])).toEqual({ kind: 'paused' });
+		expect(press(['l', 'k'])).toEqual({ kind: 'paused' });
+		expect(press(['j', 'k'])).toEqual({ kind: 'paused' });
+		expect(press(['j', 'j', 'j', 'j', 'k'])).toEqual({ kind: 'paused' });
+	});
+
+	it('K twice from paused comes back to paused', () => {
+		expect(press(['k', 'k'])).toEqual({ kind: 'paused' });
 	});
 });

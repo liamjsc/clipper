@@ -179,9 +179,9 @@
 	}
 
 	const keys: Record<string, (e: KeyboardEvent) => void> = {
-		' ': () => player.press('space'),
+		' ': (e) => e.repeat || player.press('k'),
 		j: (e) => e.repeat || player.press('j'),
-		k: () => player.press('k'),
+		k: (e) => e.repeat || player.press('k'),
 		l: (e) => e.repeat || player.press('l'),
 		ArrowLeft: (e) => player.step(e.shiftKey ? -second : -1),
 		ArrowRight: (e) => player.step(e.shiftKey ? second : 1),
@@ -279,8 +279,8 @@
 			/>
 
 			<ul class="legend">
-				<li><kbd>Space</kbd> play/pause</li>
-				<li><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> shuttle</li>
+				<li><kbd>K</kbd> / <kbd>Space</kbd> play/pause</li>
+				<li><kbd>J</kbd><kbd>L</kbd> shuttle</li>
 				<li><kbd>←</kbd><kbd>→</kbd> frame</li>
 				<li><kbd>⇧</kbd>+<kbd>←</kbd><kbd>→</kbd> 1 s</li>
 				<li><kbd>↓</kbd><kbd>↑</kbd> 10 s</li>

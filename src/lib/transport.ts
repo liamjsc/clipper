@@ -5,16 +5,14 @@ export type Transport =
 	| { kind: 'forward'; rate: number }
 	| { kind: 'reverse'; rate: number };
 
-export type TransportKey = 'j' | 'k' | 'l' | 'space';
+export type TransportKey = 'j' | 'k' | 'l';
 
 const faster = (rate: number) => RATES.find((r) => r > rate) ?? RATES[RATES.length - 1];
 
-/** J, K, L shuttle: repeating a direction doubles its speed up to 8x; K or Space stops. */
+/** J, K, L shuttle: repeating a direction doubles its speed up to 8x; K (and Space) toggles 1x play and pause. */
 export function shuttle(t: Transport, key: TransportKey): Transport {
 	switch (key) {
 		case 'k':
-			return { kind: 'paused' };
-		case 'space':
 			return t.kind === 'paused' ? { kind: 'forward', rate: 1 } : { kind: 'paused' };
 		case 'l':
 			return { kind: 'forward', rate: t.kind === 'forward' ? faster(t.rate) : 1 };
