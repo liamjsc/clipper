@@ -21,11 +21,17 @@
 	const player = new Player(fps, frameCount(durationS, fps));
 	const source = $derived(data.source);
 
+	/**
+	 * The clip the editor acts on. A selected clip is for tagging, playing, and deleting, and the
+	 * marks stay free for the next clip. Only `editing` (E) puts a saved clip's span in the marks.
+	 */
+	type Focus = { kind: 'none' } | { kind: 'selected'; id: number } | { kind: 'editing'; id: number };
+	const NO_FOCUS: Focus = { kind: 'none' };
+
 	let video = $state<HTMLVideoElement>();
 	let marks = $state.raw<Marks>(NO_MARKS);
-	let selected = $state<number | null>(null);
+	let focus = $state.raw<Focus>(NO_FOCUS);
 	let flash = $state<number | null>(null);
-	let lastSaved = $state<number | null>(null);
 	let prompt = $state<Prompt>({ kind: 'idle' });
 	let adding = $state(false);
 
@@ -33,8 +39,8 @@
 	type ActionRow = (typeof data.actions)[number];
 	const actionByKey = $derived(new Map(data.actions.map((a) => [a.key, a])));
 	const actionKeys = $derived(data.actions.map((a) => a.key.toUpperCase()).join(' '));
-	const tagTarget = $derived(selected ?? lastSaved);
-	const targetIndex = $derived(data.clips.findIndex((c) => c.id === tagTarget));
+	const selected = $derived(focus.kind === 'none' ? null : focus.id);
+	const editing = $derived(focus.kind === 'editing' ? focus.id : null);
 	const hotkeys = $derived(new Map(data.players.filter((p) => p.hotkey).map((p) => [p.hotkey!, p.id])));
 	const keyed = $derived(
 		data.players.filter((p) => p.hotkey).sort((a, b) => PLAYER_HOTKEYS.indexOf(a.hotkey as '0') - PLAYER_HOTKEYS.indexOf(b.hotkey as '0'))
@@ -65,13 +71,16 @@
 	const numberOf = (id: number) => data.clips.findIndex((c) => c.id === id) + 1;
 
 	type Status = { text: string; tone: 'info' | 'hint' | 'error' };
-	/** A message about the last event. It shows until the marks change, then the status line describes the marks again. */
-	let note = $state.raw<(Status & { marks: Marks }) | null>(null);
+	/** A message about the last event. It shows until the marks or the focus change, then the status line describes them again. */
+	let note = $state.raw<(Status & { marks: Marks; focus: Focus }) | null>(null);
 	const status = $derived.by((): Status => {
-		if (note && note.marks === marks) return note;
-		if (selected !== null) return { text: `Editing clip ${numberOf(selected)}. Enter updates, Del deletes, Esc leaves.`, tone: 'info' };
-		if (isRange(marks)) return { text: 'In and out set. Enter saves, Esc clears.', tone: 'info' };
+		if (note && note.marks === marks && note.focus === focus) return note;
+		if (editing !== null) return { text: `Editing clip ${numberOf(editing)}: I O [ ] adjust, Enter saves, Esc cancels.`, tone: 'info' };
+		if (isRange(marks)) return { text: 'In and out set. Enter saves a new clip, Esc clears.', tone: 'info' };
 		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
+		if (selected !== null) {
+			return { text: `Clip ${numberOf(selected)} selected. ${actionKeys} tag it, E edits its span, Del deletes, Esc deselects.`, tone: 'info' };
+		}
 		return { text: 'I marks an in, O marks an out.', tone: 'hint' };
 	});
 
@@ -83,13 +92,14 @@
 			const clip = data.clips.find((c) => c.id === Number(query.get('clip')));
 			if (!clip) return;
 			select(clip);
+			if (query.get('edit')) edit();
 			if (query.get('play')) player.playRange(toFrame(clip.inS, fps), toFrame(clip.outS, fps));
 		});
 		return detach;
 	});
 
 	function say(text: string, tone: Status['tone'] = 'info') {
-		note = { text, tone, marks };
+		note = { text, tone, marks, focus };
 	}
 
 	async function call(method: string, url: string, body?: unknown) {
@@ -112,18 +122,17 @@
 	}
 
 	/** The editor state an undo puts back, besides the rows on the server. */
-	type View = { marks: Marks; selected: number | null; lastSaved: number | null };
+	type View = { marks: Marks; focus: Focus };
 	type Requests = { undo: () => Promise<unknown>; redo: () => Promise<unknown> };
 
 	let history = $state.raw<History>(emptyHistory());
 	let stepping = Promise.resolve();
 	let dragFrom: View | null = null;
 
-	const view = (): View => ({ marks, selected, lastSaved });
+	const view = (): View => ({ marks, focus });
 	function show(v: View) {
 		marks = v.marks;
-		selected = v.selected;
-		lastSaved = v.lastSaved;
+		focus = v.focus;
 	}
 
 	/** Records an action: `views` is the editor state before and after it, `server` the requests that reverse and replay its writes. */
@@ -182,14 +191,13 @@
 			return;
 		}
 		const before = view();
-		const old = data.clips.find((c) => c.id === selected);
+		const old = data.clips.find((c) => c.id === editing);
 		const span = { inS: frameStart(marks.in, fps), outS: frameStart(marks.out, fps) };
 		const clip = old
 			? await api('PATCH', `/api/clips/${old.id}`, span)
 			: await api('POST', '/api/clips', { sourceId: source.id, ...span });
 		if (!clip) return;
-		lastSaved = clip.id;
-		selected = null;
+		focus = { kind: 'selected', id: clip.id };
 		marks = NO_MARKS;
 		if (!old) flash = clip.id;
 		const views = { before, after: view() };
@@ -210,15 +218,52 @@
 		say(old ? `Clip ${n} updated.` : `Clip ${n} saved. Tag it: ${actionKeys}`);
 	}
 
-	function select(clip: ClipRow) {
+	function select(clip: ClipRow, then = '') {
 		if (clip.sourceId !== source.id) {
-			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}`);
+			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}${then}`);
 			return;
 		}
-		selected = clip.id;
+		if (editing !== null) marks = NO_MARKS;
+		focus = { kind: 'selected', id: clip.id };
 		prompt = { kind: 'idle' };
+		player.seek(toFrame(clip.inS, fps));
+	}
+
+	/** E: loads the selected clip's span into the marks, so I, O, [ and ] change that clip. */
+	function edit() {
+		const clip = data.clips.find((c) => c.id === selected);
+		if (!clip) {
+			say('Select a clip first, then press E to change its in and out.', 'error');
+			return;
+		}
+		focus = { kind: 'editing', id: clip.id };
 		marks = { in: toFrame(clip.inS, fps), out: toFrame(clip.outS, fps) };
 		player.seek(marks.in!);
+	}
+
+	function cancelEdit() {
+		if (editing === null) return;
+		const before = view();
+		focus = { kind: 'selected', id: editing };
+		marks = NO_MARKS;
+		commit('cancel edit', { before, after: view() });
+	}
+
+	/** A dragged band edge: the clip's new span, saved at once as one undo step. */
+	async function resize(id: number, inFrame: number, outFrame: number) {
+		const clip = data.clips.find((c) => c.id === id);
+		if (!clip) return;
+		const was = { inS: clip.inS, outS: clip.outS };
+		const span = { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
+		if (was.inS === span.inS && was.outS === span.outS) return;
+		if (!(await api('PATCH', `/api/clips/${id}`, span))) return;
+		await invalidateAll();
+		const n = numberOf(id);
+		commit(`resize clip ${n}`, null, {
+			undo: () => call('PATCH', `/api/clips/${id}`, was),
+			redo: () => call('PATCH', `/api/clips/${id}`, span)
+		});
+		say(`Clip ${n} now ${formatTimecode(inFrame, fps)} to ${formatTimecode(outFrame, fps)}.`);
 	}
 
 	function play(clip: ClipRow) {
@@ -231,14 +276,15 @@
 	}
 
 	function deselect() {
-		selected = null;
-		marks = NO_MARKS;
+		if (editing !== null) marks = NO_MARKS;
+		focus = NO_FOCUS;
 	}
 
 	function clear() {
-		if (selected === null && marks.in === null && marks.out === null) return;
+		if (focus.kind === 'none' && marks.in === null && marks.out === null) return;
 		const before = view();
-		deselect();
+		marks = NO_MARKS;
+		focus = NO_FOCUS;
 		commit('clear marks', { before, after: view() });
 	}
 
@@ -249,7 +295,6 @@
 		if (!confirm(`Delete clip ${n}?`)) return;
 		const before = view();
 		if (!(await api('DELETE', `/api/clips/${clip.id}`))) return;
-		if (lastSaved === clip.id) lastSaved = null;
 		deselect();
 		const views = { before, after: view() };
 		await invalidateAll();
@@ -262,8 +307,8 @@
 	}
 
 	async function addTag(action: ActionRow) {
-		const clipId = tagTarget;
-		if (clipId === null || targetIndex === -1) {
+		const clipId = selected;
+		if (clipId === null) {
 			say('Save or select a clip first, then tag it.', 'error');
 			return;
 		}
@@ -311,7 +356,7 @@
 		await invalidateAll();
 	}
 
-	const focus = (el: HTMLElement) => el.focus();
+	const autofocus = (el: HTMLElement) => el.focus();
 
 	function nudgeMark(delta: number) {
 		const result = nudge(marks, player.frame, delta, player.frames);
@@ -332,7 +377,8 @@
 		i: () => setMarks(markIn(marks, player.frame), 'set in'),
 		o: () => setMarks(markOut(marks, player.frame, fps), 'set out'),
 		Enter: () => void save(),
-		Escape: () => (prompt.kind !== 'idle' ? (prompt = { kind: 'idle' }) : clear()),
+		e: () => edit(),
+		Escape: () => (prompt.kind !== 'idle' ? (prompt = { kind: 'idle' }) : editing !== null ? cancelEdit() : clear()),
 		'[': () => nudgeMark(-1),
 		']': () => nudgeMark(1),
 		Delete: () => void remove(),
@@ -413,7 +459,7 @@
 					onmousedown={(e) => e.preventDefault()}
 					onclick={() => void save()}
 				>
-					{selected ? 'Update clip' : 'Save clip'} <kbd>↵</kbd>
+					{editing !== null ? 'Update clip' : 'Save clip'} <kbd>↵</kbd>
 				</button>
 			</div>
 
@@ -424,11 +470,13 @@
 				{marks}
 				{bars}
 				{selected}
+				editing={editing !== null}
 				{flash}
 				onselect={(id) => {
 					const clip = data.clips.find((c) => c.id === id);
 					if (clip) select(clip);
 				}}
+				onresize={resize}
 				onmark={(which, frame) => {
 					dragFrom ??= view();
 					marks = which === 'in' ? markIn(marks, frame) : markOut(marks, frame, fps);
@@ -453,6 +501,7 @@
 				<li><kbd>I</kbd><kbd>O</kbd> in/out</li>
 				<li><kbd>[</kbd><kbd>]</kbd> nudge mark</li>
 				<li><kbd>Enter</kbd> save clip</li>
+				<li><kbd>E</kbd> edit selected clip</li>
 				<li><kbd>Esc</kbd> clear</li>
 				<li>{#each data.actions as a (a.id)}<kbd>{a.key.toUpperCase()}</kbd>{/each} tag</li>
 				<li><kbd>1</kbd>–<kbd>0</kbd> player</li>
@@ -500,7 +549,7 @@
 		{#if adding}
 			<form class="quick" onsubmit={addPlayer}>
 				<p class="soft">New player</p>
-				<input class="field" name="name" placeholder="Name" required use:focus />
+				<input class="field" name="name" placeholder="Name" required use:autofocus />
 				<select class="field" name="hotkey" value={freeHotkey} aria-label="Hotkey">
 					<option value="">no key</option>
 					{#each PLAYER_HOTKEYS as k (k)}
@@ -517,7 +566,7 @@
 			{#each data.clips as clip, i (clip.id)}
 				{@const chapter = chapterOf(clip.sourceId)}
 				{@const cfps = chapter?.fps ?? fps}
-				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:target={clip.id === tagTarget} data-clip-row={clip.id}>
+				<li class="clip" class:here={clip.sourceId === source.id} class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
 					<div class="row">
 						<button class="play" aria-label="Play clip {i + 1}" onclick={() => play(clip)}>▶</button>
 						<button class="pick" onclick={() => (clip.id === selected ? deselect() : select(clip))}>
@@ -526,7 +575,15 @@
 							<span class="faint mono">→ {formatTimecode(toFrame(clip.outS, cfps), cfps)}</span>
 							<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 						</button>
-						<span class="faint ch">ch {chapter?.chapterIndex}{chapter && chapter.chapterGroup !== source.chapterGroup ? ` · ${chapter.chapterGroup}` : ''}</span>
+						<button
+							class="btn small edit"
+							aria-label="Edit clip {i + 1}"
+							onmousedown={(e) => e.preventDefault()}
+							onclick={() => {
+								select(clip, '&edit=1');
+								if (clip.sourceId === source.id) edit();
+							}}>Edit</button
+						>
 					</div>
 					{#if clip.tags.length}
 						<div class="chips">
@@ -640,8 +697,11 @@
 		background: var(--raised);
 	}
 	.clip.here { border-left-color: var(--line-strong); }
-	.clip.target { border-left-color: var(--clip); }
-	.clip.selected { border-color: var(--clip); background: var(--clip-soft); }
+	.clip.selected { border-color: var(--clip); border-left-color: var(--clip); background: var(--clip-soft); }
+	.clip.editing { border-color: var(--mark); border-left-color: var(--mark); }
+	.edit { visibility: hidden; }
+	.clip:hover .edit, .clip.selected .edit { visibility: visible; }
+	.clip.editing .edit { visibility: hidden; }
 	.row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; }
 	.play, .pick, .x {
 		border: none;
@@ -652,7 +712,6 @@
 	.play { width: 22px; height: 22px; border-radius: 4px; color: var(--clip); }
 	.play:hover { background: var(--line); }
 	.pick { display: flex; align-items: baseline; gap: 8px; flex: 1; text-align: left; }
-	.ch { font-size: 12px; white-space: nowrap; }
 	.n { color: var(--clip); min-width: 16px; }
 	.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px 34px; }
 	.chip.pending { border-style: dashed; }

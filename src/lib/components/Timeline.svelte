@@ -15,10 +15,12 @@
 		marks,
 		bars,
 		selected,
+		editing,
 		flash,
 		onselect,
 		onmark,
-		onmarkend
+		onmarkend,
+		onresize
 	}: {
 		player: Player;
 		durationS: number;
@@ -26,10 +28,14 @@
 		marks: Marks;
 		bars: Bar[];
 		selected: number | null;
+		/** True while the marks hold the selected clip's span (E). Its band then has no edge grips. */
+		editing: boolean;
 		flash: number | null;
 		onselect: (id: number) => void;
 		onmark: (which: 'in' | 'out', frame: number) => void;
 		onmarkend: (which: 'in' | 'out') => void;
+		/** A selected band's edge was dragged to a new span. */
+		onresize: (id: number, inFrame: number, outFrame: number) => Promise<void>;
 	} = $props();
 
 	const STRIP_H = 64;
@@ -41,7 +47,12 @@
 
 	let width = $state(0);
 	let hoverX = $state<number | null>(null);
-	let drag: 'playhead' | 'in' | 'out' | null = null;
+	type Edge = 'in' | 'out';
+	/** `offset` keeps a grabbed band edge where the pointer took it, so a click without a move changes nothing. */
+	type Drag = { kind: 'playhead' } | { kind: 'mark'; which: Edge } | { kind: 'edge'; which: Edge; offset: number };
+	let drag: Drag | null = null;
+	/** The band whose edge is being dragged, drawn at its new span until the save lands. */
+	let resized = $state<{ id: number; in: number; out: number } | null>(null);
 	let left = 0;
 	let pendingX = 0;
 	let raf = 0;
@@ -68,8 +79,9 @@
 
 	/** Bars in pixels. A clip's number tab shows when the next band starts at least a tab away. */
 	const bands = $derived.by(() => {
-		const starts = bars.map((b) => xOf(b.in));
-		return bars.map((b) => {
+		const shown = bars.map((b) => (resized?.id === b.id ? { ...b, in: resized.in, out: resized.out } : b));
+		const starts = shown.map((b) => xOf(b.in));
+		return shown.map((b) => {
 			const x = xOf(b.in);
 			const w = Math.max(2, xOf(b.out) - x);
 			const next = Math.min(width, ...starts.filter((s) => s > x));
@@ -107,9 +119,15 @@
 
 	function apply() {
 		raf = 0;
-		const frame = frameAt(Math.max(0, Math.min(width - 0.01, pendingX)));
-		if (drag === 'playhead') player.scrubTo(frame);
-		else if (drag) onmark(drag, frame);
+		if (!drag) return;
+		const x = drag.kind === 'edge' ? pendingX - drag.offset : pendingX;
+		const frame = frameAt(Math.max(0, Math.min(width - 0.01, x)));
+		if (drag.kind === 'playhead') player.scrubTo(frame);
+		else if (drag.kind === 'mark') onmark(drag.which, frame);
+		else if (resized) {
+			resized = drag.which === 'in' ? { ...resized, in: Math.min(frame, resized.out - 1) } : { ...resized, out: Math.max(frame, resized.in + 1) };
+			player.scrubTo(resized[drag.which]);
+		}
 	}
 
 	function down(e: PointerEvent) {
@@ -122,10 +140,19 @@
 			onselect(Number(clip));
 			return;
 		}
+		const edge = target.closest<HTMLElement>('[data-edge]')?.dataset.edge;
+		const bar = bars.find((b) => b.id === selected);
+		if ((edge === 'in' || edge === 'out') && bar) {
+			drag = { kind: 'edge', which: edge, offset: e.clientX - left - xOf(bar[edge]) };
+			resized = { id: bar.id, in: bar.in, out: bar.out };
+			el.setPointerCapture(e.pointerId);
+			player.beginScrub();
+			return;
+		}
 		const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle;
-		drag = handle === 'in' || handle === 'out' ? handle : 'playhead';
+		drag = handle === 'in' || handle === 'out' ? { kind: 'mark', which: handle } : { kind: 'playhead' };
 		el.setPointerCapture(e.pointerId);
-		if (drag === 'playhead') player.beginScrub();
+		if (drag.kind === 'playhead') player.beginScrub();
 		queue(e.clientX);
 	}
 
@@ -140,9 +167,18 @@
 			cancelAnimationFrame(raf);
 			apply();
 		}
-		if (drag === 'playhead') player.endScrub();
-		else onmarkend(drag);
+		const done = drag;
 		drag = null;
+		if (done.kind === 'mark') {
+			onmarkend(done.which);
+			return;
+		}
+		player.endScrub();
+		if (done.kind !== 'edge' || !resized) return;
+		const r = resized;
+		const bar = bars.find((b) => b.id === r.id);
+		if (!bar || (bar.in === r.in && bar.out === r.out)) resized = null;
+		else void onresize(r.id, r.in, r.out).finally(() => (resized = null));
 	}
 </script>
 
@@ -189,6 +225,10 @@
 				<button class="band-bar" data-clip={b.id} aria-label="Clip {b.n}" style:bottom="{b.lane * LANE_H}px">
 					{#if b.label}<span class="band-n mono">{b.n}</span>{/if}
 				</button>
+				{#if b.id === selected && !editing}
+					<div class="grip in" data-edge="in" title="Drag to move clip {b.n}'s in"></div>
+					<div class="grip out" data-edge="out" title="Drag to move clip {b.n}'s out"></div>
+				{/if}
 			</div>
 		{/each}
 		{#if marks.in !== null && marks.out !== null}
@@ -311,6 +351,31 @@
 		line-height: 15px;
 	}
 	.band-bar:hover { filter: brightness(1.25); }
+	.grip {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 9px;
+		cursor: ew-resize;
+		pointer-events: auto;
+		z-index: 1;
+	}
+	.grip::after {
+		content: '';
+		position: absolute;
+		top: 50%;
+		width: 5px;
+		height: 22px;
+		margin-top: -11px;
+		border-radius: 2px;
+		background: var(--clip);
+		box-shadow: 0 0 0 1px rgb(0 0 0 / 55%);
+	}
+	.grip.in { left: -9px; }
+	.grip.in::after { right: 0; }
+	.grip.out { right: -9px; }
+	.grip.out::after { left: 0; }
+	.grip:hover::after { filter: brightness(1.3); }
 	.range {
 		position: absolute;
 		top: 0;
