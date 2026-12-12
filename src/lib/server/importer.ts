@@ -8,7 +8,7 @@ import { reconcile, type FoundFile } from '../footage.ts';
 import { chapterInfo, isVideoFile, type ChapterInfo } from '../gopro.ts';
 import { parseProbe, type Probe } from '../probe.ts';
 import { pickSession } from '../sessions.ts';
-import { folders, sources, type Db, type Folder } from './db/index.ts';
+import { clips, folders, sources, type Db, type Folder } from './db/index.ts';
 import { pump } from './jobs.ts';
 import { FFPROBE, library } from './library.ts';
 import { createSession, settleSessions } from './sessions.ts';
@@ -28,7 +28,10 @@ async function probe(path: string): Promise<Probe> {
 		FFPROBE,
 		['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path],
 		{ maxBuffer: 16 * 1024 * 1024 }
-	);
+	).catch((e: { stderr?: string }) => {
+		const said = e.stderr?.trim().split('\n').at(-1)?.replace(`${path}: `, '');
+		throw said ? new Error(said) : e;
+	});
 	return parseProbe(JSON.parse(stdout));
 }
 
@@ -156,4 +159,34 @@ export async function importFile(path: string): Promise<boolean> {
 	const added = db.transaction((tx) => insertSources(tx, probed)).length > 0;
 	pump();
 	return added;
+}
+
+/** Where a copied file goes: a session, a new session, or (null) the session its recording time picks. */
+export type ImportTarget = number | 'new' | null;
+
+/**
+ * Adds a file just copied into the library's `raw/`, which becomes a footage folder again if it was
+ * removed, and puts it in `target`. A scan that found the file first leaves it imported, and it
+ * moves to `target` all the same.
+ */
+export async function importCopied(path: string, target: ImportTarget): Promise<{ sourceId: number; sessionId: number }> {
+	const lib = library();
+	lib.db.insert(folders).values({ path: lib.raw }).onConflictDoNothing().run();
+	const folder = lib.db.select({ id: folders.id }).from(folders).where(eq(folders.path, lib.raw)).get()!;
+	const failed: ImportResult['failed'] = [];
+	const probed = await probeAll([{ path, folderId: folder.id }], failed);
+	if (failed.length) throw new Error(failed[0].error);
+	await importSettled();
+	const placed = lib.db.transaction((tx) => {
+		insertSources(tx, probed);
+		const source = tx.select({ id: sources.id, sessionId: sources.sessionId, recordedAt: sources.recordedAt }).from(sources).where(eq(sources.path, path)).get()!;
+		if (target === null) return { sourceId: source.id, sessionId: source.sessionId };
+		const sessionId = target === 'new' ? createSession(tx, source.recordedAt) : target;
+		tx.update(sources).set({ sessionId }).where(eq(sources.id, source.id)).run();
+		tx.update(clips).set({ sessionId }).where(eq(clips.sourceId, source.id)).run();
+		settleSessions(tx);
+		return { sourceId: source.id, sessionId };
+	});
+	pump();
+	return placed;
 }

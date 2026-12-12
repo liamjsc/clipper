@@ -2,6 +2,8 @@
 	import { applyAction, deserialize, enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import FolderBrowser from '$lib/components/FolderBrowser.svelte';
+	import ImportZone from '$lib/components/ImportZone.svelte';
+	import { Importer } from '$lib/import.svelte';
 	import type { Missing, ProxyStatus } from '$lib/domain';
 	import { formatBytes, formatFps, formatRecorded, formatWhen } from '$lib/format';
 	import { chapterGroups } from '$lib/sources';
@@ -29,6 +31,8 @@
 		}
 	} as const;
 	let browsing = $state<keyof typeof BROWSE | null>(null);
+
+	const importer = new Importer(() => null, () => invalidateAll());
 
 	/** Runs one of this page's form actions from script, like `use:enhance`. Throws the action's error message. */
 	async function act(action: string, fields: Record<string, string>) {
@@ -87,6 +91,8 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if data.sessions.length}<ImportZone {importer} />{/if}
 
 	<section class="footage">
 		<header>
@@ -157,10 +163,13 @@
 	{/each}
 
 	{#if data.sessions.length === 0}
-		<div class="empty">
-			<p>No sessions yet.</p>
-			<p class="soft">Add a footage folder or file above. clipper groups files recorded within 3 hours into one session.</p>
-		</div>
+		<ImportZone
+			{importer}
+			variant="stage"
+			title="No videos yet"
+			hint="Drop videos from Finder or a camera’s SD card, or choose them, and clipper copies them into the library so the card is safe to eject. For footage already on this Mac or a drive, add its folder and clipper reads the videos where they are."
+			onaddfolder={() => (browsing = 'addFolder')}
+		/>
 	{/if}
 
 	{#each data.sessions as session (session.id)}
