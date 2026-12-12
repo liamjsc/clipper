@@ -1,0 +1,294 @@
+import { firstName } from './clips.ts';
+import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from './domain.ts';
+import { frameStart } from './timecode.ts';
+
+/** Every part of a reel is re-encoded to this rate, so parts from any source concatenate. */
+export const REEL_FPS = 30;
+export const TITLE_S = 2.5;
+export const CAPTION_S = 2;
+export const PAD_STEP_S = 0.5;
+export const PAD_MAX_S = 10;
+
+/** Which clips a reel takes. An empty list means all of that kind. */
+export type ReelFilter = {
+	sessionIds: number[];
+	playerIds: number[];
+	actionKeys: string[];
+	/** Clips removed from this reel by hand. They stay out when it renders again. */
+	excludeClipIds: number[];
+};
+
+export const ALL_CLIPS: ReelFilter = { sessionIds: [], playerIds: [], actionKeys: [], excludeClipIds: [] };
+
+/** Everything that decides what a reel renders, except its name. */
+export type ReelSpec = {
+	filter: ReelFilter;
+	padBeforeS: number;
+	padAfterS: number;
+	order: ReelOrder;
+	titleCard: boolean;
+	captions: boolean;
+	audio: ReelAudio;
+};
+
+export const DEFAULT_SPEC: ReelSpec = {
+	filter: ALL_CLIPS,
+	padBeforeS: 1.5,
+	padAfterS: 1.5,
+	order: 'time',
+	titleCard: true,
+	captions: true,
+	audio: 'original'
+};
+
+export type ReelTag = { playerId: number | null; playerName: string | null; actionKey: string };
+
+/** A clip a reel can take, with what matching, ordering, padding, and captions need. */
+export type ReelCandidate = {
+	id: number;
+	sessionId: number;
+	/** The session's start, an ISO instant. Time order sorts on it first. */
+	sessionStart: string;
+	/** The clip's number in its session. */
+	n: number;
+	name: string;
+	sourceId: number;
+	sourceDurationS: number;
+	sourceFps: number;
+	inS: number;
+	outS: number;
+	tags: readonly ReelTag[];
+};
+
+/** A clip as a reel cuts it. `inS` and `outS` are the padded span in the source. */
+export type ReelLine<C extends ReelCandidate = ReelCandidate> = { clip: C; inS: number; outS: number };
+
+/**
+ * The clips a filter keeps, ignoring hand removals. With players or actions chosen, a clip stays
+ * when one of its tags has a chosen player (if any are chosen) and a chosen action (if any are
+ * chosen), so "Andrew, Steal" keeps Andrew's steals and not a clip where someone else stole.
+ */
+export function matchClips<C extends ReelCandidate>(filter: ReelFilter, clips: readonly C[]): C[] {
+	const sessions = new Set(filter.sessionIds);
+	const players = new Set(filter.playerIds);
+	const actions = new Set(filter.actionKeys);
+	return clips.filter((c) => {
+		if (sessions.size && !sessions.has(c.sessionId)) return false;
+		if (!players.size && !actions.size) return true;
+		return c.tags.some(
+			(t) => (!players.size || (t.playerId !== null && players.has(t.playerId))) && (!actions.size || actions.has(t.actionKey))
+		);
+	});
+}
+
+/**
+ * The clip's span widened by the padding, on whole frames of its source, and clamped to the source
+ * file. A source is one chapter, so a padded clip never runs into the next chapter.
+ */
+export function padSpan(clip: { inS: number; outS: number; sourceDurationS: number; sourceFps: number }, beforeS: number, afterS: number) {
+	const fps = clip.sourceFps;
+	const last = Math.floor(clip.sourceDurationS * fps + 1e-4);
+	const inFrame = Math.max(0, Math.round((clip.inS - beforeS) * fps));
+	const outFrame = Math.min(last, Math.round((clip.outS + afterS) * fps));
+	return { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
+}
+
+const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionStart.localeCompare(b.sessionStart) || a.sessionId - b.sessionId || a.n - b.n;
+
+/** A random number generator that gives the same sequence for the same seed (mulberry32). */
+function seeded(seed: number) {
+	let s = seed | 0;
+	return () => {
+		s = (s + 0x6d2b79f5) | 0;
+		let t = Math.imul(s ^ (s >>> 15), 1 | s);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+/**
+ * Clips in reel order. `time` is session by session in clip order. `player` groups clips by the
+ * player of their first tag, preferring a player the filter chose, and puts clips with no player
+ * last. `shuffle` is seeded by the clips' ids, so the same clips always shuffle the same way and
+ * the preview matches the render.
+ */
+export function orderClips<C extends ReelCandidate>(clips: readonly C[], order: ReelOrder, filter: ReelFilter = ALL_CLIPS): C[] {
+	const inTime = [...clips].sort(byTime);
+	if (order === 'time') return inTime;
+	if (order === 'player') {
+		const chosen = new Set(filter.playerIds);
+		const playerOf = (c: C) => {
+			const named = c.tags.filter((t) => t.playerId !== null && t.playerName !== null);
+			const t = named.find((t) => chosen.has(t.playerId!)) ?? named[0];
+			return t ? t.playerName!.toLowerCase() : null;
+		};
+		const keyed = inTime.map((c) => ({ c, key: playerOf(c) }));
+		return keyed
+			.sort((a, b) => (a.key === null ? 1 : 0) - (b.key === null ? 1 : 0) || (a.key ?? '').localeCompare(b.key ?? ''))
+			.map((k) => k.c);
+	}
+	let seed = 2166136261;
+	for (const ch of inTime.map((c) => c.id).sort((a, b) => a - b).join(',')) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
+	const random = seeded(seed);
+	const out = [...inTime];
+	for (let i = out.length - 1; i > 0; i--) {
+		const j = Math.floor(random() * (i + 1));
+		[out[i], out[j]] = [out[j], out[i]];
+	}
+	return out;
+}
+
+/** What a reel renders: its clips in order with padded spans, and the matched clips removed by hand. */
+export function reelLines<C extends ReelCandidate>(spec: ReelSpec, candidates: readonly C[]): { lines: ReelLine<C>[]; removed: C[] } {
+	const matched = matchClips(spec.filter, candidates);
+	const out = new Set(spec.filter.excludeClipIds);
+	const kept = orderClips(
+		matched.filter((c) => !out.has(c.id)),
+		spec.order,
+		spec.filter
+	);
+	return {
+		lines: kept.map((clip) => ({ clip, ...padSpan(clip, spec.padBeforeS, spec.padAfterS) })),
+		removed: matched.filter((c) => out.has(c.id)).sort(byTime)
+	};
+}
+
+/** Output frames for a span of the source: the reel runs at REEL_FPS. */
+export function partFrames(inS: number, outS: number): number {
+	return Math.max(1, Math.round((outS - inS) * REEL_FPS));
+}
+
+/** The reel's length in seconds: the title card, then each part on whole output frames. */
+export function reelDuration(spans: readonly { inS: number; outS: number }[], titleCard: boolean): number {
+	const frames = spans.reduce((n, s) => n + partFrames(s.inS, s.outS), titleCard ? TITLE_S * REEL_FPS : 0);
+	return frames / REEL_FPS;
+}
+
+const plural = (label: string) => (/s$/i.test(label) ? label : `${label}s`);
+
+/** "Andrew", "Andrew & Ben", "Andrew, Ben & Dan", then a count past `max`. */
+function listOf(names: readonly string[], max: number, word: string): string | null {
+	if (names.length === 0) return null;
+	if (names.length > max) return `${names.length} ${word}`;
+	return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} & ${names.at(-1)}`;
+}
+
+export type Known = {
+	sessions: readonly { id: number; name: string }[];
+	players: readonly { id: number; name: string }[];
+	actions: readonly { key: string; label: string }[];
+};
+
+/**
+ * A reel's default name from its filter: "Thursday night run highlights", "Andrew highlights",
+ * "Andrew · Steals", or "Andrew highlights · Thursday night run" when it also names one session.
+ */
+export function reelName(filter: ReelFilter, known: Known): string {
+	const sessions = known.sessions.filter((s) => filter.sessionIds.includes(s.id)).map((s) => s.name);
+	const who = listOf(
+		known.players.filter((p) => filter.playerIds.includes(p.id)).map((p) => firstName(p.name)),
+		3,
+		'players'
+	);
+	const what = listOf(
+		known.actions.filter((a) => filter.actionKeys.includes(a.key)).map((a) => plural(a.label)),
+		3,
+		'actions'
+	);
+	const where = sessions.length <= 2 ? listOf(sessions, 2, 'sessions') : null;
+	const subject = [who, what].filter(Boolean).join(' · ');
+	if (!subject) return where ? `${where} highlights` : 'Highlights';
+	const base = what ? subject : `${subject} highlights`;
+	return where ? `${base} · ${where}` : base;
+}
+
+/**
+ * The title card's date line: "Thursday, July 9, 2026" for one session's day, "July 9 and
+ * December 11, 2026" for two, "July 9 to December 11, 2026" for more. Days are local to `timeZone`.
+ */
+export function reelDates(starts: readonly string[], timeZone?: string): string {
+	const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+	const byDay = new Map<string, Date>();
+	for (const iso of [...starts].sort()) {
+		const d = new Date(iso);
+		const key = dayKey.format(d);
+		if (!byDay.has(key)) byDay.set(key, d);
+	}
+	const days = [...byDay.values()];
+	if (days.length === 0) return '';
+	const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { timeZone, ...o });
+	if (days.length === 1) return fmt(days[0], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+	const first = days[0];
+	const last = days[days.length - 1];
+	const year = (d: Date) => fmt(d, { year: 'numeric' });
+	const head = fmt(first, year(first) === year(last) ? { month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' });
+	const tail = fmt(last, { month: 'long', day: 'numeric', year: 'numeric' });
+	return `${head} ${days.length === 2 ? 'and' : 'to'} ${tail}`;
+}
+
+/** "Andrew · Steals" is "andrew-steals". */
+export function reelSlug(name: string): string {
+	const slug = name
+		.normalize('NFKD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+	return slug || 'reel';
+}
+
+/** `<slug>-<yyyymmdd>.mp4` on the local date of `when`, with `-2`, `-3` added while `taken` says the name is in use. */
+export function reelFileName(name: string, when: Date, taken: (file: string) => boolean): string {
+	const ymd = `${when.getFullYear()}${String(when.getMonth() + 1).padStart(2, '0')}${String(when.getDate()).padStart(2, '0')}`;
+	const base = `${reelSlug(name)}-${ymd}`;
+	for (let n = 1; ; n++) {
+		const file = n === 1 ? `${base}.mp4` : `${base}-${n}.mp4`;
+		if (!taken(file)) return file;
+	}
+}
+
+type Parsed<T> = T | { error: string };
+
+function idList(v: unknown, what: string): Parsed<number[]> {
+	if (v === undefined) return [];
+	if (!Array.isArray(v) || !v.every((x) => Number.isInteger(x) && x > 0)) return { error: `${what} must be a list of ids` };
+	return [...new Set(v as number[])];
+}
+
+/** Reads a reel's filter and settings from a request body. Missing fields take the defaults. */
+export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
+	const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+	const f = (o.filter && typeof o.filter === 'object' ? o.filter : {}) as Record<string, unknown>;
+	const sessionIds = idList(f.sessionIds, 'sessionIds');
+	const playerIds = idList(f.playerIds, 'playerIds');
+	const excludeClipIds = idList(f.excludeClipIds, 'excludeClipIds');
+	for (const list of [sessionIds, playerIds, excludeClipIds]) if ('error' in list) return list;
+	const keys = f.actionKeys ?? [];
+	if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string' && k.length === 1)) return { error: 'actionKeys must be a list of letters' };
+
+	const pad = (v: unknown, fallback: number) => (v === undefined || v === null || v === '' ? fallback : Number(v));
+	const padBeforeS = pad(o.padBeforeS, DEFAULT_SPEC.padBeforeS);
+	const padAfterS = pad(o.padAfterS, DEFAULT_SPEC.padAfterS);
+	for (const p of [padBeforeS, padAfterS]) {
+		if (!(p >= 0 && p <= PAD_MAX_S)) return { error: `Padding is 0 to ${PAD_MAX_S} seconds` };
+	}
+	const order = o.order ?? DEFAULT_SPEC.order;
+	if (!REEL_ORDERS.includes(order as ReelOrder)) return { error: `Order is ${REEL_ORDERS.join(', ')}` };
+	const audio = o.audio ?? DEFAULT_SPEC.audio;
+	if (!REEL_AUDIO.includes(audio as ReelAudio)) return { error: `Audio is ${REEL_AUDIO.join(' or ')}` };
+	const flag = (v: unknown, fallback: boolean) => (v === undefined ? fallback : v === true || v === 1 || v === '1' || v === 'true');
+	return {
+		filter: {
+			sessionIds: sessionIds as number[],
+			playerIds: playerIds as number[],
+			actionKeys: [...new Set((keys as string[]).map((k) => k.toLowerCase()))],
+			excludeClipIds: excludeClipIds as number[]
+		},
+		padBeforeS,
+		padAfterS,
+		order: order as ReelOrder,
+		titleCard: flag(o.titleCard, DEFAULT_SPEC.titleCard),
+		captions: flag(o.captions, DEFAULT_SPEC.captions),
+		audio: audio as ReelAudio
+	};
+}

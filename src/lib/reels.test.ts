@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import {
+	ALL_CLIPS,
+	matchClips,
+	orderClips,
+	padSpan,
+	parseReelSpec,
+	partFrames,
+	reelDates,
+	reelDuration,
+	reelFileName,
+	reelLines,
+	reelName,
+	reelSlug,
+	DEFAULT_SPEC,
+	type ReelCandidate,
+	type ReelTag
+} from './reels.ts';
+
+const NTSC = 30000 / 1001;
+const THURSDAY = '2026-07-10T03:53:41.000Z';
+const FRIDAY = '2026-12-11T21:28:12.000Z';
+
+const tag = (playerId: number | null, playerName: string | null, actionKey: string): ReelTag => ({ playerId, playerName, actionKey });
+
+function clip(id: number, sessionId: number, n: number, inS: number, outS: number, tags: ReelTag[] = []): ReelCandidate {
+	return {
+		id,
+		sessionId,
+		sessionStart: sessionId === 1 ? THURSDAY : FRIDAY,
+		n,
+		name: `Clip ${n}`,
+		sourceId: sessionId === 1 ? 1 : 5,
+		sourceDurationS: 1317.783133,
+		sourceFps: NTSC,
+		inS,
+		outS,
+		tags
+	};
+}
+
+const liam = tag(7, 'Liam', 's');
+const andrewSteal = tag(11, 'Andrew Haviland', 't');
+const andrewScore = tag(11, 'Andrew Haviland', 's');
+const clips = [
+	clip(9, 3, 2, 400.033, 404.104, [andrewSteal]),
+	clip(3, 1, 1, 263.597, 268.535, [liam, tag(8, 'Ben', 'a')]),
+	clip(4, 1, 2, 592.992, 597.997, [tag(8, 'Ben', 's'), tag(9, 'Dave', 'a')]),
+	clip(5, 1, 3, 922.422, 927.427, [tag(9, 'Dave', 'b')]),
+	clip(8, 3, 1, 153.687, 159.893, [tag(10, 'dan thompson', 's')]),
+	clip(15, 3, 8, 345.011, 350.317, [andrewScore]),
+	clip(10, 3, 3, 792.692, 804.17)
+];
+const ids = (cs: readonly { id: number }[]) => cs.map((c) => c.id);
+
+describe('matchClips', () => {
+	it('keeps every clip with an empty filter, untagged ones included', () => {
+		expect(ids(matchClips(ALL_CLIPS, clips))).toEqual([9, 3, 4, 5, 8, 15, 10]);
+	});
+
+	it('keeps a session’s clips', () => {
+		expect(ids(matchClips({ ...ALL_CLIPS, sessionIds: [1] }, clips))).toEqual([3, 4, 5]);
+	});
+
+	it('keeps clips where a chosen player has a tag', () => {
+		expect(ids(matchClips({ ...ALL_CLIPS, playerIds: [11] }, clips))).toEqual([9, 15]);
+		expect(ids(matchClips({ ...ALL_CLIPS, playerIds: [8, 9] }, clips))).toEqual([3, 4, 5]);
+	});
+
+	it('needs the chosen player and the chosen action on the same tag', () => {
+		expect(ids(matchClips({ ...ALL_CLIPS, playerIds: [11], actionKeys: ['t'] }, clips))).toEqual([9]);
+		expect(ids(matchClips({ ...ALL_CLIPS, playerIds: [7], actionKeys: ['a'] }, clips))).toEqual([]);
+		expect(ids(matchClips({ ...ALL_CLIPS, actionKeys: ['s'] }, clips))).toEqual([3, 4, 8, 15]);
+	});
+
+	it('combines sessions with players', () => {
+		expect(ids(matchClips({ ...ALL_CLIPS, sessionIds: [1], playerIds: [11] }, clips))).toEqual([]);
+		expect(ids(matchClips({ ...ALL_CLIPS, sessionIds: [3], actionKeys: ['s'] }, clips))).toEqual([8, 15]);
+	});
+});
+
+describe('padSpan', () => {
+	it('widens the span by the padding on whole source frames', () => {
+		const span = padSpan(clip(3, 1, 1, 263.597, 268.535), 1.5, 1.5);
+		expect(span).toEqual({ inS: 262.095, outS: 270.036 });
+		expect(Math.abs(span.inS * NTSC - Math.round(span.inS * NTSC))).toBeLessThan(0.05);
+	});
+
+	it('clamps to the start and end of the source file', () => {
+		expect(padSpan({ inS: 0.5, outS: 3, sourceDurationS: 75, sourceFps: 60 }, 1.5, 1.5)).toEqual({ inS: 0, outS: 4.5 });
+		expect(padSpan({ inS: 72, outS: 74.5, sourceDurationS: 75, sourceFps: 60 }, 1.5, 1.5)).toEqual({ inS: 70.5, outS: 75 });
+		expect(padSpan({ inS: 1316, outS: 1317.5, sourceDurationS: 1317.783133, sourceFps: NTSC }, 0, 3).outS).toBe(1317.783);
+	});
+
+	it('leaves the span alone with no padding', () => {
+		expect(padSpan({ inS: 29.983, outS: 34, sourceDurationS: 75, sourceFps: 60 }, 0, 0)).toEqual({ inS: 29.983, outS: 34 });
+	});
+});
+
+describe('orderClips', () => {
+	it('orders by session start, then clip number', () => {
+		expect(ids(orderClips(clips, 'time'))).toEqual([3, 4, 5, 8, 9, 10, 15]);
+	});
+
+	it('groups by the first tag’s player, a chosen player first, and puts clips with no player last', () => {
+		expect(ids(orderClips(clips, 'player'))).toEqual([9, 15, 4, 8, 5, 3, 10]);
+		const both = [clip(3, 1, 1, 263.597, 268.535, [liam, tag(8, 'Ben', 'a')]), clip(4, 1, 2, 592.992, 597.997, [tag(8, 'Ben', 's')])];
+		expect(ids(orderClips(both, 'player', { ...ALL_CLIPS, playerIds: [8] }))).toEqual([3, 4]);
+		expect(ids(orderClips(both, 'player'))).toEqual([4, 3]);
+	});
+
+	it('shuffles the same clips the same way every time', () => {
+		const once = ids(orderClips(clips, 'shuffle'));
+		expect(ids(orderClips([...clips].reverse(), 'shuffle'))).toEqual(once);
+		expect([...once].sort((a, b) => a - b)).toEqual([3, 4, 5, 8, 9, 10, 15]);
+		expect(once).not.toEqual([3, 4, 5, 8, 9, 10, 15]);
+	});
+});
+
+describe('reelLines', () => {
+	it('drops removed clips, lists them apart, and pads the rest in order', () => {
+		const spec = { ...DEFAULT_SPEC, filter: { ...ALL_CLIPS, sessionIds: [1], excludeClipIds: [4] } };
+		const { lines, removed } = reelLines(spec, clips);
+		expect(lines.map((l) => [l.clip.id, l.inS, l.outS])).toEqual([
+			[3, 262.095, 270.036],
+			[5, 920.92, 928.928]
+		]);
+		expect(ids(removed)).toEqual([4]);
+	});
+});
+
+describe('reelDuration', () => {
+	it('adds the title card to each part on whole 30 fps frames', () => {
+		expect(partFrames(262.095, 270.036)).toBe(238);
+		expect(reelDuration([{ inS: 0, outS: 4.5 }], true)).toBe(7);
+		expect(reelDuration([{ inS: 0, outS: 4.5 }], false)).toBe(4.5);
+		expect(reelDuration([], true)).toBe(2.5);
+	});
+});
+
+describe('reelName', () => {
+	const known = {
+		sessions: [
+			{ id: 1, name: 'Thursday night run' },
+			{ id: 3, name: 'Friday afternoon run' }
+		],
+		players: [
+			{ id: 11, name: 'Andrew Haviland' },
+			{ id: 8, name: 'Ben' },
+			{ id: 10, name: 'dan thompson' },
+			{ id: 9, name: 'Dave' }
+		],
+		actions: [
+			{ key: 's', label: 'Score' },
+			{ key: 't', label: 'Steal' }
+		]
+	};
+	const name = (f: Partial<typeof ALL_CLIPS>) => reelName({ ...ALL_CLIPS, ...f }, known);
+
+	it('names the plan’s three examples', () => {
+		expect(name({ sessionIds: [1] })).toBe('Thursday night run highlights');
+		expect(name({ playerIds: [11] })).toBe('Andrew highlights');
+		expect(name({ playerIds: [11], actionKeys: ['t'] })).toBe('Andrew · Steals');
+	});
+
+	it('adds one session, lists a few players, and counts many', () => {
+		expect(name({ sessionIds: [3], playerIds: [11] })).toBe('Andrew highlights · Friday afternoon run');
+		expect(name({ playerIds: [11, 8] })).toBe('Andrew & Ben highlights');
+		expect(name({ playerIds: [11, 8, 10] })).toBe('Andrew, Ben & Dan highlights');
+		expect(name({ playerIds: [11, 8, 10, 9] })).toBe('4 players highlights');
+		expect(name({ actionKeys: ['s', 't'] })).toBe('Scores & Steals');
+		expect(name({ sessionIds: [1, 3] })).toBe('Thursday night run & Friday afternoon run highlights');
+		expect(name({})).toBe('Highlights');
+	});
+});
+
+describe('reelDates', () => {
+	const la = 'America/Los_Angeles';
+
+	it('spells out one session’s local day', () => {
+		expect(reelDates([THURSDAY], la)).toBe('Thursday, July 9, 2026');
+		expect(reelDates([THURSDAY, '2026-07-10T04:42:15.000Z'], la)).toBe('Thursday, July 9, 2026');
+	});
+
+	it('joins two days and spans more', () => {
+		expect(reelDates([FRIDAY, THURSDAY], la)).toBe('July 9 and December 11, 2026');
+		expect(reelDates([THURSDAY, '2026-12-06T18:00:00.000Z', FRIDAY], la)).toBe('July 9 to December 11, 2026');
+		expect(reelDates(['2025-12-30T20:00:00.000Z', THURSDAY], la)).toBe('December 30, 2025 and July 9, 2026');
+		expect(reelDates([], la)).toBe('');
+	});
+});
+
+describe('reelFileName', () => {
+	it('slugs the name and adds the local date', () => {
+		expect(reelSlug('Andrew · Steals')).toBe('andrew-steals');
+		expect(reelSlug('Café run!')).toBe('cafe-run');
+		expect(reelSlug('···')).toBe('reel');
+		expect(reelFileName('Thursday night run highlights', new Date(2026, 11, 12, 23, 30), () => false)).toBe('thursday-night-run-highlights-20261212.mp4');
+	});
+
+	it('counts up past names in use', () => {
+		const used = new Set(['andrew-highlights-20261212.mp4', 'andrew-highlights-20261212-2.mp4']);
+		expect(reelFileName('Andrew highlights', new Date(2026, 11, 12), (f) => used.has(f))).toBe('andrew-highlights-20261212-3.mp4');
+	});
+});
+
+describe('parseReelSpec', () => {
+	it('fills in the defaults', () => {
+		expect(parseReelSpec({})).toEqual(DEFAULT_SPEC);
+	});
+
+	it('reads a full spec', () => {
+		const spec = parseReelSpec({
+			filter: { sessionIds: [1, 1], playerIds: [11], actionKeys: ['T'], excludeClipIds: [4] },
+			padBeforeS: 0,
+			padAfterS: '2.5',
+			order: 'shuffle',
+			titleCard: false,
+			captions: '0',
+			audio: 'none'
+		});
+		expect(spec).toEqual({
+			filter: { sessionIds: [1], playerIds: [11], actionKeys: ['t'], excludeClipIds: [4] },
+			padBeforeS: 0,
+			padAfterS: 2.5,
+			order: 'shuffle',
+			titleCard: false,
+			captions: false,
+			audio: 'none'
+		});
+	});
+
+	it('refuses what it can’t read', () => {
+		expect(parseReelSpec({ padBeforeS: -1 })).toEqual({ error: 'Padding is 0 to 10 seconds' });
+		expect(parseReelSpec({ padAfterS: 'lots' })).toEqual({ error: 'Padding is 0 to 10 seconds' });
+		expect(parseReelSpec({ order: 'random' })).toEqual({ error: 'Order is time, player, shuffle' });
+		expect(parseReelSpec({ audio: 'music' })).toEqual({ error: 'Audio is original or none' });
+		expect(parseReelSpec({ filter: { sessionIds: ['1'] } })).toEqual({ error: 'sessionIds must be a list of ids' });
+		expect(parseReelSpec({ filter: { actionKeys: ['steal'] } })).toEqual({ error: 'actionKeys must be a list of letters' });
+	});
+});

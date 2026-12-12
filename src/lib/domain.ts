@@ -24,3 +24,13 @@ export const RESERVED_KEYS: Readonly<Record<string, string>> = {
 };
 
 export const PLAYER_HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
+
+/** How a reel orders its clips: by session and clip order, grouped by player, or a fixed shuffle. */
+export const REEL_ORDERS = ['time', 'player', 'shuffle'] as const;
+export type ReelOrder = (typeof REEL_ORDERS)[number];
+
+export const REEL_AUDIO = ['original', 'none'] as const;
+export type ReelAudio = (typeof REEL_AUDIO)[number];
+
+export const REEL_STATUSES = ['draft', 'queued', 'rendering', 'ready', 'failed'] as const;
+export type ReelStatus = (typeof REEL_STATUSES)[number];

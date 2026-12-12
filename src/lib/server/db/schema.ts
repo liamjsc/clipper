@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { EXPORT_MODES, MISSING, PROXY_STATUSES } from '../../domain.ts';
+import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { EXPORT_MODES, MISSING, PROXY_STATUSES, REEL_AUDIO, REEL_ORDERS, REEL_STATUSES } from '../../domain.ts';
+import type { ReelFilter } from '../../reels.ts';
 
 const id = () => integer('id').primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -107,6 +108,46 @@ export const exports = sqliteTable('exports', {
 	createdAt: createdAt()
 });
 
+/** A highlight video: a filter over the clips, how to cut them, and the rendered file. */
+export const reels = sqliteTable('reels', {
+	id: id(),
+	name: text('name').notNull(),
+	filter: text('filter', { mode: 'json' }).$type<ReelFilter>().notNull(),
+	padBeforeS: real('pad_before_s').notNull().default(1.5),
+	padAfterS: real('pad_after_s').notNull().default(1.5),
+	order: text('order', { enum: REEL_ORDERS }).notNull().default('time'),
+	titleCard: integer('title_card', { mode: 'boolean' }).notNull().default(true),
+	captions: integer('captions', { mode: 'boolean' }).notNull().default(true),
+	audio: text('audio', { enum: REEL_AUDIO }).notNull().default('original'),
+	status: text('status', { enum: REEL_STATUSES }).notNull().default('draft'),
+	progress: real('progress').notNull().default(0),
+	path: text('path'),
+	durationS: real('duration_s'),
+	error: text('error'),
+	createdAt: createdAt(),
+	renderedAt: text('rendered_at')
+});
+
+/**
+ * The clips a reel renders, in order, with the padded span each one uses. A snapshot taken when
+ * the reel is queued, so a render that restarts cuts the same spans. Re-render takes a new one.
+ */
+export const reelClips = sqliteTable(
+	'reel_clips',
+	{
+		reelId: integer('reel_id')
+			.notNull()
+			.references(() => reels.id, { onDelete: 'cascade' }),
+		clipId: integer('clip_id')
+			.notNull()
+			.references(() => clips.id, { onDelete: 'cascade' }),
+		position: integer('position').notNull(),
+		inS: real('in_s').notNull(),
+		outS: real('out_s').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.reelId, t.position] })]
+);
+
 export type Folder = typeof folders.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type Source = typeof sources.$inferSelect;
@@ -116,3 +157,5 @@ export type Action = typeof actions.$inferSelect;
 export type Gym = typeof gyms.$inferSelect;
 export type ClipTag = typeof clipTags.$inferSelect;
 export type Export = typeof exports.$inferSelect;
+export type Reel = typeof reels.$inferSelect;
+export type ReelClip = typeof reelClips.$inferSelect;
