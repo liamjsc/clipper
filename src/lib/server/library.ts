@@ -54,10 +54,10 @@ export function openLibrary(root: string): Library {
 }
 
 /**
- * Copies the database to `clipper-before-<when>.db` when a migration is pending, then migrates
- * with foreign keys off. drizzle runs all migrations in one transaction, where PRAGMA
+ * Migrates with foreign keys off. drizzle runs all migrations in one transaction, where PRAGMA
  * foreign_keys does nothing, so a migration that rebuilds a table would otherwise fire its
- * ON DELETE actions. A broken reference afterwards stops the library opening.
+ * ON DELETE actions. Before migrating an existing library it copies the database to
+ * `clipper-before-<when>.db`, and it stops if the migration breaks a reference.
  */
 function migrateSafely(sqlite: Database.Database, db: Db, root: string): void {
 	const migrationsFolder = resolve('drizzle');
@@ -66,14 +66,18 @@ function migrateSafely(sqlite: Database.Database, db: Db, root: string): void {
 	const applied = tracked
 		? Number((sqlite.prepare('SELECT max(created_at) AS at FROM __drizzle_migrations').get() as { at: number | null }).at ?? 0)
 		: 0;
-	if (tracked && applied < newest) {
-		const backup = join(root, `clipper-before-${newest}.db`);
-		if (!existsSync(backup)) sqlite.prepare('VACUUM INTO ?').run(backup);
-	}
 	sqlite.pragma('foreign_keys = OFF');
+	if (!tracked || applied >= newest) {
+		migrate(db, { migrationsFolder });
+		return;
+	}
+	const backup = join(root, `clipper-before-${newest}.db`);
+	if (!existsSync(backup)) sqlite.prepare('VACUUM INTO ?').run(backup);
+	const broken = () => (sqlite.pragma('foreign_key_check') as unknown[]).length;
+	const before = broken();
 	migrate(db, { migrationsFolder });
-	const broken = sqlite.pragma('foreign_key_check') as unknown[];
-	if (broken.length) throw new Error(`The migration left ${broken.length} broken references in ${root}/clipper.db`);
+	const added = broken() - before;
+	if (added > 0) throw new Error(`Migrating ${root}/clipper.db broke ${added} references. The database from before is ${backup}.`);
 }
 
 function readSettingsFile(): string | null {
