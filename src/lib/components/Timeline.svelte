@@ -5,7 +5,7 @@
 	import { spriteTile } from '$lib/sprite';
 	import { formatClock, formatTimecode } from '$lib/timecode';
 
-	/** A saved clip on this file, in frames. `n` is its number in the game's clip list. */
+	/** A saved clip on this file, in frames. `n` is its number in the session's clip list. */
 	export type Bar = { id: number; n: number; in: number; out: number; lane: number; name: string };
 
 	let {

@@ -1,25 +1,21 @@
 import { fail } from '@sveltejs/kit';
-import { and, asc, desc, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { existsSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
-import type { SpriteIndex } from '$lib/ffmpeg';
-import { gameDate } from '$lib/games';
 import { isVideoFile } from '$lib/gopro';
-import { chapterGroups } from '$lib/sources';
-import { clips, db, folders, games, sources, type Source } from '$lib/server/db/index';
+import { clips, db, folders, sessions, sources } from '$lib/server/db/index';
 import { importFile, importFootage, importSettled, type ImportResult } from '$lib/server/importer';
 import { pump } from '$lib/server/jobs';
 import { checkTools, library, PINNED } from '$lib/server/library';
+import { sessionOverview } from '$lib/server/queries';
+import { createSession, settleSessions } from '$lib/server/sessions';
 import { switchLibrary } from '$lib/server/switch';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
 	const tools = checkTools();
 	const imported: ImportResult = tools.ffprobe ? await importFootage() : { added: [], failed: [] };
-	const allGames = db().select().from(games).orderBy(desc(games.date), desc(games.id)).all();
 	const allSources = db().select().from(sources).orderBy(asc(sources.recordedAt)).all();
-	const withSprites = await Promise.all(allSources.map(async (s) => ({ ...s, sprite: await spriteOf(s) })));
 	return {
 		library: { root: library().root, pinned: PINNED },
 		tools,
@@ -35,16 +31,9 @@ export const load: PageServerLoad = async () => {
 				.filter((s) => s.folderId === null && s.missing !== 'removed')
 				.map(({ id, path, missing }) => ({ id, path, missing }))
 		},
-		games: allGames.map((g) => ({ ...g, groups: chapterGroups(withSprites.filter((s) => s.gameId === g.id)) }))
+		sessions: await sessionOverview()
 	};
 };
-
-/** The sprite index of a source whose proxy is ready. Its first tile is the row's thumbnail. */
-async function spriteOf(source: Source): Promise<SpriteIndex | null> {
-	if (source.proxyStatus !== 'ready' || !source.thumbsPath) return null;
-	const json = await readFile(source.thumbsPath.replace(/\.jpg$/, '.json'), 'utf8').catch(() => null);
-	return json ? (JSON.parse(json) as SpriteIndex) : null;
-}
 
 /** A path from the folder browser, checked to be the kind of thing the action wants. */
 function chosenPath(form: FormData, want: 'folder' | 'video'): string | null {
@@ -119,31 +108,25 @@ export const actions: Actions = {
 		pump();
 	},
 
-	renameGame: async ({ request }) => {
+	renameSession: async ({ request }) => {
 		const form = await request.formData();
-		const gameId = id(form, 'gameId');
+		const sessionId = id(form, 'sessionId');
 		const name = String(form.get('name') ?? '').trim();
-		if (!gameId || !name) return fail(400, { error: 'A game needs a name.' });
-		db().update(games).set({ name }).where(eq(games.id, gameId)).run();
+		if (!sessionId || !name) return fail(400, { error: 'A session needs a name.' });
+		db().update(sessions).set({ name }).where(eq(sessions.id, sessionId)).run();
 	},
 
 	moveSource: async ({ request }) => {
 		const form = await request.formData();
 		const sourceId = id(form, 'sourceId');
-		const target = String(form.get('gameId') ?? '');
+		const target = String(form.get('sessionId') ?? '');
 		const source = sourceId ? db().select().from(sources).where(eq(sources.id, sourceId)).get() : undefined;
 		if (!source) return fail(404, { error: 'No such source.' });
 		db().transaction((tx) => {
-			let gameId = Number(target);
-			if (target === 'new') {
-				const date = gameDate(source.recordedAt);
-				gameId = tx.insert(games).values({ date, name: date }).returning({ id: games.id }).get().id;
-			}
-			tx.update(sources).set({ gameId }).where(eq(sources.id, source.id)).run();
-			tx.update(clips).set({ gameId }).where(eq(clips.sourceId, source.id)).run();
-			const used = tx.selectDistinct({ id: sources.gameId }).from(sources).all().map((r) => r.id);
-			const empty = tx.select({ id: games.id }).from(games).where(notInArray(games.id, used)).all().map((r) => r.id);
-			if (empty.length) tx.delete(games).where(inArray(games.id, empty)).run();
+			const sessionId = target === 'new' ? createSession(tx, source.recordedAt) : Number(target);
+			tx.update(sources).set({ sessionId }).where(eq(sources.id, source.id)).run();
+			tx.update(clips).set({ sessionId }).where(eq(clips.sourceId, source.id)).run();
+			settleSessions(tx);
 		});
 	}
 };

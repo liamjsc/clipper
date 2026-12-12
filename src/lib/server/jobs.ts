@@ -6,10 +6,10 @@ import { exportFileName, exportFolder } from '../exportName.ts';
 import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
 import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
-import { clips, exports, games, sources, type Source } from './db/index.ts';
+import { clips, exports, sessions, sources, type Source } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { library, type Library } from './library.ts';
-import { gameClips, gameSources } from './queries.ts';
+import { sessionClips, sessionSources } from './queries.ts';
 
 type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode };
 
@@ -162,14 +162,14 @@ async function runProxy(lib: Library, source: Source, signal: AbortSignal): Prom
 function exportTarget(lib: Library, clipId: number) {
 	const clip = lib.db.select().from(clips).where(eq(clips.id, clipId)).get();
 	if (!clip) return null;
-	const game = lib.db.select().from(games).where(eq(games.id, clip.gameId)).get()!;
-	const order = gameSources(game.id);
+	const session = lib.db.select().from(sessions).where(eq(sessions.id, clip.sessionId)).get()!;
+	const order = sessionSources(session.id);
 	const source = order.find((s) => s.id === clip.sourceId)!;
-	const all = gameClips(game.id, order.map((s) => s.id));
+	const all = sessionClips(session.id, order.map((s) => s.id));
 	const index = all.findIndex((c) => c.id === clipId);
 	const clock = (sourceOffsets(order).get(source.id) ?? 0) + clip.inS;
 	const name = exportFileName(index + 1, all.length, clock, all[index].tags);
-	return { clip, source, output: join(lib.clips, exportFolder(game), name) };
+	return { clip, source, output: join(lib.clips, exportFolder(session), name) };
 }
 
 async function runExport(lib: Library, clipId: number, mode: ExportMode, signal: AbortSignal): Promise<void> {

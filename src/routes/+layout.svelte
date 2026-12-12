@@ -9,7 +9,7 @@
 		{ href: '/players', label: 'Players' }
 	];
 	const current = (href: string) =>
-		href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/games') : page.url.pathname.startsWith(href);
+		href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/sessions') : page.url.pathname.startsWith(href);
 </script>
 
 <svelte:head><title>clipper</title></svelte:head>

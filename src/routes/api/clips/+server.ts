@@ -17,7 +17,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const clip = db().transaction((tx) => {
 		const row = tx
 			.insert(clips)
-			.values({ id: id ?? undefined, gameId: source.gameId, sourceId: source.id, ...span, note })
+			.values({ id: id ?? undefined, sessionId: source.sessionId, sourceId: source.id, ...span, note })
 			.returning()
 			.get();
 		for (const { id: tagId, ...tag } of tags) tx.insert(clipTags).values({ id: tagId ?? undefined, clipId: row.id, ...tag }).run();

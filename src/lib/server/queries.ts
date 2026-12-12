@@ -1,17 +1,20 @@
 import { asc, eq, inArray } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
 import { sortClips } from '../clips.ts';
+import type { SpriteIndex } from '../ffmpeg.ts';
+import { groupSessions, type FactTag } from '../facts.ts';
 import { orderSources } from '../sources.ts';
-import { actions, clips, clipTags, db, players, sources, type Clip, type ClipTag } from './db/index.ts';
+import { actions, clips, clipTags, db, gyms, players, sessions, sources, type Clip, type ClipTag, type Source } from './db/index.ts';
 
 export type TagView = ClipTag & { actionLabel: string; playerName: string | null };
 export type ClipView = Clip & { tags: TagView[] };
 
-export function gameSources(gameId: number) {
-	return orderSources(db().select().from(sources).where(eq(sources.gameId, gameId)).all());
+export function sessionSources(sessionId: number) {
+	return orderSources(db().select().from(sources).where(eq(sources.sessionId, sessionId)).all());
 }
 
-export function gameClips(gameId: number, sourceOrder: number[]): ClipView[] {
-	const rows = db().select().from(clips).where(eq(clips.gameId, gameId)).all();
+export function sessionClips(sessionId: number, sourceOrder: number[]): ClipView[] {
+	const rows = db().select().from(clips).where(eq(clips.sessionId, sessionId)).all();
 	const tags = rows.length
 		? db()
 				.select({ tag: clipTags, actionLabel: actions.label, playerName: players.name })
@@ -32,3 +35,52 @@ export function gameClips(gameId: number, sourceOrder: number[]): ClipView[] {
 		tags: tags.filter((t) => t.tag.clipId === c.id).map((t) => ({ ...t.tag, actionLabel: t.actionLabel, playerName: t.playerName }))
 	}));
 }
+
+/** The sprite index of a source whose proxy is ready. Its first tile is the source's thumbnail. */
+async function spriteOf(source: Source): Promise<SpriteIndex | null> {
+	if (source.proxyStatus !== 'ready' || !source.thumbsPath) return null;
+	const json = await readFile(source.thumbsPath.replace(/\.jpg$/, '.json'), 'utf8').catch(() => null);
+	return json ? (JSON.parse(json) as SpriteIndex) : null;
+}
+
+/**
+ * Every session (or just `sessionId`) newest first, with its gym's name, its videos and their
+ * sprites, every clip with its name, and the facts of each video and session (`groupSessions`).
+ */
+export async function sessionOverview(sessionId?: number) {
+	const where = sessionId === undefined ? undefined : eq(sessions.id, sessionId);
+	const rows = db()
+		.select({ session: sessions, gym: gyms.name })
+		.from(sessions)
+		.leftJoin(gyms, eq(gyms.id, sessions.gymId))
+		.where(where)
+		.all()
+		.map((r) => ({ ...r.session, gym: r.gym }));
+	const ids = rows.map((r) => r.id);
+	const allSources = db().select().from(sources).where(inArray(sources.sessionId, ids)).all();
+	const withSprites = await Promise.all(allSources.map(async (s) => ({ ...s, sprite: await spriteOf(s) })));
+	const allClips = db()
+		.select({ id: clips.id, sessionId: clips.sessionId, sourceId: clips.sourceId, inS: clips.inS, outS: clips.outS })
+		.from(clips)
+		.where(inArray(clips.sessionId, ids))
+		.all();
+	const tags: FactTag[] = db()
+		.select({
+			id: clipTags.id,
+			clipId: clipTags.clipId,
+			actionId: clipTags.actionId,
+			actionLabel: actions.label,
+			playerId: clipTags.playerId,
+			playerName: players.name
+		})
+		.from(clipTags)
+		.innerJoin(actions, eq(actions.id, clipTags.actionId))
+		.leftJoin(players, eq(players.id, clipTags.playerId))
+		.innerJoin(clips, eq(clips.id, clipTags.clipId))
+		.where(inArray(clips.sessionId, ids))
+		.all();
+	return groupSessions(rows, withSprites, allClips, tags);
+}
+
+export type SessionOverview = Awaited<ReturnType<typeof sessionOverview>>[number];
+export type VideoOverview = SessionOverview['videos'][number];

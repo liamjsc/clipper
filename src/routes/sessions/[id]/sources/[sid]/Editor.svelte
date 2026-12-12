@@ -269,7 +269,7 @@
 
 	function select(clip: ClipRow, then = '') {
 		if (clip.sourceId !== source.id) {
-			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}${then}`);
+			goto(`/sessions/${data.session.id}/sources/${clip.sourceId}?clip=${clip.id}${then}`);
 			return;
 		}
 		if (clip.id !== selected) settleTag();
@@ -319,7 +319,7 @@
 
 	function play(clip: ClipRow) {
 		if (clip.sourceId !== source.id) {
-			goto(`/games/${data.game.id}/sources/${clip.sourceId}?clip=${clip.id}&play=1`);
+			goto(`/sessions/${data.session.id}/sources/${clip.sourceId}?clip=${clip.id}&play=1`);
 			return;
 		}
 		select(clip);
@@ -551,13 +551,13 @@
 <div class="editor" data-fps={fps}>
 	<section class="main">
 		<header class="bar">
-			<a class="soft" href="/games/{data.game.id}">{data.game.name}</a>
+			<a class="soft" href="/sessions/{data.session.id}">{data.session.name}</a>
 			<span class="faint">/</span>
 			<span class="mono">{source.fileName}</span>
 			<span class="faint">recording {source.chapterGroup} · chapter {source.chapterIndex} · {formatFps(fps)} fps</span>
 			<span class="spacer"></span>
-			{#if prev}<a class="btn small" href="/games/{data.game.id}/sources/{prev.id}">‹ {prev.fileName}</a>{/if}
-			{#if next}<a class="btn small" href="/games/{data.game.id}/sources/{next.id}">{next.fileName} ›</a>{/if}
+			{#if prev}<a class="btn small" href="/sessions/{data.session.id}/sources/{prev.id}">‹ {prev.fileName}</a>{/if}
+			{#if next}<a class="btn small" href="/sessions/{data.session.id}/sources/{next.id}">{next.fileName} ›</a>{/if}
 		</header>
 
 		{#if source.proxyStatus === 'ready'}

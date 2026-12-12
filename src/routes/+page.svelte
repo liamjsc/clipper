@@ -3,7 +3,8 @@
 	import { invalidateAll } from '$app/navigation';
 	import FolderBrowser from '$lib/components/FolderBrowser.svelte';
 	import type { Missing, ProxyStatus } from '$lib/domain';
-	import { formatBytes, formatFps, formatGameDate, formatRecorded } from '$lib/format';
+	import { formatBytes, formatFps, formatRecorded, formatWhen } from '$lib/format';
+	import { chapterGroups } from '$lib/sources';
 	import { spriteTile } from '$lib/sprite';
 	import { formatClock } from '$lib/timecode';
 
@@ -49,9 +50,7 @@
 	let jobs = $state<Jobs | null>(null);
 
 	const busy = $derived(
-		data.games.some((g) =>
-			g.groups.some((gr) => gr.chapters.some((c) => (c.proxyStatus === 'pending' && !c.missing) || c.proxyStatus === 'running'))
-		)
+		data.sessions.some((s) => s.videos.some((v) => v.state === 'queued' || v.state === 'encoding'))
 	);
 
 	$effect(() => {
@@ -59,7 +58,7 @@
 		const timer = setInterval(async () => {
 			const next: Jobs = await fetch('/api/jobs').then((r) => r.json());
 			jobs = next;
-			const shown = new Map(data.games.flatMap((g) => g.groups.flatMap((gr) => gr.chapters.map((c) => [c.id, c.proxyStatus]))));
+			const shown = new Map(data.sessions.flatMap((s) => s.videos.map((v) => [v.id, v.proxyStatus])));
 			if (next.sources.some((s) => shown.get(s.id) !== s.proxyStatus)) await invalidateAll();
 		}, 1000);
 		return () => clearInterval(timer);
@@ -157,25 +156,29 @@
 		<p class="banner">Couldn't read <span class="mono">{f.fileName}</span>: {f.error}</p>
 	{/each}
 
-	{#if data.games.length === 0}
+	{#if data.sessions.length === 0}
 		<div class="empty">
-			<p>No games yet.</p>
-			<p class="soft">Add a footage folder or file above. clipper groups files recorded within 3 hours into one game.</p>
+			<p>No sessions yet.</p>
+			<p class="soft">Add a footage folder or file above. clipper groups files recorded within 3 hours into one session.</p>
 		</div>
 	{/if}
 
-	{#each data.games as game (game.id)}
+	{#each data.sessions as session (session.id)}
 		<section class="game">
 			<header>
-				<span class="date">{formatGameDate(game.date)}</span>
-				<form method="POST" action="?/renameGame" use:enhance class="rename">
-					<input type="hidden" name="gameId" value={game.id} />
-					<input class="field name" name="name" value={game.name} aria-label="Game name" onchange={submit} />
+				<span class="date">{formatWhen(session.startsAt)}</span>
+				<form method="POST" action="?/renameSession" use:enhance class="rename">
+					<input type="hidden" name="sessionId" value={session.id} />
+					<input class="field name" name="name" value={session.name} aria-label="Session name" onchange={submit} />
 				</form>
-				<a class="btn" href="/games/{game.id}">Open game</a>
+				<span class="soft" data-facts>
+					{session.videos.length} {session.videos.length === 1 ? 'video' : 'videos'} · {session.facts.clips}
+					{session.facts.clips === 1 ? 'clip' : 'clips'} · {session.facts.untagged} untagged
+				</span>
+				<a class="btn" href="/sessions/{session.id}">Open session</a>
 			</header>
 
-			{#each game.groups as group (group.key)}
+			{#each chapterGroups(session.videos) as group (group.key)}
 				<div class="group">
 					<p class="group-head soft">
 						Recording <span class="mono">{group.key}</span> · {group.chapters.length}
@@ -199,12 +202,12 @@
 								</span>
 								<span class="text">
 									{#if row === 'open'}
-										<a class="filename mono" href="/games/{game.id}/sources/{s.id}">{s.fileName}</a>
+										<a class="filename mono" href="/sessions/{session.id}/sources/{s.id}">{s.fileName}</a>
 									{:else}
 										<span class="filename mono">{s.fileName}</span>
 									{/if}
 									<span class="facts mono soft">
-										Chapter {s.chapterIndex} · {formatClock(s.durationS)} · {s.width}×{s.height} · {formatFps(s.fps)} fps
+										{s.facts.clips} {s.facts.clips === 1 ? 'clip' : 'clips'} · Chapter {s.chapterIndex} · {formatClock(s.durationS)} · {s.width}×{s.height} · {formatFps(s.fps)} fps
 										· {s.codec} · {formatBytes(s.sizeBytes)}
 									</span>
 								</span>
@@ -233,12 +236,12 @@
 								<form method="POST" action="?/moveSource" use:enhance class="move">
 									<input type="hidden" name="sourceId" value={s.id} />
 									<label class="faint">
-										Game
-										<select class="field" name="gameId" value={String(game.id)} onchange={submit} aria-label="Move to game">
-											{#each data.games as g (g.id)}
+										Session
+										<select class="field" name="sessionId" value={String(session.id)} onchange={submit} aria-label="Move to session">
+											{#each data.sessions as g (g.id)}
 												<option value={String(g.id)}>{g.name}</option>
 											{/each}
-											<option value="new">New game</option>
+											<option value="new">New session</option>
 										</select>
 									</label>
 								</form>

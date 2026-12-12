@@ -8,7 +8,7 @@ export type SourceLike = {
 
 export type ChapterGroup<S extends SourceLike> = { key: string; chapters: S[]; durationS: number };
 
-/** A game's sources as recordings in time order, each with its chapters in order. */
+/** A session's sources as recordings in time order, each with its chapters in order. */
 export function chapterGroups<S extends SourceLike>(sources: readonly S[]): ChapterGroup<S>[] {
 	const byKey = new Map<string, S[]>();
 	for (const s of sources) {
@@ -29,16 +29,16 @@ export function orderSources<S extends SourceLike>(sources: readonly S[]): S[] {
 }
 
 /**
- * Seconds from the start of the game to the start of each source. A recording starts at its
+ * Seconds from the start of the session to the start of each source. A recording starts at its
  * earliest chapter's timestamp and its chapters follow back to back.
  */
 export function sourceOffsets(sources: readonly SourceLike[]): Map<number, number> {
 	const groups = chapterGroups(sources);
 	const offsets = new Map<number, number>();
 	if (groups.length === 0) return offsets;
-	const gameStart = Date.parse(groups[0].chapters[0].recordedAt);
+	const sessionStart = Date.parse(groups[0].chapters[0].recordedAt);
 	for (const g of groups) {
-		let t = Math.max(0, (Date.parse(g.chapters[0].recordedAt) - gameStart) / 1000);
+		let t = Math.max(0, (Date.parse(g.chapters[0].recordedAt) - sessionStart) / 1000);
 		for (const c of g.chapters) {
 			offsets.set(c.id, t);
 			t += c.durationS;

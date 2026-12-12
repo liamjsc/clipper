@@ -22,6 +22,13 @@
       "when": 1797069071494,
       "tag": "0002_actions_table",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797072397595,
+      "tag": "0003_sessions",
+      "breakpoints": true
     }
   ]
 }

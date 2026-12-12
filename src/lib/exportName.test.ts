@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { exportFileName, exportFolder, slug } from './exportName.ts';
 
 describe('exportFolder', () => {
-	it('joins date and name, and drops a name that is still the date', () => {
-		expect(exportFolder({ date: '2026-07-09', name: 'Thursday run' })).toBe('2026-07-09-thursday-run');
-		expect(exportFolder({ date: '2026-07-09', name: '2026-07-09' })).toBe('2026-07-09');
-		expect(exportFolder({ date: '2026-07-09', name: '!!!' })).toBe('2026-07-09');
+	const thursdayNight = new Date(2026, 6, 9, 20, 53).toISOString();
+
+	it('joins the local date and the name', () => {
+		expect(exportFolder({ startsAt: thursdayNight, name: 'Thursday run' })).toBe('2026-07-09-thursday-run');
+		expect(exportFolder({ startsAt: thursdayNight, name: 'Thursday night run' })).toBe('2026-07-09-thursday-night-run');
+	});
+
+	it('is just the date when the name has no letters or digits', () => {
+		expect(exportFolder({ startsAt: thursdayNight, name: '!!!' })).toBe('2026-07-09');
 	});
 });
 
@@ -13,7 +18,7 @@ describe('exportFileName', () => {
 	const score = { actionLabel: 'Score', points: 3, playerName: 'Liam' };
 	const assist = { actionLabel: 'Assist', points: null, playerName: 'Ben' };
 
-	it('pads the index, uses the game clock, and lists the tags', () => {
+	it('pads the index, uses the session clock, and lists the tags', () => {
 		expect(exportFileName(3, 12, 263.6, [score, assist])).toBe('03-04-23-score3-liam_assist-ben.mp4');
 	});
 

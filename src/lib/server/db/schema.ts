@@ -13,10 +13,11 @@ export const gyms = sqliteTable('gyms', {
 	name: text('name').notNull()
 });
 
-export const games = sqliteTable('games', {
+/** One run: the videos recorded within 3 hours of each other. `startsAt` is its earliest recording. */
+export const sessions = sqliteTable('sessions', {
 	id: id(),
-	date: text('date').notNull(),
 	name: text('name').notNull(),
+	startsAt: text('starts_at').notNull(),
 	gymId: integer('gym_id').references(() => gyms.id, { onDelete: 'set null' }),
 	notes: text('notes')
 });
@@ -32,9 +33,9 @@ export const folders = sqliteTable('folders', {
 
 export const sources = sqliteTable('sources', {
 	id: id(),
-	gameId: integer('game_id')
+	sessionId: integer('session_id')
 		.notNull()
-		.references(() => games.id),
+		.references(() => sessions.id),
 	path: text('path').notNull().unique(),
 	/** Null for a file the user added on its own. */
 	folderId: integer('folder_id').references(() => folders.id, { onDelete: 'set null' }),
@@ -58,9 +59,9 @@ export const sources = sqliteTable('sources', {
 
 export const clips = sqliteTable('clips', {
 	id: id(),
-	gameId: integer('game_id')
+	sessionId: integer('session_id')
 		.notNull()
-		.references(() => games.id, { onDelete: 'cascade' }),
+		.references(() => sessions.id, { onDelete: 'cascade' }),
 	sourceId: integer('source_id')
 		.notNull()
 		.references(() => sources.id, { onDelete: 'cascade' }),
@@ -107,7 +108,7 @@ export const exports = sqliteTable('exports', {
 });
 
 export type Folder = typeof folders.$inferSelect;
-export type Game = typeof games.$inferSelect;
+export type Session = typeof sessions.$inferSelect;
 export type Source = typeof sources.$inferSelect;
 export type Clip = typeof clips.$inferSelect;
 export type Player = typeof players.$inferSelect;

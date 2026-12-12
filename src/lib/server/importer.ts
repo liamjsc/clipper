@@ -5,12 +5,13 @@ import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { reconcile, type FoundFile } from '../footage.ts';
-import { gameDate, pickGame } from '../games.ts';
 import { chapterInfo, isVideoFile, type ChapterInfo } from '../gopro.ts';
 import { parseProbe, type Probe } from '../probe.ts';
-import { folders, games, sources, type Db, type Folder } from './db/index.ts';
+import { pickSession } from '../sessions.ts';
+import { folders, sources, type Db, type Folder } from './db/index.ts';
 import { pump } from './jobs.ts';
 import { FFPROBE, library } from './library.ts';
+import { createSession, settleSessions } from './sessions.ts';
 
 const run = promisify(execFile);
 
@@ -61,20 +62,16 @@ async function listFolders(all: Folder[], failed: ImportResult['failed']): Promi
 	return found;
 }
 
-/** Adds probed files as sources. Each joins the game with a source recorded within 3 hours, or starts a new one. */
+/** Adds probed files as sources. Each joins the session with a source recorded within 3 hours, or starts a new one. */
 function insertSources(tx: Tx, probed: Probed[]): string[] {
-	const dated = tx.select({ gameId: sources.gameId, recordedAt: sources.recordedAt }).from(sources).all();
+	const dated = tx.select({ sessionId: sources.sessionId, recordedAt: sources.recordedAt }).from(sources).all();
 	const added: string[] = [];
 	for (const p of probed) {
-		let gameId = pickGame(p.recordedAt, dated);
-		if (gameId === null) {
-			const date = gameDate(p.recordedAt);
-			gameId = tx.insert(games).values({ date, name: date }).returning({ id: games.id }).get().id;
-		}
+		const sessionId = pickSession(p.recordedAt, dated) ?? createSession(tx, p.recordedAt);
 		const row = tx
 			.insert(sources)
 			.values({
-				gameId,
+				sessionId,
 				path: p.path,
 				folderId: p.folderId,
 				fileName: p.fileName,
@@ -92,10 +89,11 @@ function insertSources(tx: Tx, probed: Probed[]): string[] {
 			.returning({ id: sources.id })
 			.get();
 		if (row) {
-			dated.push({ gameId, recordedAt: p.recordedAt });
+			dated.push({ sessionId, recordedAt: p.recordedAt });
 			added.push(p.fileName);
 		}
 	}
+	settleSessions(tx);
 	return added;
 }
 

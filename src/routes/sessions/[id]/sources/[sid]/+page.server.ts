@@ -3,17 +3,17 @@ import { asc, eq } from 'drizzle-orm';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { SpriteIndex } from '$lib/ffmpeg';
-import { actions, db, games, players, sources as sourcesTable } from '$lib/server/db/index';
+import { actions, db, players, sessions, sources as sourcesTable } from '$lib/server/db/index';
 import { pump } from '$lib/server/jobs';
-import { gameClips, gameSources } from '$lib/server/queries';
+import { sessionClips, sessionSources } from '$lib/server/queries';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const game = db().select().from(games).where(eq(games.id, Number(params.id))).get();
-	if (!game) error(404, 'No such game');
-	const sources = gameSources(game.id);
+	const session = db().select().from(sessions).where(eq(sessions.id, Number(params.id))).get();
+	if (!session) error(404, 'No such session');
+	const sources = sessionSources(session.id);
 	let source = sources.find((s) => s.id === Number(params.sid));
-	if (!source) error(404, 'No such source in this game');
+	if (!source) error(404, 'No such source in this session');
 	const files = [source.proxyPath, source.thumbsPath, source.thumbsPath?.replace(/\.jpg$/, '.json')];
 	if (source.proxyStatus === 'ready' && !files.every((f) => f && existsSync(f))) {
 		db().update(sourcesTable).set({ proxyStatus: 'pending' }).where(eq(sourcesTable.id, source.id)).run();
@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ params }) => {
 				}
 			: null;
 	return {
-		game,
+		session,
 		source,
 		sources: sources.map(({ id, fileName, chapterGroup, chapterIndex, proxyStatus, durationS, fps }) => ({
 			id,
@@ -40,7 +40,7 @@ export const load: PageServerLoad = async ({ params }) => {
 			fps
 		})),
 		sprite,
-		clips: gameClips(game.id, sources.map((s) => s.id)),
+		clips: sessionClips(session.id, sources.map((s) => s.id)),
 		players: db().select().from(players).all(),
 		actions: db().select().from(actions).orderBy(asc(actions.sort), asc(actions.id)).all()
 	};

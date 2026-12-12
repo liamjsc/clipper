@@ -41,7 +41,7 @@ describe('clipName', () => {
 		playerId,
 		playerName
 	});
-	const game = [
+	const session = [
 		tag(1, SCORE, 'Score', 4, 'dan thompson'),
 		tag(2, STEAL, 'Steal', 5, 'Andrew Haviland'),
 		tag(3, SCORE, 'Score', 4, 'dan thompson'),
@@ -52,21 +52,21 @@ describe('clipName', () => {
 	];
 
 	it('is "Clip n" until the clip has a tag', () => {
-		expect(clipName({ id: 4, n: 4 }, game)).toBe('Clip 4');
+		expect(clipName({ id: 4, n: 4 }, session)).toBe('Clip 4');
 	});
 
-	it('counts that player\'s tags of that action in the game, in clip order', () => {
-		expect(clipName({ id: 1, n: 1 }, game)).toBe('Dan Score 1');
-		expect(clipName({ id: 2, n: 2 }, game)).toBe('Andrew Steal 1');
-		expect(clipName({ id: 3, n: 3 }, game)).toBe('Dan Score 2');
+	it('counts that player\'s tags of that action in the session, in clip order', () => {
+		expect(clipName({ id: 1, n: 1 }, session)).toBe('Dan Score 1');
+		expect(clipName({ id: 2, n: 2 }, session)).toBe('Andrew Steal 1');
+		expect(clipName({ id: 3, n: 3 }, session)).toBe('Dan Score 2');
 	});
 
 	it('joins several tags with " + "', () => {
-		expect(clipName({ id: 5, n: 5 }, game)).toBe('Linh Move 1 + Brian Score 1');
+		expect(clipName({ id: 5, n: 5 }, session)).toBe('Linh Move 1 + Brian Score 1');
 	});
 
 	it('reads a tag with no player as the action alone', () => {
-		expect(clipName({ id: 6, n: 6 }, game)).toBe('Steal + Dan Score 3');
+		expect(clipName({ id: 6, n: 6 }, session)).toBe('Steal + Dan Score 3');
 	});
 
 	it('counts players by id, so two players with one first name keep separate counts', () => {

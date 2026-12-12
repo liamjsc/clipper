@@ -17,12 +17,14 @@ export function formatRecorded(iso: string): string {
 	});
 }
 
-export function formatGameDate(isoDate: string): string {
-	const [y, m, d] = isoDate.split('-').map(Number);
-	return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+/** A session's start in local time: "Thu, Jul 9, 2026, 8:53 PM". */
+export function formatWhen(iso: string): string {
+	return new Date(iso).toLocaleString(undefined, {
 		weekday: 'short',
 		month: 'short',
 		day: 'numeric',
-		year: 'numeric'
+		year: 'numeric',
+		hour: 'numeric',
+		minute: '2-digit'
 	});
 }

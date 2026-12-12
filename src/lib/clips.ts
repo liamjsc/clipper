@@ -4,7 +4,7 @@ export function overlaps(a: Span, b: Span): boolean {
 	return a.sourceId === b.sourceId && a.inS < b.outS && b.inS < a.outS;
 }
 
-/** Game order: by source position (see orderSources), then in point, then creation. */
+/** Session order: by source position (see orderSources), then in point, then creation. */
 export function sortClips<C extends Span>(clips: readonly C[], sourceOrder: readonly number[]): C[] {
 	const rank = new Map(sourceOrder.map((id, i) => [id, i]));
 	const pos = (c: C) => rank.get(c.sourceId) ?? Number.MAX_SAFE_INTEGER;
@@ -28,13 +28,13 @@ export type NameTag = { clipId: number; actionId: number; actionLabel: string; p
 
 /**
  * "Clip 3" until the clip has a tag, then its tags joined with " + ": "Linh Move 1 + Brian
- * Score 3". The number counts that player's tags of that action in the game, in clip order. A
- * tag with no player is the action alone. `n` is the clip's number in the game's list.
+ * Score 3". The number counts that player's tags of that action in the session, in clip order. A
+ * tag with no player is the action alone. `n` is the clip's number in the session's list.
  */
-export function clipName(clip: { id: number; n: number }, tagsInGameOrder: readonly NameTag[]): string {
+export function clipName(clip: { id: number; n: number }, tagsInSessionOrder: readonly NameTag[]): string {
 	const counts = new Map<string, number>();
 	const parts: string[] = [];
-	for (const t of tagsInGameOrder) {
+	for (const t of tagsInSessionOrder) {
 		if (t.playerId === null || t.playerName === null) {
 			if (t.clipId === clip.id) parts.push(t.actionLabel);
 			continue;

@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import type { ExportState } from '$lib/domain';
-	import { formatGameDate } from '$lib/format';
+	import { formatWhen } from '$lib/format';
 	import { clipName } from '$lib/clips';
 	import { tagLabel } from '$lib/tags';
 	import { formatClock, formatTimecode, toFrame } from '$lib/timecode';
@@ -10,7 +10,7 @@
 	let { data, form } = $props();
 
 	const sourceOf = (id: number) => data.sources.find((s) => s.id === id)!;
-	const gym = $derived(data.gyms.find((g) => g.id === data.game.gymId)?.name);
+	const gym = $derived(data.gyms.find((g) => g.id === data.session.gymId)?.name);
 	const names = $derived.by(() => {
 		const tags = data.clips.flatMap((c) => c.tags);
 		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
@@ -47,7 +47,7 @@
 		await fetch('/api/exports', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ gameId: data.game.id, clipIds, mode: exact ? 'encode' : 'copy' })
+			body: JSON.stringify({ sessionId: data.session.id, clipIds, mode: exact ? 'encode' : 'copy' })
 		});
 		picked = [];
 		await poll();
@@ -70,27 +70,26 @@
 	}
 </script>
 
-<svelte:head><title>{data.game.name} · clipper</title></svelte:head>
+<svelte:head><title>{data.session.name} · clipper</title></svelte:head>
 
 <main class="page">
 	<header>
-		<p class="date">{formatGameDate(data.game.date)}{gym ? ` · ${gym}` : ''}</p>
-		<h1>{data.game.name}</h1>
+		<p class="date">{formatWhen(data.session.startsAt)}{gym ? ` · ${gym}` : ''}</p>
+		<h1>{data.session.name}</h1>
 	</header>
 
 	<form method="POST" action="?/save" use:enhance={() => async ({ update }) => update({ reset: false })} class="details">
-		<label>Name <input class="field" name="name" value={data.game.name} required /></label>
-		<label>Date <input class="field" type="date" name="date" value={data.game.date} required /></label>
+		<label>Name <input class="field" name="name" value={data.session.name} required /></label>
 		<label>
 			Gym
-			<select class="field" name="gymId" value={data.game.gymId ? String(data.game.gymId) : ''}>
+			<select class="field" name="gymId" value={data.session.gymId ? String(data.session.gymId) : ''}>
 				<option value="">none</option>
 				{#each data.gyms as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
 			</select>
 		</label>
-		<label class="notes">Notes <textarea class="field" name="notes" rows="2">{data.game.notes ?? ''}</textarea></label>
+		<label class="notes">Notes <textarea class="field" name="notes" rows="2">{data.session.notes ?? ''}</textarea></label>
 		<div class="actions">
-			<button class="btn primary">Save game</button>
+			<button class="btn primary">Save session</button>
 			<a class="soft" href="/players">Add gyms</a>
 			{#if form?.error}<span class="err">{form.error}</span>{:else if form?.saved}<span class="ok">Saved</span>{/if}
 		</div>
@@ -101,7 +100,7 @@
 		<ul class="sources">
 			{#each data.sources as s (s.id)}
 				<li>
-					<a href="/games/{data.game.id}/sources/{s.id}" class="mono">{s.fileName}</a>
+					<a href="/sessions/{data.session.id}/sources/{s.id}" class="mono">{s.fileName}</a>
 					<span class="faint">recording {s.chapterGroup} · chapter {s.chapterIndex} · {formatClock(s.durationS)}</span>
 					{#if s.proxyStatus !== 'ready'}<span class="faint">proxy {s.proxyStatus}</span>{/if}
 				</li>
@@ -128,7 +127,7 @@
 				<li data-clip-row={clip.id}>
 					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select clip {i + 1}" />
 					<span class="n mono">{i + 1}</span>
-					<a class="name" href="/games/{data.game.id}/sources/{s.id}?clip={clip.id}">{names.get(clip.id)}</a>
+					<a class="name" href="/sessions/{data.session.id}/sources/{s.id}?clip={clip.id}">{names.get(clip.id)}</a>
 					<span class="faint mono">{s.fileName} {formatTimecode(toFrame(clip.inS, s.fps), s.fps)} → {formatTimecode(toFrame(clip.outS, s.fps), s.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 					<span class="chips">
