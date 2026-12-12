@@ -1,18 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exportFileName, exportFolder, slug } from './exportName.ts';
-
-describe('exportFolder', () => {
-	const thursdayNight = new Date(2026, 6, 9, 20, 53).toISOString();
-
-	it('joins the local date and the name', () => {
-		expect(exportFolder({ startsAt: thursdayNight, name: 'Thursday run' })).toBe('2026-07-09-thursday-run');
-		expect(exportFolder({ startsAt: thursdayNight, name: 'Thursday night run' })).toBe('2026-07-09-thursday-night-run');
-	});
-
-	it('is just the date when the name has no letters or digits', () => {
-		expect(exportFolder({ startsAt: thursdayNight, name: '!!!' })).toBe('2026-07-09');
-	});
-});
+import { exportFileName, slug } from './exportName.ts';
 
 describe('exportFileName', () => {
 	const score = { actionLabel: 'Score', points: 3, playerName: 'Liam' };

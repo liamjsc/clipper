@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { EXPORT_MODES, MISSING, PROXY_STATUSES, REEL_AUDIO, REEL_ORDERS, REEL_STATUSES } from '../../domain.ts';
 import type { ReelFilter } from '../../reels.ts';
 
@@ -14,11 +14,10 @@ export const gyms = sqliteTable('gyms', {
 	name: text('name').notNull()
 });
 
-/** One run: the videos recorded within 3 hours of each other. `startsAt` is its earliest recording. */
+/** One day of footage: the videos recorded on `date` (`YYYY-MM-DD`, see `sessionDate`). Its name is the date written out. */
 export const sessions = sqliteTable('sessions', {
 	id: id(),
-	name: text('name').notNull(),
-	startsAt: text('starts_at').notNull(),
+	date: text('date').notNull().unique(),
 	gymId: integer('gym_id').references(() => gyms.id, { onDelete: 'set null' }),
 	notes: text('notes')
 });
@@ -32,31 +31,36 @@ export const folders = sqliteTable('folders', {
 		.default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`)
 });
 
-export const sources = sqliteTable('sources', {
-	id: id(),
-	sessionId: integer('session_id')
-		.notNull()
-		.references(() => sessions.id),
-	path: text('path').notNull().unique(),
-	/** Null for a file the user added on its own. */
-	folderId: integer('folder_id').references(() => folders.id, { onDelete: 'set null' }),
-	missing: text('missing', { enum: MISSING }),
-	fileName: text('file_name').notNull(),
-	chapterGroup: text('chapter_group').notNull(),
-	chapterIndex: integer('chapter_index').notNull(),
-	durationS: real('duration_s').notNull(),
-	fps: real('fps').notNull(),
-	width: integer('width').notNull(),
-	height: integer('height').notNull(),
-	codec: text('codec').notNull(),
-	sizeBytes: integer('size_bytes').notNull(),
-	recordedAt: text('recorded_at').notNull(),
-	proxyStatus: text('proxy_status', { enum: PROXY_STATUSES }).notNull().default('pending'),
-	proxyPath: text('proxy_path'),
-	thumbsPath: text('thumbs_path'),
-	thumbsCount: integer('thumbs_count'),
-	error: text('error')
-});
+/** One video file, read in place. Its file name is unique in the library, whatever the case. */
+export const sources = sqliteTable(
+	'sources',
+	{
+		id: id(),
+		sessionId: integer('session_id')
+			.notNull()
+			.references(() => sessions.id),
+		path: text('path').notNull().unique(),
+		/** Null for a file the user added on its own. */
+		folderId: integer('folder_id').references(() => folders.id, { onDelete: 'set null' }),
+		missing: text('missing', { enum: MISSING }),
+		fileName: text('file_name').notNull(),
+		chapterGroup: text('chapter_group').notNull(),
+		chapterIndex: integer('chapter_index').notNull(),
+		durationS: real('duration_s').notNull(),
+		fps: real('fps').notNull(),
+		width: integer('width').notNull(),
+		height: integer('height').notNull(),
+		codec: text('codec').notNull(),
+		sizeBytes: integer('size_bytes').notNull(),
+		recordedAt: text('recorded_at').notNull(),
+		proxyStatus: text('proxy_status', { enum: PROXY_STATUSES }).notNull().default('pending'),
+		proxyPath: text('proxy_path'),
+		thumbsPath: text('thumbs_path'),
+		thumbsCount: integer('thumbs_count'),
+		error: text('error')
+	},
+	(t) => [uniqueIndex('sources_file_name_unique').on(sql`${t.fileName} COLLATE NOCASE`)]
+);
 
 export const clips = sqliteTable('clips', {
 	id: id(),
@@ -116,8 +120,6 @@ export const reels = sqliteTable('reels', {
 	padBeforeS: real('pad_before_s').notNull().default(1.5),
 	padAfterS: real('pad_after_s').notNull().default(1.5),
 	order: text('order', { enum: REEL_ORDERS }).notNull().default('time'),
-	titleCard: integer('title_card', { mode: 'boolean' }).notNull().default(true),
-	captions: integer('captions', { mode: 'boolean' }).notNull().default(true),
 	audio: text('audio', { enum: REEL_AUDIO }).notNull().default('original'),
 	status: text('status', { enum: REEL_STATUSES }).notNull().default('draft'),
 	progress: real('progress').notNull().default(0),

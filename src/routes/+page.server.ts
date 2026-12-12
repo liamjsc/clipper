@@ -3,13 +3,12 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { statSync } from 'node:fs';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { isVideoFile } from '$lib/gopro';
-import { clips, db, folders, sessions, sources } from '$lib/server/db/index';
+import { db, folders, sources } from '$lib/server/db/index';
 import { importFile, importFootage, importSettled, type ImportResult } from '$lib/server/importer';
 import { pump } from '$lib/server/jobs';
 import { checkTools } from '$lib/server/library';
 import { footageView } from '$lib/server/footage';
 import { sessionOverview } from '$lib/server/queries';
-import { createSession, settleSessions } from '$lib/server/sessions';
 import { switchLibrary } from '$lib/server/switch';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -66,7 +65,7 @@ export const actions: Actions = {
 			const added = await importFile(path);
 			return { notice: added ? `Added ${basename(path)}.` : `${basename(path)} is already in the library.` };
 		} catch (e) {
-			return fail(400, { error: `Couldn't read ${basename(path)}: ${e instanceof Error ? e.message : e}` });
+			return fail(400, { error: `Couldn't add ${basename(path)}: ${e instanceof Error ? e.message : e}` });
 		}
 	},
 
@@ -90,27 +89,5 @@ export const actions: Actions = {
 		if (!sourceId) return fail(400, { error: 'No such source.' });
 		db().update(sources).set({ proxyStatus: 'pending', error: null }).where(eq(sources.id, sourceId)).run();
 		pump();
-	},
-
-	renameSession: async ({ request }) => {
-		const form = await request.formData();
-		const sessionId = id(form, 'sessionId');
-		const name = String(form.get('name') ?? '').trim();
-		if (!sessionId || !name) return fail(400, { error: 'A session needs a name.' });
-		db().update(sessions).set({ name }).where(eq(sessions.id, sessionId)).run();
-	},
-
-	moveSource: async ({ request }) => {
-		const form = await request.formData();
-		const sourceId = id(form, 'sourceId');
-		const target = String(form.get('sessionId') ?? '');
-		const source = sourceId ? db().select().from(sources).where(eq(sources.id, sourceId)).get() : undefined;
-		if (!source) return fail(404, { error: 'No such source.' });
-		db().transaction((tx) => {
-			const sessionId = target === 'new' ? createSession(tx, source.recordedAt) : Number(target);
-			tx.update(sources).set({ sessionId }).where(eq(sources.id, source.id)).run();
-			tx.update(clips).set({ sessionId }).where(eq(clips.sourceId, source.id)).run();
-			settleSessions(tx);
-		});
 	}
 };

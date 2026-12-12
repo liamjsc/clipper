@@ -8,6 +8,7 @@
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
 	import { Player } from '$lib/scrubber/player.svelte';
+	import { sessionUrl, videoUrl } from '$lib/sessions';
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
 	import { IDLE, tagInput, tagLabel, type TagInput, type TagStep, type TagWrite } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
@@ -77,6 +78,7 @@
 		}));
 	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
+	const clipUrl = (clip: ClipRow) => videoUrl(chapterOf(clip.sourceId)!.fileName, clip.id);
 	const numberOf = (id: number) => data.clips.findIndex((c) => c.id === id) + 1;
 
 	type Status = { text: string; tone: 'info' | 'hint' | 'error' };
@@ -276,7 +278,7 @@
 
 	function select(clip: ClipRow, then = '') {
 		if (clip.sourceId !== source.id) {
-			goto(`/sessions/${data.session.id}/sources/${clip.sourceId}?clip=${clip.id}${then}`);
+			goto(`${clipUrl(clip)}${then}`);
 			return;
 		}
 		if (clip.id !== selected) settleTag();
@@ -326,7 +328,7 @@
 
 	function play(clip: ClipRow) {
 		if (clip.sourceId !== source.id) {
-			goto(`/sessions/${data.session.id}/sources/${clip.sourceId}?clip=${clip.id}&play=1`);
+			goto(`${clipUrl(clip)}&play=1`);
 			return;
 		}
 		select(clip);
@@ -558,13 +560,13 @@
 <div class="editor" data-fps={fps}>
 	<section class="main">
 		<header class="bar">
-			<a class="soft" href="/sessions/{data.session.id}">{data.session.name}</a>
+			<a class="soft" href={sessionUrl(data.session.date)}>{data.session.name}</a>
 			<span class="faint">/</span>
 			<span class="mono">{source.fileName}</span>
 			<span class="faint">recording {source.chapterGroup} · chapter {source.chapterIndex} · {formatFps(fps)} fps</span>
 			<span class="spacer"></span>
-			{#if prev}<a class="btn small" href="/sessions/{data.session.id}/sources/{prev.id}">‹ {prev.fileName}</a>{/if}
-			{#if next}<a class="btn small" href="/sessions/{data.session.id}/sources/{next.id}">{next.fileName} ›</a>{/if}
+			{#if prev}<a class="btn small" href={videoUrl(prev.fileName)}>‹ {prev.fileName}</a>{/if}
+			{#if next}<a class="btn small" href={videoUrl(next.fileName)}>{next.fileName} ›</a>{/if}
 		</header>
 
 		{#if source.proxyStatus === 'ready'}

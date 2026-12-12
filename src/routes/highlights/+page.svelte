@@ -49,8 +49,7 @@
 			filter: JSON.stringify(spec.filter),
 			pad_before: String(spec.padBeforeS),
 			pad_after: String(spec.padAfterS),
-			order: spec.order,
-			title_card: spec.titleCard ? '1' : '0'
+			order: spec.order
 		});
 		const n = ++asked;
 		const timer = setTimeout(async () => {
@@ -139,13 +138,12 @@
 		fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reelId: r.id }) });
 	}
 
-	/** What the render is doing: the title card, the clip it is on, or joining the parts. */
+	/** What the render is doing: the clip it is on, or joining the parts. */
 	function stage(r: LiveReel): string {
 		if (r.status === 'queued') return 'Waiting for the encoder';
 		if (!r.part || !r.parts) return 'Starting';
 		if (r.progress >= 0.97) return 'Joining the clips';
-		const title = r.titleCard ? 1 : 0;
-		return r.part <= title ? 'Title card' : `Clip ${r.part - title} of ${r.parts - title}`;
+		return `Clip ${r.part} of ${r.parts}`;
 	}
 
 	const span = (l: (typeof preview.lines)[number]) => {
@@ -224,8 +222,6 @@
 						{#each REEL_AUDIO as a (a)}<button class:on={spec.audio === a} onclick={() => (spec.audio = a)}>{AUDIO_LABELS[a]}</button>{/each}
 					</div>
 				</div>
-				<label class="check"><input type="checkbox" bind:checked={spec.titleCard} /> Title card <span class="faint">name and date, 2.5 s</span></label>
-				<label class="check"><input type="checkbox" bind:checked={spec.captions} /> Captions <span class="faint">each clip’s name, first 2 s</span></label>
 			</section>
 		</aside>
 
@@ -398,8 +394,6 @@
 	.stepper b { min-width: 38px; text-align: center; font-weight: 600; color: var(--accent); }
 	.side { width: 44px; }
 	.help { font-size: 12px; }
-	.check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-	.check .faint { font-size: 12px; }
 
 	.result { display: grid; gap: 12px; min-width: 0; }
 	.summary { display: flex; align-items: baseline; gap: 14px; }

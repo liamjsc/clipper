@@ -1,15 +1,21 @@
 import { asc, count, desc, eq } from 'drizzle-orm';
 import { reelDates, reelDuration, reelLines, reelName, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
+import { sessionName } from '../sessions.ts';
 import { actions, db, players, reelClips, reels, sessions } from './db/index.ts';
 import { sessionOverview } from './queries.ts';
 
-/** The sessions, players, and actions a reel's name and filter chips draw on. */
-export function known(): Known {
+/** The sessions (newest first, with their names), players, and actions a reel's name and filter chips draw on. */
+export function known() {
 	return {
-		sessions: db().select({ id: sessions.id, name: sessions.name }).from(sessions).orderBy(desc(sessions.startsAt)).all(),
+		sessions: db()
+			.select({ id: sessions.id, date: sessions.date })
+			.from(sessions)
+			.orderBy(desc(sessions.date))
+			.all()
+			.map((s) => ({ ...s, name: sessionName(s.date) })),
 		players: db().select({ id: players.id, name: players.name }).from(players).orderBy(asc(players.name)).all(),
 		actions: db().select({ key: actions.key, label: actions.label }).from(actions).orderBy(asc(actions.sort), asc(actions.id)).all()
-	};
+	} satisfies Known;
 }
 
 /** Every clip in the library as a reel candidate, with what the Highlights page shows beside it. */
@@ -21,7 +27,7 @@ export async function reelCandidates() {
 				(c): ReelCandidate & { sessionName: string; fileName: string; sprite: typeof v.sprite } => ({
 					id: c.id,
 					sessionId: s.id,
-					sessionStart: s.startsAt,
+					sessionDate: s.date,
 					sessionName: s.name,
 					n: c.n,
 					name: c.name,
@@ -45,9 +51,9 @@ export async function previewReel(spec: ReelSpec) {
 	return {
 		lines,
 		removed,
-		durationS: reelDuration(lines, spec.titleCard),
+		durationS: reelDuration(lines),
 		name: reelName(spec.filter, known()),
-		dates: reelDates(lines.map((l) => l.clip.sessionStart))
+		dates: reelDates(lines.map((l) => l.clip.sessionDate))
 	};
 }
 
@@ -64,8 +70,6 @@ export async function queueReel(name: string, spec: ReelSpec, id?: number): Prom
 		padBeforeS: spec.padBeforeS,
 		padAfterS: spec.padAfterS,
 		order: spec.order,
-		titleCard: spec.titleCard,
-		captions: spec.captions,
 		audio: spec.audio,
 		status: 'queued' as const,
 		progress: 0,

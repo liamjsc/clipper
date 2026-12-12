@@ -1,7 +1,7 @@
-import { desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { firstName } from '$lib/clips';
 import { ALL_CLIPS, DEFAULT_SPEC, reelSpecOf, type ReelSpec } from '$lib/reels';
-import { db, reels, sessions } from '$lib/server/db/index';
+import { db, reels } from '$lib/server/db/index';
 import { known, listReels, previewReel, reelCandidates } from '$lib/server/reels';
 import type { PageServerLoad } from './$types';
 
@@ -18,12 +18,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	const clipsWith = (has: (t: (typeof candidates)[number]['tags'][number]) => boolean) => candidates.filter((c) => c.tags.some(has)).length;
 	const k = known();
 	return {
-		sessions: db()
-			.select({ id: sessions.id, name: sessions.name, startsAt: sessions.startsAt })
-			.from(sessions)
-			.orderBy(desc(sessions.startsAt))
-			.all()
-			.map((s) => ({ ...s, clips: candidates.filter((c) => c.sessionId === s.id).length })),
+		sessions: k.sessions.map((s) => ({ ...s, clips: candidates.filter((c) => c.sessionId === s.id).length })),
 		players: k.players.map((p) => ({ ...p, first: firstName(p.name), clips: clipsWith((t) => t.playerId === p.id) })),
 		actions: k.actions.map((a) => ({ ...a, clips: clipsWith((t) => t.actionKey === a.key) })),
 		total: candidates.length,

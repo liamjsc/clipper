@@ -7,11 +7,10 @@ import { promisify } from 'node:util';
 import { reconcile, type FoundFile } from '../footage.ts';
 import { chapterInfo, isVideoFile, type ChapterInfo } from '../gopro.ts';
 import { parseProbe, type Probe } from '../probe.ts';
-import { pickSession } from '../sessions.ts';
-import { clips, folders, sources, type Db, type Folder } from './db/index.ts';
+import { folders, sources, type Db, type Folder } from './db/index.ts';
 import { pump } from './jobs.ts';
 import { FFPROBE, library } from './library.ts';
-import { createSession, settleSessions } from './sessions.ts';
+import { sessionFor } from './sessions.ts';
 
 const run = promisify(execFile);
 
@@ -65,16 +64,32 @@ async function listFolders(all: Folder[], failed: ImportResult['failed']): Promi
 	return found;
 }
 
-/** Adds probed files as sources. Each joins the session with a source recorded within 3 hours, or starts a new one. */
+/**
+ * The files whose name no source has, whatever the case. A file name is a video's key, so each
+ * other file is reported in `failed` and never imported.
+ */
+function unclaimed<F extends NewFile>(db: Db, files: readonly F[], failed: ImportResult['failed']): F[] {
+	const holders = new Map(db.select({ fileName: sources.fileName, path: sources.path }).from(sources).all().map((s) => [s.fileName.toLowerCase(), s.path]));
+	return files.filter((f) => {
+		const name = basename(f.path);
+		const holder = holders.get(name.toLowerCase());
+		if (holder === undefined) {
+			holders.set(name.toLowerCase(), f.path);
+			return true;
+		}
+		failed.push({ fileName: name, error: `another video with this name is already in the library, at ${holder}` });
+		return false;
+	});
+}
+
+/** Adds probed files as sources, each in the session of the day it was recorded. */
 function insertSources(tx: Tx, probed: Probed[]): string[] {
-	const dated = tx.select({ sessionId: sources.sessionId, recordedAt: sources.recordedAt }).from(sources).all();
 	const added: string[] = [];
 	for (const p of probed) {
-		const sessionId = pickSession(p.recordedAt, dated) ?? createSession(tx, p.recordedAt);
 		const row = tx
 			.insert(sources)
 			.values({
-				sessionId,
+				sessionId: sessionFor(tx, p.recordedAt),
 				path: p.path,
 				folderId: p.folderId,
 				fileName: p.fileName,
@@ -88,15 +103,11 @@ function insertSources(tx: Tx, probed: Probed[]): string[] {
 				sizeBytes: p.info.sizeBytes,
 				recordedAt: p.recordedAt
 			})
-			.onConflictDoNothing({ target: sources.path })
+			.onConflictDoNothing()
 			.returning({ id: sources.id })
 			.get();
-		if (row) {
-			dated.push({ sessionId, recordedAt: p.recordedAt });
-			added.push(p.fileName);
-		}
+		if (row) added.push(p.fileName);
 	}
-	settleSessions(tx);
 	return added;
 }
 
@@ -105,7 +116,7 @@ async function scan(): Promise<ImportResult> {
 	const failed: ImportResult['failed'] = [];
 	const found = await listFolders(db.select().from(folders).all(), failed);
 	const known = new Set(db.select({ path: sources.path }).from(sources).all().map((s) => s.path));
-	const probed = await probeAll(found.filter((f) => !known.has(f.path)), failed);
+	const probed = await probeAll(unclaimed(db, found.filter((f) => !known.has(f.path)), failed), failed);
 
 	// Folders may have been removed while probing, so read them again before writing.
 	const added = db.transaction((tx) => {
@@ -154,22 +165,18 @@ export async function importFile(path: string): Promise<boolean> {
 		return false;
 	}
 	const failed: ImportResult['failed'] = [];
-	const probed = await probeAll([{ path, folderId: null }], failed);
+	const probed = await probeAll(unclaimed(db, [{ path, folderId: null }], failed), failed);
 	if (failed.length) throw new Error(failed[0].error);
 	const added = db.transaction((tx) => insertSources(tx, probed)).length > 0;
 	pump();
 	return added;
 }
 
-/** Where a copied file goes: a session, a new session, or (null) the session its recording time picks. */
-export type ImportTarget = number | 'new' | null;
-
 /**
  * Adds a file just copied into the library's `raw/`, which becomes a footage folder again if it was
- * removed, and puts it in `target`. A scan that found the file first leaves it imported, and it
- * moves to `target` all the same.
+ * removed. A scan that found the file first leaves it imported.
  */
-export async function importCopied(path: string, target: ImportTarget): Promise<{ sourceId: number; sessionId: number }> {
+export async function importCopied(path: string): Promise<{ sourceId: number; sessionId: number }> {
 	const lib = library();
 	lib.db.insert(folders).values({ path: lib.raw }).onConflictDoNothing().run();
 	const folder = lib.db.select({ id: folders.id }).from(folders).where(eq(folders.path, lib.raw)).get()!;
@@ -177,16 +184,9 @@ export async function importCopied(path: string, target: ImportTarget): Promise<
 	const probed = await probeAll([{ path, folderId: folder.id }], failed);
 	if (failed.length) throw new Error(failed[0].error);
 	await importSettled();
-	const placed = lib.db.transaction((tx) => {
-		insertSources(tx, probed);
-		const source = tx.select({ id: sources.id, sessionId: sources.sessionId, recordedAt: sources.recordedAt }).from(sources).where(eq(sources.path, path)).get()!;
-		if (target === null) return { sourceId: source.id, sessionId: source.sessionId };
-		const sessionId = target === 'new' ? createSession(tx, source.recordedAt) : target;
-		tx.update(sources).set({ sessionId }).where(eq(sources.id, source.id)).run();
-		tx.update(clips).set({ sessionId }).where(eq(clips.sourceId, source.id)).run();
-		settleSessions(tx);
-		return { sourceId: source.id, sessionId };
-	});
+	lib.db.transaction((tx) => insertSources(tx, probed));
 	pump();
-	return placed;
+	const source = lib.db.select({ id: sources.id, sessionId: sources.sessionId }).from(sources).where(eq(sources.path, path)).get();
+	if (!source) throw new Error('another video with this name is already in the library');
+	return { sourceId: source.id, sessionId: source.sessionId };
 }

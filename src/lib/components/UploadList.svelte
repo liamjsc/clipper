@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { formatBytes } from '$lib/format';
 	import type { Importer, Upload } from '$lib/import.svelte';
+	import { sessionName, sessionUrl } from '$lib/sessions';
 
 	let { importer }: { importer: Importer } = $props();
 
@@ -24,7 +25,7 @@
 					{:else if u.step.kind === 'reading'}
 						<span class="soft">reading…</span>
 					{:else if u.step.kind === 'added'}
-						<span class="ok">✓ Added to <a href="/sessions/{u.step.sessionId}">{u.step.sessionName}</a></span>
+						<span class="ok">✓ Added to <a href={sessionUrl(u.step.date)}>{sessionName(u.step.date)}</a></span>
 						<span class="faint mono">{rate(u)}</span>
 					{:else}
 						<span class={u.step.kind === 'skipped' ? 'faint' : 'err'}>{u.step.reason}</span>

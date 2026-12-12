@@ -1,11 +1,10 @@
 import { firstName } from './clips.ts';
 import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from './domain.ts';
+import { sessionName } from './sessions.ts';
 import { frameStart } from './timecode.ts';
 
 /** Every part of a reel is re-encoded to this rate, so parts from any source concatenate. */
 export const REEL_FPS = 30;
-export const TITLE_S = 2.5;
-export const CAPTION_S = 2;
 export const PAD_STEP_S = 0.5;
 export const PAD_MAX_S = 10;
 
@@ -26,8 +25,6 @@ export type ReelSpec = {
 	padBeforeS: number;
 	padAfterS: number;
 	order: ReelOrder;
-	titleCard: boolean;
-	captions: boolean;
 	audio: ReelAudio;
 };
 
@@ -36,19 +33,17 @@ export const DEFAULT_SPEC: ReelSpec = {
 	padBeforeS: 1.5,
 	padAfterS: 1.5,
 	order: 'time',
-	titleCard: true,
-	captions: true,
 	audio: 'original'
 };
 
 export type ReelTag = { playerId: number | null; playerName: string | null; actionKey: string };
 
-/** A clip a reel can take, with what matching, ordering, padding, and captions need. */
+/** A clip a reel can take, with what matching, ordering, and padding need. */
 export type ReelCandidate = {
 	id: number;
 	sessionId: number;
-	/** The session's start, an ISO instant. Time order sorts on it first. */
-	sessionStart: string;
+	/** The session's date, `YYYY-MM-DD`. Time order sorts on it first. */
+	sessionDate: string;
 	/** The clip's number in its session. */
 	n: number;
 	name: string;
@@ -93,7 +88,7 @@ export function padSpan(clip: { inS: number; outS: number; sourceDurationS: numb
 	return { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
 }
 
-const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionStart.localeCompare(b.sessionStart) || a.sessionId - b.sessionId || a.n - b.n;
+const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionDate.localeCompare(b.sessionDate) || a.n - b.n;
 
 /** A random number generator that gives the same sequence for the same seed (mulberry32). */
 function seeded(seed: number) {
@@ -158,10 +153,9 @@ export function partFrames(inS: number, outS: number): number {
 	return Math.max(1, Math.round((outS - inS) * REEL_FPS));
 }
 
-/** The reel's length in seconds: the title card, then each part on whole output frames. */
-export function reelDuration(spans: readonly { inS: number; outS: number }[], titleCard: boolean): number {
-	const frames = spans.reduce((n, s) => n + partFrames(s.inS, s.outS), titleCard ? TITLE_S * REEL_FPS : 0);
-	return frames / REEL_FPS;
+/** The reel's length in seconds: each part on whole output frames. */
+export function reelDuration(spans: readonly { inS: number; outS: number }[]): number {
+	return spans.reduce((n, s) => n + partFrames(s.inS, s.outS), 0) / REEL_FPS;
 }
 
 const plural = (label: string) => (/s$/i.test(label) ? label : `${label}s`);
@@ -180,8 +174,8 @@ export type Known = {
 };
 
 /**
- * A reel's default name from its filter: "Thursday night run highlights", "Andrew highlights",
- * "Andrew · Steals", or "Andrew highlights · Thursday night run" when it also names one session.
+ * A reel's default name from its filter: "Thursday, July 9, 2026 highlights", "Andrew highlights",
+ * "Andrew · Steals", or "Andrew highlights · Thursday, July 9, 2026" when it also names one session.
  */
 export function reelName(filter: ReelFilter, known: Known): string {
 	const sessions = known.sessions.filter((s) => filter.sessionIds.includes(s.id)).map((s) => s.name);
@@ -203,25 +197,17 @@ export function reelName(filter: ReelFilter, known: Known): string {
 }
 
 /**
- * The title card's date line: "Thursday, July 9, 2026" for one session's day, "July 9 and
- * December 11, 2026" for two, "July 9 to December 11, 2026" for more. Days are local to `timeZone`.
+ * The days a reel's clips come from: "Thursday, July 9, 2026" for one session, "July 9 and
+ * December 11, 2026" for two, "July 9 to December 11, 2026" for more. `dates` are session dates.
  */
-export function reelDates(starts: readonly string[], timeZone?: string): string {
-	const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-	const byDay = new Map<string, Date>();
-	for (const iso of [...starts].sort()) {
-		const d = new Date(iso);
-		const key = dayKey.format(d);
-		if (!byDay.has(key)) byDay.set(key, d);
-	}
-	const days = [...byDay.values()];
+export function reelDates(dates: readonly string[]): string {
+	const days = [...new Set(dates)].sort();
 	if (days.length === 0) return '';
-	const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-US', { timeZone, ...o });
-	if (days.length === 1) return fmt(days[0], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+	if (days.length === 1) return sessionName(days[0]);
+	const fmt = (date: string, o: Intl.DateTimeFormatOptions) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
 	const first = days[0];
 	const last = days[days.length - 1];
-	const year = (d: Date) => fmt(d, { year: 'numeric' });
-	const head = fmt(first, year(first) === year(last) ? { month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' });
+	const head = fmt(first, first.slice(0, 4) === last.slice(0, 4) ? { month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' });
 	const tail = fmt(last, { month: 'long', day: 'numeric', year: 'numeric' });
 	return `${head} ${days.length === 2 ? 'and' : 'to'} ${tail}`;
 }
@@ -276,7 +262,6 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	if (!REEL_ORDERS.includes(order as ReelOrder)) return { error: `Order is ${REEL_ORDERS.join(', ')}` };
 	const audio = o.audio ?? DEFAULT_SPEC.audio;
 	if (!REEL_AUDIO.includes(audio as ReelAudio)) return { error: `Audio is ${REEL_AUDIO.join(' or ')}` };
-	const flag = (v: unknown, fallback: boolean) => (v === undefined ? fallback : v === true || v === 1 || v === '1' || v === 'true');
 	return {
 		filter: {
 			sessionIds: sessionIds as number[],
@@ -287,8 +272,6 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 		padBeforeS,
 		padAfterS,
 		order: order as ReelOrder,
-		titleCard: flag(o.titleCard, DEFAULT_SPEC.titleCard),
-		captions: flag(o.captions, DEFAULT_SPEC.captions),
 		audio: audio as ReelAudio
 	};
 }
@@ -300,8 +283,6 @@ export function reelSpecOf(r: ReelSpec): ReelSpec {
 		padBeforeS: r.padBeforeS,
 		padAfterS: r.padAfterS,
 		order: r.order,
-		titleCard: r.titleCard,
-		captions: r.captions,
 		audio: r.audio
 	};
 }
@@ -319,8 +300,6 @@ export function sameSpec(a: ReelSpec, b: ReelSpec): boolean {
 			s.padBeforeS,
 			s.padAfterS,
 			s.order,
-			s.titleCard,
-			s.captions,
 			s.audio
 		]);
 	};

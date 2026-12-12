@@ -1,19 +1,20 @@
 import { error } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { SpriteIndex } from '$lib/ffmpeg';
 import { actions, db, players, sessions, sources as sourcesTable } from '$lib/server/db/index';
 import { pump } from '$lib/server/jobs';
 import { sessionClips, sessionSources } from '$lib/server/queries';
+import { sessionName } from '$lib/sessions';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const session = db().select().from(sessions).where(eq(sessions.id, Number(params.id))).get();
-	if (!session) error(404, 'No such session');
+	const found = db().select().from(sourcesTable).where(sql`${sourcesTable.fileName} = ${params.name} COLLATE NOCASE`).get();
+	if (!found) error(404, `No video named ${params.name}`);
+	const session = db().select().from(sessions).where(eq(sessions.id, found.sessionId)).get()!;
 	const sources = sessionSources(session.id);
-	let source = sources.find((s) => s.id === Number(params.sid));
-	if (!source) error(404, 'No such source in this session');
+	let source = sources.find((s) => s.id === found.id)!;
 	const files = [source.proxyPath, source.thumbsPath, source.thumbsPath?.replace(/\.jpg$/, '.json')];
 	if (source.proxyStatus === 'ready' && !files.every((f) => f && existsSync(f))) {
 		db().update(sourcesTable).set({ proxyStatus: 'pending' }).where(eq(sourcesTable.id, source.id)).run();
@@ -28,7 +29,7 @@ export const load: PageServerLoad = async ({ params }) => {
 				}
 			: null;
 	return {
-		session,
+		session: { ...session, name: sessionName(session.date) },
 		source,
 		sources: sources.map(({ id, fileName, chapterGroup, chapterIndex, proxyStatus, durationS, fps }) => ({
 			id,

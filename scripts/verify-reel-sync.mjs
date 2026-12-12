@@ -2,12 +2,12 @@
 //   node --experimental-strip-types scripts/verify-reel-sync.mjs [workdir] [h264_videotoolbox|libx264]
 // It writes a 29.97 fps source with one white frame a second and a 1 kHz tone exactly as long as
 // that frame, cuts five clips from it at odd offsets with the reel's own ffmpeg arguments, joins
-// them after a title card, and measures the tone's onset against the white frame in the result.
+// them, and measures the tone's onset against the white frame in the result.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { concatList, filterValue, REEL_FONT, reelClipArgs, reelConcatArgs, reelTitleArgs } from '../src/lib/ffmpeg.ts';
-import { partFrames, TITLE_S } from '../src/lib/reels.ts';
+import { concatList, reelClipArgs, reelConcatArgs } from '../src/lib/ffmpeg.ts';
+import { partFrames } from '../src/lib/reels.ts';
 
 const dir = process.argv[2] ?? '/tmp/clipper-reel-sync';
 const encoder = process.argv[3] ?? 'h264_videotoolbox';
@@ -33,12 +33,10 @@ const spans = [
 	[24.6, 26.9],
 	[30.11, 36.4]
 ];
-const parts = [join(dir, 'title.mov')];
-ffmpeg(reelTitleArgs({ name: 'Sync check', dates: 'Every white frame beeps', output: parts[0], audio: true, encoder, font: REEL_FONT }));
-spans.forEach(([inS, outS], i) => {
+const parts = spans.map(([inS, outS], i) => {
 	const output = join(dir, `part-${i + 1}.mov`);
-	ffmpeg(reelClipArgs({ input: source, output, inS, outS, fps: 30000 / 1001, caption: `Sync ${i + 1}`, audio: 'source', encoder, font: REEL_FONT }));
-	parts.push(output);
+	ffmpeg(reelClipArgs({ input: source, output, inS, outS, fps: 30000 / 1001, audio: 'source', encoder }));
+	return output;
 });
 
 for (const part of parts) {
@@ -56,7 +54,8 @@ ffmpeg(reelConcatArgs({ list, output: reel, audio: true }));
 
 const flashes = [];
 let lit = false;
-for (const row of probe(['-f', 'lavfi', '-i', `movie=${filterValue(reel)},signalstats`, '-show_entries', 'frame=pts_time:frame_tags=lavfi.signalstats.YAVG', '-of', 'csv=p=0']).split('\n')) {
+const movie = reel.replace(/[\\':]/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+for (const row of probe(['-f', 'lavfi', '-i', `movie=${movie},signalstats`, '-show_entries', 'frame=pts_time:frame_tags=lavfi.signalstats.YAVG', '-of', 'csv=p=0']).split('\n')) {
 	const [t, y] = row.split(',').map(Number);
 	if (y > 128 && !lit) flashes.push(t);
 	lit = y > 128;
@@ -73,7 +72,7 @@ for (let i = 0; i < samples.length; i++) {
 	} else quiet++;
 }
 
-const bounds = [TITLE_S];
+const bounds = [0];
 for (const [inS, outS] of spans) bounds.push(bounds.at(-1) + partFrames(inS, outS) / 30);
 let worst = 0;
 for (const f of flashes) {

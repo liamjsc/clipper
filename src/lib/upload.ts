@@ -19,8 +19,9 @@ export const SPARE_BYTES = 1e9;
 /**
  * Which offered files to copy into `raw/`. `known` is every source clipper has, `inRaw` the size of
  * each file already in `raw/`, and `freeBytes` the space on the library's disk. Only video files
- * clipper can scan are taken, a file it already has is skipped, and nothing is copied unless every
- * file that would be fits with `SPARE_BYTES` left over.
+ * clipper can scan are taken, a file it already has is skipped, a different file with a name a
+ * source has (whatever the case) is refused, since the name is a video's key, and nothing is
+ * copied unless every file that would be fits with `SPARE_BYTES` left over.
  */
 export function checkUploads(
 	offered: readonly Offered[],
@@ -34,7 +35,9 @@ export function checkUploads(
 			if (/[/\\]/.test(f.name) || !isVideoFile(f.name)) return { kind: 'refused', reason: 'Not a video clipper reads. It takes .mp4 and .mov files.' };
 			if (!Number.isInteger(f.size) || f.size <= 0) return { kind: 'refused', reason: 'The file is empty.' };
 			if (seen.has(f.name)) return { kind: 'have', reason: 'Listed twice. It is copied once.' };
-			if (known.some((k) => k.fileName === f.name && k.sizeBytes === f.size)) return { kind: 'have', reason: 'Already in the library.' };
+			const named = known.find((k) => k.fileName.toLowerCase() === f.name.toLowerCase());
+			if (named?.sizeBytes === f.size) return { kind: 'have', reason: 'Already in the library.' };
+			if (named) return { kind: 'refused', reason: `The library already has a different video named ${named.fileName}. Rename this one and try again.` };
 			const there = inRaw.get(f.name);
 			if (there === f.size) return { kind: 'have', reason: 'Already in the library’s raw folder.' };
 			if (there !== undefined) return { kind: 'refused', reason: 'The raw folder already has a different file with this name. Rename this one and try again.' };

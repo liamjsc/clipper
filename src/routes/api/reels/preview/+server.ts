@@ -5,7 +5,7 @@ import type { RequestHandler } from './$types';
 
 /**
  * The clips a reel would take, with padded spans and the total length.
- * `?filter=<json>&pad_before=&pad_after=&order=&title_card=0|1`; anything left out takes the default.
+ * `?filter=<json>&pad_before=&pad_after=&order=`; anything left out takes the default.
  */
 export const GET: RequestHandler = async ({ url }) => {
 	const q = url.searchParams;
@@ -19,8 +19,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		filter,
 		padBeforeS: q.get('pad_before') ?? undefined,
 		padAfterS: q.get('pad_after') ?? undefined,
-		order: q.get('order') ?? undefined,
-		titleCard: q.has('title_card') ? q.get('title_card') : undefined
+		order: q.get('order') ?? undefined
 	});
 	if ('error' in spec) error(400, spec.error);
 	return json(await previewReel(spec));

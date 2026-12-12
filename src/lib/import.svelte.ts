@@ -1,8 +1,5 @@
 import type { UploadCheck } from './upload.ts';
 
-/** Where copied videos go: a session, a new session, or (null) the session each recording time picks. */
-export type ImportTarget = number | 'new' | null;
-
 /** One offered file, from the server's check to added, skipped, refused, or failed. */
 export type Step =
 	| { kind: 'skipped'; reason: string }
@@ -10,7 +7,8 @@ export type Step =
 	| { kind: 'waiting' }
 	| { kind: 'copying'; sent: number }
 	| { kind: 'reading' }
-	| { kind: 'added'; sessionId: number; sessionName: string; seconds: number }
+	/** `date` is the session it went to. */
+	| { kind: 'added'; date: string; seconds: number }
 	| { kind: 'failed'; reason: string };
 
 export type Upload = { key: number; name: string; size: number; step: Step };
@@ -19,7 +17,7 @@ const ACTIVE: ReadonlySet<Step['kind']> = new Set(['waiting', 'copying', 'readin
 
 /**
  * Copies dropped or picked videos into the library through `POST /api/import`, one at a time, with
- * progress. `onadded` runs after each video is imported, with the session it went to.
+ * progress. Each goes to the session of the day it was recorded. `onadded` runs after each one.
  */
 export class Importer {
 	uploads = $state<Upload[]>([]);
@@ -28,15 +26,13 @@ export class Importer {
 	/** True while files are dragged over the window. */
 	dragging = $state(false);
 
-	#target: () => ImportTarget;
-	#onadded: (sessionId: number) => unknown;
+	#onadded: () => unknown;
 	#files = new Map<number, File>();
 	#requests = new Map<number, XMLHttpRequest>();
 	#next = 0;
 	#chain: Promise<unknown> = Promise.resolve();
 
-	constructor(target: () => ImportTarget, onadded: (sessionId: number) => unknown) {
-		this.#target = target;
+	constructor(onadded: () => unknown) {
 		this.#onadded = onadded;
 	}
 
@@ -74,13 +70,9 @@ export class Importer {
 		});
 		this.uploads = [...this.uploads.filter((u) => ACTIVE.has(u.step.kind)), ...batch];
 		this.problem = check.problem;
-		let target = this.#target();
 		for (const u of batch) {
 			if (u.step.kind !== 'waiting') continue;
-			this.#chain = this.#chain.then(async () => {
-				const placed = await this.#send(u.key, target);
-				if (placed && target === 'new') target = placed.sessionId;
-			});
+			this.#chain = this.#chain.then(() => this.#send(u.key));
 		}
 		await this.#chain;
 	}
@@ -96,30 +88,29 @@ export class Importer {
 		this.uploads = this.uploads.map((u) => (u.key === key ? { ...u, step } : u));
 	}
 
-	#send(key: number, target: ImportTarget): Promise<{ sessionId: number; sessionName: string } | null> {
+	#send(key: number): Promise<void> {
 		const file = this.#files.get(key);
-		if (!file) return Promise.resolve(null);
+		if (!file) return Promise.resolve();
 		return new Promise((done) => {
 			const xhr = new XMLHttpRequest();
 			const params = new URLSearchParams({ name: file.name, size: String(file.size) });
-			if (target !== null) params.set('session', String(target));
 			const started = performance.now();
-			const finish = (step: Step, placed: { sessionId: number; sessionName: string } | null) => {
+			const finish = (step: Step) => {
 				this.#files.delete(key);
 				this.#requests.delete(key);
 				this.#set(key, step);
-				done(placed);
+				done();
 			};
 			xhr.upload.onprogress = (e) => this.#set(key, e.loaded < file.size ? { kind: 'copying', sent: e.loaded } : { kind: 'reading' });
 			xhr.onload = async () => {
 				const body = JSON.parse(xhr.responseText || '{}');
-				if (xhr.status !== 201) return finish({ kind: 'failed', reason: body.message ?? `HTTP ${xhr.status}` }, null);
+				if (xhr.status !== 201) return finish({ kind: 'failed', reason: body.message ?? `HTTP ${xhr.status}` });
 				const seconds = (performance.now() - started) / 1000;
-				await this.#onadded(body.sessionId);
-				finish({ kind: 'added', sessionId: body.sessionId, sessionName: body.sessionName, seconds }, body);
+				await this.#onadded();
+				finish({ kind: 'added', date: body.date, seconds });
 			};
-			xhr.onerror = () => finish({ kind: 'failed', reason: "Can't reach clipper's server." }, null);
-			xhr.onabort = () => finish({ kind: 'failed', reason: 'Cancelled.' }, null);
+			xhr.onerror = () => finish({ kind: 'failed', reason: "Can't reach clipper's server." });
+			xhr.onabort = () => finish({ kind: 'failed', reason: 'Cancelled.' });
 			xhr.open('POST', `/api/import?${params}`);
 			xhr.setRequestHeader('content-type', 'application/octet-stream');
 			this.#requests.set(key, xhr);

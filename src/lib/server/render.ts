@@ -5,12 +5,11 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import { concatList, REEL_ENCODERS, REEL_FONT, reelClipArgs, reelConcatArgs, reelTitleArgs, type Encoder } from '../ffmpeg.ts';
-import { partFrames, REEL_FPS, reelDates, reelFileName, TITLE_S } from '../reels.ts';
+import { concatList, REEL_ENCODERS, reelClipArgs, reelConcatArgs, type Encoder } from '../ffmpeg.ts';
+import { partFrames, REEL_FPS, reelFileName } from '../reels.ts';
 import { clips, reelClips, reels, sources, type Reel } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { FFPROBE, type Library } from './library.ts';
-import { reelCandidates } from './reels.ts';
 
 const run = promisify(execFile);
 
@@ -28,8 +27,8 @@ type Part = { frames: number; args: (encoder: Encoder, output: string) => string
 const PARTS_SHARE = 0.97;
 
 /**
- * Renders a reel's snapshot: each part (the title card, then every clip) is encoded to a temp
- * folder, the concat demuxer joins them into `<library>/reels/`, and the parts are deleted. If an
+ * Renders a reel's snapshot: each clip is encoded to a temp folder as one part, the concat demuxer
+ * joins them into `<library>/reels/`, and the parts are deleted. If an
  * encoder fails, the whole reel starts again with the next one, because parts from different
  * encoders don't concatenate. A stopped render goes back to `queued`.
  */
@@ -61,31 +60,22 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 	set({ status: 'rendering', progress: 0, error: null });
 	const started = performance.now();
 
-	const candidates = new Map((await reelCandidates()).map((c) => [c.id, c]));
-	const dates = reelDates(snapshot.map((s) => candidates.get(s.clipId)?.sessionStart).filter((d): d is string => d !== undefined));
 	const withAudio = new Map<string, boolean>();
 	if (reel.audio === 'original') for (const s of snapshot) if (!withAudio.has(s.path)) withAudio.set(s.path, await hasAudio(s.path));
 
-	const parts: Part[] = [
-		...(reel.titleCard
-			? [{ frames: TITLE_S * REEL_FPS, args: (encoder: Encoder, output: string) => reelTitleArgs({ name: reel.name, dates, output, audio: reel.audio === 'original', encoder, font: REEL_FONT }) }]
-			: []),
-		...snapshot.map((s) => ({
-			frames: partFrames(s.inS, s.outS),
-			args: (encoder: Encoder, output: string) =>
-				reelClipArgs({
-					input: s.path,
-					output,
-					inS: s.inS,
-					outS: s.outS,
-					fps: s.fps,
-					caption: reel.captions ? (candidates.get(s.clipId)?.name ?? null) : null,
-					audio: reel.audio === 'none' ? 'none' : withAudio.get(s.path) ? 'source' : 'silence',
-					encoder,
-					font: REEL_FONT
-				})
-		}))
-	];
+	const parts: Part[] = snapshot.map((s) => ({
+		frames: partFrames(s.inS, s.outS),
+		args: (encoder: Encoder, output: string) =>
+			reelClipArgs({
+				input: s.path,
+				output,
+				inS: s.inS,
+				outS: s.outS,
+				fps: s.fps,
+				audio: reel.audio === 'none' ? 'none' : withAudio.get(s.path) ? 'source' : 'silence',
+				encoder
+			})
+	}));
 	const total = parts.reduce((n, p) => n + p.frames, 0);
 
 	const dir = await mkdtemp(join(tmpdir(), `clipper-reel-${reelId}-`));

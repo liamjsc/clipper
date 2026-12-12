@@ -59,6 +59,22 @@ describe('checkUploads', () => {
 		expect(c.neededBytes).toBe(GB);
 	});
 
+	it('refuses a different video with a name the library has, whatever the case', () => {
+		const c = checkUploads(
+			[
+				{ name: 'gx010100.MP4', size: 5 },
+				{ name: 'gx010100.MP4', size: 1_420_445_534 }
+			],
+			known,
+			new Map(),
+			10 * GB
+		);
+		expect(c.files.map((f) => f.verdict)).toEqual([
+			{ kind: 'refused', reason: 'The library already has a different video named GX010100.mp4. Rename this one and try again.' },
+			{ kind: 'have', reason: 'Already in the library.' }
+		]);
+	});
+
 	it('refuses a different file with a name the raw folder already has', () => {
 		const c = checkUploads([{ name: 'GX010042.MP4', size: 5 }], [], inRaw, 10 * GB);
 		expect(c.files[0].verdict.kind).toBe('refused');

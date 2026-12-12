@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { sortClips } from '../clips.ts';
 import type { SpriteIndex } from '../ffmpeg.ts';
 import { groupSessions, type FactTag } from '../facts.ts';
+import { sessionName } from '../sessions.ts';
 import { orderSources } from '../sources.ts';
 import { actions, clips, clipTags, db, gyms, players, sessions, sources, type Clip, type ClipTag, type Source } from './db/index.ts';
 
@@ -44,8 +45,9 @@ async function spriteOf(source: Source): Promise<SpriteIndex | null> {
 }
 
 /**
- * Every session (or just `sessionId`) newest first, with its gym's name, its videos and their
- * sprites, every clip with its name, and the facts of each video and session (`groupSessions`).
+ * Every session (or just `sessionId`) newest first, with its name and its gym's name, its videos
+ * and their sprites, every clip with its name, and the facts of each video and session
+ * (`groupSessions`).
  */
 export async function sessionOverview(sessionId?: number) {
 	const where = sessionId === undefined ? undefined : eq(sessions.id, sessionId);
@@ -55,7 +57,7 @@ export async function sessionOverview(sessionId?: number) {
 		.leftJoin(gyms, eq(gyms.id, sessions.gymId))
 		.where(where)
 		.all()
-		.map((r) => ({ ...r.session, gym: r.gym }));
+		.map((r) => ({ ...r.session, name: sessionName(r.session.date), gym: r.gym }));
 	const ids = rows.map((r) => r.id);
 	const allSources = db().select().from(sources).where(inArray(sources.sessionId, ids)).all();
 	const withSprites = await Promise.all(allSources.map(async (s) => ({ ...s, sprite: await spriteOf(s) })));

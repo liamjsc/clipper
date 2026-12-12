@@ -73,8 +73,8 @@ describe('videoState', () => {
 
 describe('groupSessions', () => {
 	const sessions = [
-		{ id: 1, name: 'Thursday night run', startsAt: '2026-07-10T03:53:41.000Z' },
-		{ id: 3, name: 'Friday afternoon run', startsAt: at(28) }
+		{ id: 1, date: '2026-07-09' },
+		{ id: 3, date: '2026-12-11' }
 	];
 	const sources = [source(6, 3, 56), source(5, 3, 28), source(1, 1, 0)];
 	const clips = [

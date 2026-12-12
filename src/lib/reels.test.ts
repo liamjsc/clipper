@@ -21,8 +21,8 @@ import {
 } from './reels.ts';
 
 const NTSC = 30000 / 1001;
-const THURSDAY = '2026-07-10T03:53:41.000Z';
-const FRIDAY = '2026-12-11T21:28:12.000Z';
+const THURSDAY = '2026-07-09';
+const FRIDAY = '2026-12-11';
 
 const tag = (playerId: number | null, playerName: string | null, actionKey: string): ReelTag => ({ playerId, playerName, actionKey });
 
@@ -30,7 +30,7 @@ function clip(id: number, sessionId: number, n: number, inS: number, outS: numbe
 	return {
 		id,
 		sessionId,
-		sessionStart: sessionId === 1 ? THURSDAY : FRIDAY,
+		sessionDate: sessionId === 1 ? THURSDAY : FRIDAY,
 		n,
 		name: `Clip ${n}`,
 		sourceId: sessionId === 1 ? 1 : 5,
@@ -133,19 +133,19 @@ describe('reelLines', () => {
 });
 
 describe('reelDuration', () => {
-	it('adds the title card to each part on whole 30 fps frames', () => {
+	it('adds up each part on whole 30 fps frames', () => {
 		expect(partFrames(262.095, 270.036)).toBe(238);
-		expect(reelDuration([{ inS: 0, outS: 4.5 }], true)).toBe(7);
-		expect(reelDuration([{ inS: 0, outS: 4.5 }], false)).toBe(4.5);
-		expect(reelDuration([], true)).toBe(2.5);
+		expect(reelDuration([{ inS: 0, outS: 4.5 }])).toBe(4.5);
+		expect(reelDuration([{ inS: 262.095, outS: 270.036 }, { inS: 0, outS: 4.5 }])).toBe((238 + 135) / 30);
+		expect(reelDuration([])).toBe(0);
 	});
 });
 
 describe('reelName', () => {
 	const known = {
 		sessions: [
-			{ id: 1, name: 'Thursday night run' },
-			{ id: 3, name: 'Friday afternoon run' }
+			{ id: 1, name: 'Thursday, July 9, 2026' },
+			{ id: 3, name: 'Friday, December 11, 2026' }
 		],
 		players: [
 			{ id: 11, name: 'Andrew Haviland' },
@@ -161,35 +161,33 @@ describe('reelName', () => {
 	const name = (f: Partial<typeof ALL_CLIPS>) => reelName({ ...ALL_CLIPS, ...f }, known);
 
 	it('names the plan’s three examples', () => {
-		expect(name({ sessionIds: [1] })).toBe('Thursday night run highlights');
+		expect(name({ sessionIds: [1] })).toBe('Thursday, July 9, 2026 highlights');
 		expect(name({ playerIds: [11] })).toBe('Andrew highlights');
 		expect(name({ playerIds: [11], actionKeys: ['t'] })).toBe('Andrew · Steals');
 	});
 
 	it('adds one session, lists a few players, and counts many', () => {
-		expect(name({ sessionIds: [3], playerIds: [11] })).toBe('Andrew highlights · Friday afternoon run');
+		expect(name({ sessionIds: [3], playerIds: [11] })).toBe('Andrew highlights · Friday, December 11, 2026');
 		expect(name({ playerIds: [11, 8] })).toBe('Andrew & Ben highlights');
 		expect(name({ playerIds: [11, 8, 10] })).toBe('Andrew, Ben & Dan highlights');
 		expect(name({ playerIds: [11, 8, 10, 9] })).toBe('4 players highlights');
 		expect(name({ actionKeys: ['s', 't'] })).toBe('Scores & Steals');
-		expect(name({ sessionIds: [1, 3] })).toBe('Thursday night run & Friday afternoon run highlights');
+		expect(name({ sessionIds: [1, 3] })).toBe('Thursday, July 9, 2026 & Friday, December 11, 2026 highlights');
 		expect(name({})).toBe('Highlights');
 	});
 });
 
 describe('reelDates', () => {
-	const la = 'America/Los_Angeles';
-
-	it('spells out one session’s local day', () => {
-		expect(reelDates([THURSDAY], la)).toBe('Thursday, July 9, 2026');
-		expect(reelDates([THURSDAY, '2026-07-10T04:42:15.000Z'], la)).toBe('Thursday, July 9, 2026');
+	it('spells out one session’s day', () => {
+		expect(reelDates([THURSDAY])).toBe('Thursday, July 9, 2026');
+		expect(reelDates([THURSDAY, THURSDAY])).toBe('Thursday, July 9, 2026');
 	});
 
 	it('joins two days and spans more', () => {
-		expect(reelDates([FRIDAY, THURSDAY], la)).toBe('July 9 and December 11, 2026');
-		expect(reelDates([THURSDAY, '2026-12-06T18:00:00.000Z', FRIDAY], la)).toBe('July 9 to December 11, 2026');
-		expect(reelDates(['2025-12-30T20:00:00.000Z', THURSDAY], la)).toBe('December 30, 2025 and July 9, 2026');
-		expect(reelDates([], la)).toBe('');
+		expect(reelDates([FRIDAY, THURSDAY])).toBe('July 9 and December 11, 2026');
+		expect(reelDates([THURSDAY, '2026-12-06', FRIDAY])).toBe('July 9 to December 11, 2026');
+		expect(reelDates(['2025-12-30', THURSDAY])).toBe('December 30, 2025 and July 9, 2026');
+		expect(reelDates([])).toBe('');
 	});
 });
 
@@ -218,8 +216,6 @@ describe('parseReelSpec', () => {
 			padBeforeS: 0,
 			padAfterS: '2.5',
 			order: 'shuffle',
-			titleCard: false,
-			captions: '0',
 			audio: 'none'
 		});
 		expect(spec).toEqual({
@@ -227,8 +223,6 @@ describe('parseReelSpec', () => {
 			padBeforeS: 0,
 			padAfterS: 2.5,
 			order: 'shuffle',
-			titleCard: false,
-			captions: false,
 			audio: 'none'
 		});
 	});

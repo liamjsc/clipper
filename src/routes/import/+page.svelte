@@ -2,27 +2,20 @@
 	import { invalidateAll } from '$app/navigation';
 	import FootagePanel from '$lib/components/FootagePanel.svelte';
 	import ImportZone from '$lib/components/ImportZone.svelte';
-	import { Importer, type ImportTarget } from '$lib/import.svelte';
+	import { Importer } from '$lib/import.svelte';
 	import { count } from '$lib/library';
+	import { sessionName, sessionUrl } from '$lib/sessions';
 
 	let { data } = $props();
 
-	/** `auto` groups by recording time, `new` starts one session for the batch, or a session id. */
-	let target = $state('auto');
-	const chosen = (): ImportTarget => (target === 'auto' ? null : target === 'new' ? 'new' : Number(target));
-	const importer = new Importer(chosen, () => invalidateAll());
+	const importer = new Importer(() => invalidateAll());
 
+	/** How many videos went to each session, by its date. */
 	const placed = $derived.by(() => {
-		const by = new Map<number, { name: string; videos: number }>();
-		for (const u of importer.uploads) {
-			if (u.step.kind !== 'added') continue;
-			const s = by.get(u.step.sessionId) ?? { name: u.step.sessionName, videos: 0 };
-			s.videos++;
-			by.set(u.step.sessionId, s);
-		}
-		return [...by];
+		const by = new Map<string, number>();
+		for (const u of importer.uploads) if (u.step.kind === 'added') by.set(u.step.date, (by.get(u.step.date) ?? 0) + 1);
+		return [...by].sort(([a], [b]) => b.localeCompare(a));
 	});
-	const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 </script>
 
 <svelte:head><title>Import videos · clipper</title></svelte:head>
@@ -38,31 +31,19 @@
 		<li>
 			<span class="num mono">1</span>
 			<div class="body">
-				<h2>Choose where they go</h2>
-				<select class="field" bind:value={target} aria-label="Session" disabled={importer.busy}>
-					<option value="auto">Sessions by recording time: videos within 3 hours share one</option>
-					<option value="new">One new session for all of them</option>
-					<optgroup label="Add them to a session">
-						{#each data.sessions as s (s.id)}<option value={String(s.id)}>{s.name} · {day(s.startsAt)}</option>{/each}
-					</optgroup>
-				</select>
-			</div>
-		</li>
-		<li>
-			<span class="num mono">2</span>
-			<div class="body">
 				<h2>Drop or choose the videos</h2>
+				<p class="soft">Each one joins the session of the day it was recorded.</p>
 				<ImportZone {importer} variant="stage" title="Drop videos here" hint="From Finder or straight off the SD card. .mp4 and .mov, any size." />
 			</div>
 		</li>
 		<li class:dim={placed.length === 0 || importer.busy}>
-			<span class="num mono">3</span>
+			<span class="num mono">2</span>
 			<div class="body">
 				<h2>Done</h2>
 				{#if placed.length && !importer.busy}
 					<ul class="placed">
-						{#each placed as [id, s] (id)}
-							<li>{count(s.videos, 'video')} added to <a href="/sessions/{id}">{s.name}</a></li>
+						{#each placed as [date, videos] (date)}
+							<li>{count(videos, 'video')} added to <a href={sessionUrl(date)}>{sessionName(date)}</a></li>
 						{/each}
 					</ul>
 					<p class="soft">Each one gets a scrubbing proxy in the background. <a href="/">Back to the Library</a></p>
@@ -99,7 +80,6 @@
 		color: var(--ink-soft);
 	}
 	.body { display: grid; gap: 10px; min-width: 0; }
-	.body select { height: 34px; max-width: 520px; }
 	.dim { opacity: 0.55; }
 	.placed { display: grid; gap: 4px; font-size: 15px; }
 	.placed a { color: var(--clip); }

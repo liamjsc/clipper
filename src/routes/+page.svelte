@@ -5,10 +5,10 @@
 	import ImportZone from '$lib/components/ImportZone.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import { sumFacts, VIDEO_STATES } from '$lib/facts';
-	import { formatWhen } from '$lib/format';
 	import { Importer } from '$lib/import.svelte';
 	import { ProxyWatch } from '$lib/jobs.svelte';
 	import { count, filtering, matchClips, NO_FILTER, type ClipFilter } from '$lib/library';
+	import { sessionUrl, videoUrl } from '$lib/sessions';
 	import { formatClock } from '$lib/timecode';
 	import type { PageData } from './$types';
 
@@ -18,7 +18,7 @@
 	type Video = Session['videos'][number];
 	type Row = Video & { matched: Video['clips'] };
 
-	const importer = new Importer(() => null, () => invalidateAll());
+	const importer = new Importer(() => invalidateAll());
 	const videos = $derived(data.sessions.flatMap((s) => s.videos));
 	const watch = new ProxyWatch(() => videos);
 	const all = $derived(sumFacts(data.sessions.map((s) => s.facts)));
@@ -84,8 +84,6 @@
 		collapsed = next;
 	}
 
-	const editorUrl = (r: { sessionId: number; id: number }, clipId?: number) =>
-		`/sessions/${r.sessionId}/sources/${r.id}${clipId ? `?clip=${clipId}` : ''}`;
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea, dialog')) return;
@@ -97,7 +95,7 @@
 			selectedId = next.id;
 			document.querySelector(`[data-row="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
 		} else if (e.key === 'Enter' && selected.state === 'ready') {
-			goto(editorUrl(selected));
+			goto(videoUrl(selected.fileName));
 		}
 	}
 
@@ -115,7 +113,7 @@
 		<h1>Library</h1>
 		<select class="field" bind:value={only} aria-label="Session">
 			<option value="all">All sessions ({data.sessions.length})</option>
-			{#each data.sessions as s (s.id)}<option value={String(s.id)}>{s.name} · {new Date(s.startsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</option>{/each}
+			{#each data.sessions as s (s.id)}<option value={String(s.id)}>{s.name}</option>{/each}
 		</select>
 		<span class="spacer"></span>
 		<span class="faint totals mono">{count(videos.length, 'video')} · {count(all.clips, 'clip')} · {count(all.actions.reduce((n, a) => n + a.count, 0), 'tag')} · {count(all.players.length, 'player')}</span>
@@ -151,7 +149,7 @@
 		</div>
 
 		{#each data.imported.failed as f (f.fileName)}
-			<p class="banner">Couldn't read <span class="mono">{f.fileName}</span>: {f.error}</p>
+			<p class="banner">Skipped <span class="mono">{f.fileName}</span>: {f.error}</p>
 		{/each}
 
 		<div class="bench">
@@ -174,8 +172,7 @@
 								<td colspan="2">
 									<div class="gcell">
 										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} {s.name}" onclick={() => collapse(s.id)}>{shut ? '▸' : '▾'}</button>
-										<a class="gname" href="/sessions/{s.id}">{s.name}</a>
-										<span class="gwhen mono">{formatWhen(s.startsAt)}</span>
+										<a class="gname" href={sessionUrl(s.date)}>{s.name}</a>
 										<span class="faint">{count(s.videos.length, 'video')}</span>
 										{#if s.facts.clips}<a class="ghl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights ›</a>{/if}
 									</div>
@@ -193,7 +190,7 @@
 										class:on={selected?.id === r.id}
 										data-row={r.id}
 										onclick={() => (selectedId = r.id)}
-										ondblclick={() => r.state === 'ready' && goto(editorUrl(r))}
+										ondblclick={() => r.state === 'ready' && goto(videoUrl(r.fileName))}
 									>
 										<td>
 											<div class="video">
@@ -229,7 +226,7 @@
 						<p class="faint">{selectedSession.name} · {formatClock(selected.durationS)}</p>
 					</div>
 					{#if selected.state === 'ready'}
-						<a class="btn primary open" href={editorUrl(selected)}>Open in editor</a>
+						<a class="btn primary open" href={videoUrl(selected.fileName)}>Open in editor</a>
 					{:else}
 						<p class="soft">The editor opens once its proxy is ready ({selected.state}).</p>
 					{/if}
@@ -240,7 +237,7 @@
 					<ol class="iclips">
 						{#each list as c (c.id)}
 							<li>
-								<a href={editorUrl(selected, c.id)} data-clip={c.id}>
+								<a href={videoUrl(selected.fileName, c.id)} data-clip={c.id}>
 									<span class="n mono">{c.n}</span>
 									<span class="cname">{c.name}</span>
 									<span class="ctime mono faint">{formatClock(c.inS)} · {(c.outS - c.inS).toFixed(1)}s</span>

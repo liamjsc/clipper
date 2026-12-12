@@ -2,14 +2,12 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { clipName, firstName } from '$lib/clips';
-	import ImportZone from '$lib/components/ImportZone.svelte';
-	import SessionName from '$lib/components/SessionName.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
-	import { formatBytes, formatFps, formatWhen } from '$lib/format';
-	import { Importer } from '$lib/import.svelte';
+	import { formatBytes, formatFps } from '$lib/format';
 	import { ProxyWatch } from '$lib/jobs.svelte';
 	import { count } from '$lib/library';
+	import { videoUrl } from '$lib/sessions';
 	import { tagLabel } from '$lib/tags';
 	import { formatClock, formatTimecode, toFrame } from '$lib/timecode';
 
@@ -22,7 +20,6 @@
 		return new Map(data.clips.map((c, i) => [c.id, clipName({ id: c.id, n: i + 1 }, tags)]));
 	});
 
-	const importer = new Importer(() => session.id, () => invalidateAll());
 	const watch = new ProxyWatch(() => session.videos);
 
 	let exact = $state(false);
@@ -86,8 +83,8 @@
 <main class="page">
 	<a class="back soft" href="/">‹ Library</a>
 	<header class="head">
-		<p class="when">{formatWhen(session.startsAt)}{session.gym ? ` · ${session.gym}` : ''}</p>
-		<h1><SessionName id={session.id} name={session.name} /></h1>
+		<p class="when">Session{session.gym ? ` · ${session.gym}` : ''}</p>
+		<h1>{session.name}</h1>
 		<p class="counts">
 			<span><b class="mono">{session.videos.length}</b> {session.videos.length === 1 ? 'video' : 'videos'}</span>
 			<span><b class="mono green">{session.facts.clips}</b> {session.facts.clips === 1 ? 'clip' : 'clips'}</span>
@@ -103,12 +100,6 @@
 		{/if}
 	</header>
 
-	<ImportZone
-		{importer}
-		title="Add videos to this session"
-		hint="Drop them here or choose them. They join this session whenever they were recorded, and an SD card is safe to eject once they’re copied."
-	/>
-
 	<section>
 		<h2>Videos <span class="faint">{session.videos.length}</span></h2>
 		<ul class="videos">
@@ -117,7 +108,7 @@
 					<Thumb id={v.id} sprite={v.sprite} height={72} dim={v.state !== 'ready'} />
 					<span class="text">
 						{#if v.state === 'ready'}
-							<a class="filename mono" href="/sessions/{session.id}/sources/{v.id}">{v.fileName}</a>
+							<a class="filename mono" href={videoUrl(v.fileName)}>{v.fileName}</a>
 						{:else}
 							<span class="filename mono">{v.fileName}</span>
 						{/if}
@@ -150,13 +141,6 @@
 							<span class="faint">queued</span>
 						{/if}
 					</span>
-					<form method="POST" action="/?/moveSource" use:enhance class="move">
-						<input type="hidden" name="sourceId" value={v.id} />
-						<select class="field" name="sessionId" value={String(session.id)} onchange={submit} aria-label="Move to session">
-							{#each data.sessions as g (g.id)}<option value={String(g.id)}>{g.id === session.id ? 'In this session' : `Move to ${g.name}`}</option>{/each}
-							<option value="new">Move to a new session</option>
-						</select>
-					</form>
 				</li>
 			{/each}
 		</ul>
@@ -196,7 +180,7 @@
 				<li data-clip-row={clip.id}>
 					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select clip {i + 1}" />
 					<span class="n mono">{i + 1}</span>
-					<a class="name" href="/sessions/{session.id}/sources/{v.id}?clip={clip.id}">{names.get(clip.id)}</a>
+					<a class="name" href={videoUrl(v.fileName, clip.id)}>{names.get(clip.id)}</a>
 					<span class="faint mono">{v.fileName} {formatTimecode(toFrame(clip.inS, v.fps), v.fps)} → {formatTimecode(toFrame(clip.outS, v.fps), v.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 					<span class="chips">
@@ -264,8 +248,6 @@
 	.status form { display: flex; gap: 6px; align-items: center; }
 	.cue { color: var(--ink-soft); font-size: 13px; }
 	.video.ready:has(.filename:hover) .cue { color: var(--accent); }
-	.move { position: relative; flex: none; }
-	.move select { width: 170px; height: 26px; font-size: 12px; color: var(--ink-soft); }
 	.bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 	.bar span { display: block; height: 100%; background: var(--accent); }
 	.err { color: var(--danger); }

@@ -96,7 +96,7 @@ type ClipRow = { id: number; sessionId: number; sourceId: number; inS: number; o
  * Sessions newest first, each with its videos in recording order, every video's clips and facts,
  * and the session's facts summed from its videos.
  */
-export function groupSessions<R extends { id: number; startsAt: string }, S extends VideoSource>(
+export function groupSessions<R extends { id: number; date: string }, S extends VideoSource>(
 	sessions: readonly R[],
 	sources: readonly S[],
 	clips: readonly ClipRow[],
@@ -105,7 +105,7 @@ export function groupSessions<R extends { id: number; startsAt: string }, S exte
 	const tagsOf = new Map<number, FactTag[]>();
 	for (const t of [...tags].sort((a, b) => a.id - b.id)) tagsOf.set(t.clipId, [...(tagsOf.get(t.clipId) ?? []), t]);
 	return [...sessions]
-		.sort((a, b) => b.startsAt.localeCompare(a.startsAt) || b.id - a.id)
+		.sort((a, b) => b.date.localeCompare(a.date))
 		.map((session) => {
 			const ordered = orderSources(sources.filter((s) => s.sessionId === session.id));
 			const inOrder = sortClips(

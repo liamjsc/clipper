@@ -1,39 +1,28 @@
-export const SESSION_GAP_MS = 3 * 60 * 60 * 1000;
-
-export type Dated = { sessionId: number; recordedAt: string };
-
-/** The session whose nearest source was recorded within SESSION_GAP_MS of this one, if any. */
-export function pickSession(recordedAt: string, known: readonly Dated[]): number | null {
-	const t = Date.parse(recordedAt);
-	let best: number | null = null;
-	let bestGap = Infinity;
-	for (const k of known) {
-		const gap = Math.abs(Date.parse(k.recordedAt) - t);
-		if (gap <= SESSION_GAP_MS && gap < bestGap) {
-			best = k.sessionId;
-			bestGap = gap;
-		}
-	}
-	return best;
-}
-
-/** Local calendar date of an instant, as `YYYY-MM-DD`. */
-export function localDate(iso: string): string {
-	const d = new Date(iso);
-	const pad = (n: number) => String(n).padStart(2, '0');
-	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** A session's day starts at this local hour, so a run that crosses midnight stays on one date. */
+export const DAY_STARTS_HOUR = 4;
 
 /**
- * A new session's name, from the local weekday and time of day it starts: "Thursday night run"
- * from 6 pm, "Sunday morning run" before noon, "Friday afternoon run" otherwise. Migration 0003
- * builds the same names in SQL.
+ * The session a recording belongs to: its local calendar date as `YYYY-MM-DD`, where the hours
+ * before 4 am count toward the day before. Migration 0005 computes the same date in SQL.
  */
-export function sessionName(startsAt: string): string {
-	const d = new Date(startsAt);
-	const hour = d.getHours();
-	const part = hour >= 18 ? 'night' : hour < 12 ? 'morning' : 'afternoon';
-	return `${WEEKDAYS[d.getDay()]} ${part} run`;
+export function sessionDate(recordedAt: string): string {
+	const d = new Date(recordedAt);
+	const back = d.getHours() < DAY_STARTS_HOUR ? 1 : 0;
+	return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() - back)).toISOString().slice(0, 10);
 }
+
+/** True for a real `YYYY-MM-DD` date. */
+export function isSessionDate(value: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	return new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+}
+
+/** A session's name is its date written out: "Thursday, July 9, 2026". */
+export function sessionName(date: string): string {
+	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+export const sessionUrl = (date: string) => `/sessions/${date}`;
+
+/** A video's editor. File names are unique in a library, so the name is the key. */
+export const videoUrl = (fileName: string, clipId?: number) => `/videos/${encodeURIComponent(fileName)}${clipId ? `?clip=${clipId}` : ''}`;
