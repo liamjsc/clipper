@@ -13,6 +13,7 @@
 	import { IDLE, tagInput, tagLabel, type TagInput, type TagStep, type TagWrite } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
 	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
+	import { deleteVideo } from '$lib/videos';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -370,6 +371,16 @@
 		say(`Clip ${n} deleted.`);
 	}
 
+	/** Delete video: asks, deletes it with its clips, and goes to its session, or the Library if the session went too. */
+	async function removeVideo() {
+		try {
+			const deleted = await deleteVideo(source, here.length);
+			if (deleted) await goto(deleted.session ? sessionUrl(deleted.session) : '/');
+		} catch (e) {
+			say(`Not deleted: ${(e as Error).message}`, 'error');
+		}
+	}
+
 	let tagging = Promise.resolve();
 
 	/** Runs tag inputs one at a time, so a key pressed while a tag saves sees the step after it. */
@@ -567,6 +578,7 @@
 			<span class="spacer"></span>
 			{#if prev}<a class="btn small" href={videoUrl(prev.fileName)}>‹ {prev.fileName}</a>{/if}
 			{#if next}<a class="btn small" href={videoUrl(next.fileName)}>{next.fileName} ›</a>{/if}
+			<button class="btn small danger" data-testid="delete-video" onmousedown={(e) => e.preventDefault()} onclick={() => void removeVideo()}>Delete video</button>
 		</header>
 
 		{#if source.proxyStatus === 'ready'}

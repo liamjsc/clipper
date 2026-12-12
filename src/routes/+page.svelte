@@ -9,6 +9,7 @@
 	import { ProxyWatch } from '$lib/jobs.svelte';
 	import { count, filtering, matchClips, NO_FILTER, sessionTints, type ClipFilter } from '$lib/library';
 	import { sessionUrl, videoUrl } from '$lib/sessions';
+	import { deleteVideo } from '$lib/videos';
 	import { formatClock } from '$lib/timecode';
 	import type { PageData } from './$types';
 
@@ -98,6 +99,17 @@
 		}
 	}
 
+	let deleteError = $state('');
+
+	async function remove(r: Row) {
+		deleteError = '';
+		try {
+			if (await deleteVideo(r, r.facts.clips)) await invalidateAll();
+		} catch (e) {
+			deleteError = (e as Error).message;
+		}
+	}
+
 	const shown = $derived(visible.length);
 	const shownClips = $derived(groups.reduce((n, g) => n + g.matched, 0));
 	const tagText = (t: Video['clips'][number]['tags'][number]) => (t.playerName ? `${t.actionLabel} · ${firstName(t.playerName)}` : t.actionLabel);
@@ -147,6 +159,7 @@
 			{#if filtering(filter)}<button class="clear" onclick={() => (filter = NO_FILTER)}>Clear</button>{/if}
 		</div>
 
+		{#if deleteError}<p class="banner" role="alert">{deleteError}</p>{/if}
 		{#each data.imported.failed as f (f.fileName)}
 			<p class="banner">Skipped <span class="mono">{f.fileName}</span>: {f.error}</p>
 		{/each}
@@ -161,6 +174,7 @@
 									<button onclick={() => sortBy(c.key)}>{c.label}{#if sort.key === c.key}<span class="arrow">{sort.dir === 1 ? '↑' : '↓'}</span>{/if}</button>
 								</th>
 							{/each}
+							<th><span class="sr">Delete</span></th>
 						</tr>
 					</thead>
 					{#each groups as g (g.session.id)}
@@ -181,6 +195,7 @@
 								<td class="num mono green">{filtering(filter) ? `${g.matched}/${s.facts.clips}` : s.facts.clips}</td>
 								<td class="num mono" class:due={s.facts.untagged > 0}>{s.facts.untagged}</td>
 								<td class="mono faint">{s.states.ready}/{s.videos.length} ready</td>
+								<td></td>
 							</tr>
 							{#if !shut}
 								{#each g.rows as r (r.id)}
@@ -203,6 +218,18 @@
 										<td class="num mono" class:due={r.facts.untagged > 0}>{r.facts.untagged}</td>
 										<td class="proxy {r.state}">
 											{#if r.state === 'encoding'}{watch.percent(r.id)}%{:else}{r.state}{/if}
+										</td>
+										<td class="del">
+											<button
+												class="btn small danger"
+												aria-label="Delete {r.fileName}"
+												data-delete={r.id}
+												onclick={(e) => {
+													e.stopPropagation();
+													void remove(r);
+												}}
+												ondblclick={(e) => e.stopPropagation()}>Delete</button
+											>
 										</td>
 									</tr>
 								{/each}
@@ -337,6 +364,10 @@
 	.proxy.ready { color: var(--ok); }
 	.proxy.failed, .proxy.missing { color: var(--danger); }
 	.proxy.encoding { color: var(--accent); }
+	.del { width: 1%; text-align: right; }
+	.del .btn { opacity: 0.35; }
+	.row:hover .del .btn, .del .btn:focus-visible { opacity: 1; }
+	.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 	.foot { padding: 8px 10px; font-size: 12px; }
 
 	.inspector {

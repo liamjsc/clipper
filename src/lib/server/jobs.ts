@@ -63,6 +63,18 @@ export async function stopReel(reelId: number): Promise<void> {
 	if (state.running?.kind === 'reel' && state.running.id === reelId) await state.stop?.();
 }
 
+/**
+ * Stops work on a video being deleted: drops its clips' queued exports, and stops the running job
+ * if it is the video's proxy or one of those exports.
+ */
+export async function stopVideoJobs(sourceId: number, clipIds: readonly number[]): Promise<void> {
+	const ids = new Set(clipIds);
+	state.exportQueue = state.exportQueue.filter((j) => !ids.has(j.clipId));
+	for (const id of ids) state.exportState.delete(id);
+	const r = state.running;
+	if ((r?.kind === 'proxy' && r.id === sourceId) || (r?.kind === 'export' && ids.has(r.id))) await state.stop?.();
+}
+
 /** Exports first, then reels, then proxies, each in the order they were asked for. */
 function takeNext(lib: Library): Job | null {
 	const exp = state.exportQueue.shift();
