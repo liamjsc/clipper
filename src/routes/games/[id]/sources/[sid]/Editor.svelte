@@ -2,7 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { assignLanes, clipName } from '$lib/clips';
+	import { assignLanes, clipName, firstName } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
 	import { PLAYER_HOTKEYS } from '$lib/domain';
 	import { formatFps } from '$lib/format';
@@ -44,8 +44,12 @@
 	const selected = $derived(focus.kind === 'none' ? null : focus.id);
 	const editing = $derived(focus.kind === 'editing' ? focus.id : null);
 	const hotkeys = $derived(new Map(data.players.filter((p) => p.hotkey).map((p) => [p.hotkey!, p.id])));
-	const keyed = $derived(
-		data.players.filter((p) => p.hotkey).sort((a, b) => PLAYER_HOTKEYS.indexOf(a.hotkey as '0') - PLAYER_HOTKEYS.indexOf(b.hotkey as '0'))
+	/** Players with a hotkey in key order (1 to 9, then 0), then the rest by name. */
+	const roster = $derived(
+		[...data.players].sort((a, b) => {
+			const rank = (p: PlayerRow) => (p.hotkey ? PLAYER_HOTKEYS.indexOf(p.hotkey as '0') : PLAYER_HOTKEYS.length);
+			return rank(a) - rank(b) || a.name.localeCompare(b.name);
+		})
 	);
 	const pending = $derived(tagStep.kind === 'idle' ? null : tagStep.pending);
 	const pendingAction = $derived(pending && actionById.get(pending.actionId));
@@ -350,6 +354,10 @@
 			say('Save or select a clip first, then tag it.', 'error');
 			return;
 		}
+		if (input.kind === 'player' && tagStep.kind === 'idle') {
+			say('Pick an action first, then the player.', 'hint');
+			return;
+		}
 		const { next, write } = tagInput(tagStep, input, selected);
 		if (write) {
 			try {
@@ -580,23 +588,59 @@
 
 			<p class="status {status.tone}" data-testid="status">{status.text}</p>
 
+			<div class="palette" data-testid="palette">
+				<div class="prow" class:live={tagStep.kind === 'idle' && selected !== null} data-row="actions">
+					<span class="plabel">Tag</span>
+					{#each data.actions as a (a.id)}
+						<button
+							class="pbtn"
+							class:on={pending?.actionId === a.id}
+							data-action={a.key}
+							onmousedown={(e) => e.preventDefault()}
+							onclick={() => feed({ kind: 'action', actionId: a.id })}><kbd>{a.key.toUpperCase()}</kbd>{a.label}</button
+						>
+					{/each}
+				</div>
+				<div class="prow" class:live={tagStep.kind !== 'idle'} data-row="players">
+					<span class="plabel">Player</span>
+					{#each roster as p (p.id)}
+						<button
+							class="pbtn"
+							title={p.name}
+							data-player={p.id}
+							onmousedown={(e) => e.preventDefault()}
+							onclick={() => feed({ kind: 'player', playerId: p.id })}>{#if p.hotkey}<kbd>{p.hotkey}</kbd>{/if}{firstName(p.name)}</button
+						>
+					{/each}
+					{#if tagStep.kind === 'naming'}
+						<form class="quick" onsubmit={addPlayer} data-testid="quick-add">
+							<input class="field" bind:value={newName} placeholder="New player" required use:autofocus aria-label="New player name" />
+							<button class="pbtn primary">{freeHotkey ? `Add on ${freeHotkey}` : 'Add'}</button>
+						</form>
+					{:else}
+						<button class="pbtn" data-add onmousedown={(e) => e.preventDefault()} onclick={() => feed({ kind: 'add' })}><kbd>+</kbd>New</button>
+					{/if}
+					{#if tagStep.kind === 'player'}
+						<button class="pbtn" data-none onmousedown={(e) => e.preventDefault()} onclick={() => feed({ kind: 'player', playerId: null })}
+							><kbd>Esc</kbd>No player</button
+						>
+					{/if}
+				</div>
+			</div>
+
 			<ul class="legend">
-				<li><kbd>K</kbd> / <kbd>Space</kbd> play/pause</li>
+				<li><kbd>K</kbd><kbd>Space</kbd> play</li>
 				<li><kbd>J</kbd><kbd>L</kbd> shuttle</li>
 				<li><kbd>←</kbd><kbd>→</kbd> frame</li>
-				<li><kbd>⇧</kbd>+<kbd>←</kbd><kbd>→</kbd> 1 s</li>
+				<li><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd> 1 s</li>
 				<li><kbd>↓</kbd><kbd>↑</kbd> 10 s</li>
-				<li><kbd>I</kbd><kbd>O</kbd> in/out</li>
-				<li><kbd>[</kbd><kbd>]</kbd> nudge mark</li>
-				<li><kbd>Enter</kbd> save clip</li>
-				<li><kbd>E</kbd> edit selected clip</li>
+				<li><kbd>I</kbd><kbd>O</kbd> new clip</li>
+				<li><kbd>Enter</kbd> save</li>
+				<li><kbd>E</kbd> edit selected</li>
+				<li><kbd>[</kbd><kbd>]</kbd> nudge</li>
 				<li><kbd>Esc</kbd> clear</li>
-				<li>{#each data.actions as a (a.id)}<kbd>{a.key.toUpperCase()}</kbd>{/each} tag</li>
-				<li><kbd>1</kbd>–<kbd>0</kbd> player</li>
-				<li><kbd>+</kbd> new player</li>
-				<li><kbd>Del</kbd> delete clip</li>
+				<li><kbd>Del</kbd> delete</li>
 				<li><kbd>⌘</kbd><kbd>Z</kbd> undo</li>
-				<li><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Z</kbd> redo</li>
 			</ul>
 		{:else}
 			<div class="waiting">
@@ -619,25 +663,6 @@
 	</section>
 
 	<aside class="panel">
-		{#if tagStep.kind === 'player'}
-			<div class="prompt" data-testid="prompt">
-				<p><strong>{pendingAction?.label}</strong> by which player?</p>
-				<ul class="keys">
-					{#each keyed as p (p.id)}
-						<li><kbd>{p.hotkey}</kbd> {p.name}</li>
-					{/each}
-					<li><kbd>+</kbd> new player</li>
-					<li><kbd>Esc</kbd> no player</li>
-				</ul>
-			</div>
-		{:else if tagStep.kind === 'naming'}
-			<form class="quick" onsubmit={addPlayer} data-testid="quick-add">
-				<p class="soft">New player{pendingAction ? ` for ${pendingAction.label}` : ''}{freeHotkey ? `, key ${freeHotkey}` : ''}</p>
-				<input class="field" bind:value={newName} placeholder="Name" required use:autofocus aria-label="New player name" />
-				<button class="btn primary small">Add</button>
-			</form>
-		{/if}
-
 		<h2>Clips <span class="faint">{data.clips.length}</span></h2>
 		<ol class="clips">
 			{#each data.clips as clip, i (clip.id)}
@@ -755,7 +780,7 @@
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 4px 14px;
+		gap: 4px 12px;
 		flex: none;
 		font-size: 12px;
 		color: var(--ink-soft);
@@ -798,23 +823,48 @@
 	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
 	.x:hover { color: var(--danger); }
 	.empty { font-size: 13px; padding: 8px 0; }
-	.prompt {
-		margin-bottom: 12px;
-		padding: 10px;
-		border: 1px solid var(--accent);
-		border-radius: var(--radius-sm);
-		background: var(--accent-soft);
+	.palette {
+		display: grid;
+		gap: 4px;
+		flex: none;
 	}
-	.keys { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 6px; font-size: 12px; }
-	.quick {
+	.prow {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+		padding: 4px 6px;
+		border: 1px solid transparent;
+		border-radius: var(--radius-sm);
+		opacity: 0.6;
+	}
+	.prow.live {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+		opacity: 1;
+	}
+	.plabel {
+		width: 48px;
+		font-size: 12px;
+		color: var(--ink-soft);
+	}
+	.pbtn {
+		display: inline-flex;
+		align-items: center;
 		gap: 6px;
-		margin-bottom: 12px;
-		padding: 10px;
+		height: 26px;
+		padding: 0 8px 0 4px;
 		border: 1px solid var(--line-strong);
 		border-radius: var(--radius-sm);
+		background: var(--raised);
+		font-size: 13px;
+		cursor: pointer;
+		white-space: nowrap;
 	}
-	.quick p { width: 100%; font-size: 12px; }
-	.quick input { flex: 1; min-width: 120px; }
+	.pbtn:hover { border-color: var(--ink-faint); }
+	.pbtn.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+	.pbtn.on kbd { background: none; border-color: var(--accent-ink); color: var(--accent-ink); }
+	.pbtn.primary { padding: 0 10px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+	.quick { display: flex; gap: 4px; }
+	.quick .field { height: 26px; width: 160px; }
 </style>
