@@ -7,7 +7,7 @@
 // marks a clip, renders a reel of it, and presses Reveal in Finder. With a second video it drops
 // that one, closes the window while its proxy encodes, and checks that no ffmpeg is left running.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -51,15 +51,17 @@ const processes = () =>
 		const [pid, ppid, ...comm] = line.trim().split(/\s+/);
 		return { pid: Number(pid), ppid: Number(ppid), comm: comm.join(' ') };
 	});
-// Window owners and ids need no permission. Their titles would need Screen Recording.
+// Window owners and ids need no permission. Their titles would need Screen Recording. The list
+// runs front to back.
 const listWindows = `ObjC.import('CoreGraphics');
 JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)))
-	.filter((w) => w.kCGWindowOwnerName === 'Finder' && w.kCGWindowLayer === 0).map((w) => w.kCGWindowNumber))`;
-const finderWindows = () => new Set(JSON.parse(sh('osascript', ['-l', 'JavaScript', '-e', listWindows])));
+	.filter((w) => w.kCGWindowLayer === 0).map((w) => [w.kCGWindowOwnerName, w.kCGWindowNumber]))`;
+const windows = () => JSON.parse(sh('osascript', ['-l', 'JavaScript', '-e', listWindows]));
+const finderWindows = () => new Set(windows().filter(([owner]) => owner === 'Finder').map(([, id]) => id));
 
 const packaged = target.endsWith('.app');
 const bundle = packaged ? target : join(target, 'node_modules/electron/dist/Electron.app');
-const bin = packaged ? join(target, 'Contents/Resources/bin') : join(target, 'electron/bin', process.arch);
+const bin = packaged ? join(target, 'Contents/MacOS') : join(target, 'electron/bin', process.arch);
 const debugPort = await freePort();
 const env = [`CLIPPER_LIBRARY=${library}`, `CLIPPER_SETTINGS=${join(library, 'settings.json')}`].flatMap((e) => ['--env', e]);
 // `open` passes its own environment on, and a host that is itself Electron may set this.
@@ -104,7 +106,7 @@ await shot('import');
 
 const sourceId = await until('the new source', async () => (await api('/api/jobs')).sources.find((s) => !before.has(s.id))?.id, 10000);
 const ffmpeg = await until('a proxy encode', async () => processes().find((p) => p.ppid === appPid && p.comm.endsWith('/ffmpeg')), 30000);
-check(ffmpeg.comm === join(bin, 'ffmpeg'), `the proxy encode runs the bundled ${ffmpeg.comm}`);
+check(realpathSync(ffmpeg.comm) === realpathSync(join(bin, 'ffmpeg')), `the proxy encode runs the bundled ${ffmpeg.comm}`);
 await until('the proxy', async () => (await api('/api/jobs')).sources.find((s) => s.id === sourceId)?.proxyStatus === 'ready', 300000);
 check(true, 'the proxy is ready');
 
@@ -160,8 +162,12 @@ await page.goto(`${origin}/settings`);
 const finderBefore = finderWindows();
 const [reveal] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/reveal')), page.getByRole('button', { name: 'Reveal in Finder' }).first().click()]);
 check(reveal.status() === 204, `Reveal in Finder answered ${reveal.status()}`);
-const opened = await until('a Finder window', async () => [...finderWindows()].some((id) => !finderBefore.has(id)), 10000).catch(() => false);
-check(opened, 'a new Finder window opened');
+// A folder Finder already shows comes to the front instead of opening again.
+const opened = await until('a Finder window', async () => {
+	const now = windows();
+	return now[0]?.[0] === 'Finder' || now.some(([owner, id]) => owner === 'Finder' && !finderBefore.has(id));
+}, 10000).catch(() => false);
+check(opened, 'Finder opened the folder or brought it to the front');
 await shot('settings');
 
 if (second) {

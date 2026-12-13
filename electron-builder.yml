@@ -1,0 +1,36 @@
+appId: dev.weathertop.clipper
+productName: clipper
+artifactName: ${productName}-${version}-${arch}.${ext}
+directories:
+  output: dist
+  buildResources: electron/resources
+files:
+  - package.json
+  - electron/main.ts
+  - build/**
+  - "!build/**/*.map"
+  - drizzle/**
+  - "!node_modules/better-sqlite3/{deps,src,build,binding.gyp}"
+  - "!node_modules/better-sqlite3/prebuilds/{linux,linuxmusl,win32}-*"
+  - "!node_modules/node-addon-api"
+# Apple's place for helper executables is Contents/MacOS, where they are nested code of the app
+# rather than resources.
+extraFiles:
+  - from: electron/bin/${arch}
+    to: MacOS
+    filter: [ffmpeg, ffprobe]
+extraResources:
+  - from: electron/bin/${arch}/LICENSE
+    to: ffmpeg-LICENSE
+# The server finds drizzle/ from its working directory, which can't be inside an asar archive.
+asar: false
+afterPack: electron/after-pack.mjs
+npmRebuild: false
+mac:
+  category: public.app-category.video
+  target: dmg
+  identity: "-"
+  binaries:
+    - Contents/MacOS/ffmpeg
+    - Contents/MacOS/ffprobe
+  hardenedRuntime: false

@@ -1,11 +1,11 @@
 import { app, BrowserWindow, dialog, shell, type Event } from 'electron';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = app.getAppPath();
-const bin = app.isPackaged ? join(process.resourcesPath, 'bin') : join(root, 'electron', 'bin', process.arch);
+const bin = app.isPackaged ? dirname(process.execPath) : join(root, 'electron', 'bin', process.arch);
 
 // A run with CLIPPER_LIBRARY set is a test or a runner, so Chromium's profile stays out of the
 // user's Application Support folder, which also holds clipper's settings file.
