@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import { library, PINNED } from '$lib/server/library';
 import { listSongs } from '$lib/server/music';
 import { connection } from '$lib/server/youtube';
-import type { PageServerLoad } from './$types';
+import { LATEST_RELEASE_API, updateCheck, type UpdateCheck } from '$lib/updates';
+import { version } from '../../../package.json';
+import type { Actions, PageServerLoad } from './$types';
 
 /** Where the open library keeps everything, and the space left on its disk. */
 export const load: PageServerLoad = async () => {
@@ -23,6 +25,17 @@ export const load: PageServerLoad = async () => {
 		database: join(lib.root, 'clipper.db'),
 		youtube: connection(),
 		freeBytes: disk.bavail * disk.bsize,
-		diskBytes: disk.blocks * disk.bsize
+		diskBytes: disk.blocks * disk.bsize,
+		version
 	};
+};
+
+export const actions: Actions = {
+	/** Compares this build's version with the newest release on GitHub. */
+	updates: async (): Promise<{ update: UpdateCheck }> => {
+		const res = await fetch(LATEST_RELEASE_API, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'clipper' } }).catch(() => null);
+		if (!res) return { update: { kind: 'failed', reason: 'Can’t reach GitHub. Check the internet connection.' } };
+		if (!res.ok) return { update: { kind: 'failed', reason: `GitHub didn’t show the newest release (${res.status}).` } };
+		return { update: updateCheck(await res.json(), version, process.arch) };
+	}
 };

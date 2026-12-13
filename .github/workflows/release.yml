@@ -1,0 +1,93 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds both dmgs, checks each installed app on a Mac of its own
+# architecture with scripts/verify-app.mjs, and publishes them as that tag's GitHub Release. Run it
+# by hand on a branch to build and check without publishing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmgs
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmgs
+          path: dmgs
+      - name: Install the app from its dmg
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" dmgs/clipper-*-${{ matrix.arch }}.dmg
+          ditto "$RUNNER_TEMP/mnt/clipper.app" "$RUNNER_TEMP/install/clipper.app"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+      - name: Make test footage with the app's own ffmpeg
+        run: CLIPPER_LIBRARY="$RUNNER_TEMP/footage" FFMPEG="$RUNNER_TEMP/install/clipper.app/Contents/MacOS/ffmpeg" sh scripts/make-test-footage.sh
+      - name: Check the installed app
+        run: >-
+          node scripts/verify-app.mjs "$RUNNER_TEMP/install/clipper.app" "$RUNNER_TEMP/library"
+          "$RUNNER_TEMP/footage/raw/GX010042.MP4" "$RUNNER_TEMP/footage/raw/GX020042.MP4" --out "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.arch }}
+          path: ${{ runner.temp }}/shots
+
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmgs
+          path: dmgs
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          gh release create "$TAG" dmgs/*.dmg --repo "$GITHUB_REPOSITORY" --title "clipper $version" --notes "Download the dmg for your Mac:
+
+          - **clipper-$version-arm64.dmg** for a Mac with Apple silicon. In the Apple menu, About This Mac shows a Chip of Apple M1 or later.
+          - **clipper-$version-x64.dmg** for a Mac with an Intel processor.
+
+          clipper isn't notarized by Apple yet, so the first time you open it, macOS asks you to allow it in System Settings. docs/install.md in the repository walks through every step."

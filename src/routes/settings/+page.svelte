@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { browse } from '$lib/browse.svelte';
 	import { formatBytes } from '$lib/format';
+	import { RELEASES_URL } from '$lib/updates';
 
-	let { data } = $props();
+	let { data, form } = $props();
+	let checking = $state(false);
 
 	function reveal(folder: string) {
 		fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder }) });
@@ -168,6 +171,34 @@
 			</li>
 		</ul>
 	</section>
+
+	<section class="block" data-testid="updates">
+		<h2>Updates</h2>
+		<form
+			class="path-row"
+			method="POST"
+			action="?/updates"
+			use:enhance={() => {
+				checking = true;
+				return async ({ update }) => {
+					await update({ reset: false });
+					checking = false;
+				};
+			}}
+		>
+			<span class="path">This is clipper <b class="mono" data-testid="version">{data.version}</b>.</span>
+			<button class="btn small" disabled={checking}>{checking ? 'Checking…' : 'Check for updates'}</button>
+		</form>
+		{#if form?.update.kind === 'current'}
+			<p class="ok" data-testid="update">This is the newest version.</p>
+		{:else if form?.update.kind === 'newer'}
+			<p class="soft" data-testid="update">
+				clipper {form.update.version} is out. <a class="link" href={form.update.download}>Download it</a>, then install it the same way as before.
+			</p>
+		{:else if form?.update.kind === 'failed'}
+			<p class="err" data-testid="update">{form.update.reason} <a class="link" href={RELEASES_URL}>See every version on GitHub</a>.</p>
+		{/if}
+	</section>
 </main>
 
 <style>
@@ -196,4 +227,5 @@
 	.client .field { font-size: 13px; color: var(--ink); }
 	.ok { color: var(--ok); font-size: 13px; }
 	.err { color: var(--danger); font-size: 13px; }
+	.link { color: var(--accent); }
 </style>

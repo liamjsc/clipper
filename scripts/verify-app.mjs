@@ -78,8 +78,9 @@ const api = (path) => page.evaluate((p) => fetch(p).then((r) => r.json()), path)
 await until('the Videos page', async () => (await page.title()) === 'Videos · clipper', 30000);
 check(true, `window opened on ${origin} (Videos · clipper)`);
 check(listenerPid(new URL(origin).port) === appPid, `the server runs inside the app's main process (pid ${appPid})`);
-const size = await page.evaluate(() => [window.outerWidth, window.outerHeight]);
-check(size[0] <= 1440 && size[0] >= 1100 && size[1] <= 900 && size[1] >= 700, `window is ${size.join('x')}`);
+const [width, height, screenWidth, screenHeight] = await page.evaluate(() => [outerWidth, outerHeight, screen.availWidth, screen.availHeight]);
+const fits = (size, planned, min, room) => size <= planned && (size >= min || size >= room - 2);
+check(fits(width, 1440, 1100, screenWidth) && fits(height, 900, 700, screenHeight), `window is ${width}x${height} on a ${screenWidth}x${screenHeight} screen`);
 await shot('videos');
 
 async function drop(path) {

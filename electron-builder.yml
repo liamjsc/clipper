@@ -26,6 +26,7 @@ extraResources:
 asar: false
 afterPack: electron/after-pack.mjs
 npmRebuild: false
+publish: null
 mac:
   category: public.app-category.video
   target: dmg
