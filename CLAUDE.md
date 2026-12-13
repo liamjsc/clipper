@@ -182,7 +182,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
 | `sources.ts` | Orders a session's chapters, and gives each source's offset on the session clock |
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
-| `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`) |
+| `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`). `tags.ts` also ranks the players for a typed name (`rankPlayers`). |
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
 | `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipName`), sprite tile CSS |
 | `actions.ts` | Checks an action's key and name (`parseAction`) |
@@ -200,7 +200,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `scrubber/player.svelte.ts` | The `Player` class that drives the `<video>` |
 | `server/jobs.ts`, `server/ffmpeg-runner.ts` | The job queue and the ffmpeg child process |
 | `server/library.ts`, `server/switch.ts` | Open the library and hold it, and switch libraries while the server runs |
-| `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview` |
+| `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview` and the players by most recent tag (`recentPlayerIds`) |
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | The session a new recording joins (`sessionFor`) and `dropEmptySessions`, the upload check against the open library, and the footage list |
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
 | `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, saving and queueing a reel with its snapshot (`queueReel`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
@@ -389,8 +389,8 @@ panel lists only the open video's clips.
   clip, and Enter saves a new clip. Liam asked for this on 2026-12-12, after I and O on a selected
   clip changed that clip.
 - Enter, in order: with the marks a range it saves (a new clip, or the edited clip's span); else
-  with a clip `selected` it is Done · Esc (`deselect`, which settles a pending tag); else it asks
-  for marks. Enter in the new-player name field submits the name. Liam asked for this on 2026-12-12.
+  with a clip `selected` it is Done · Esc (`deselect`, which cancels a pending tag); else it asks
+  for marks. Liam asked for this on 2026-12-12. Enter in the name field belongs to the tag flow.
 - E, or Edit in the clip box, makes the selected clip `editing` and loads its span into the marks.
   Enter updates it and the button reads Update clip. Esc goes back to `selected` and clears the marks.
 - Shift+I and Shift+O move the playhead to the in and out marks, or with no marks, to the selected
@@ -398,16 +398,39 @@ panel lists only the open video's clips.
 - The selected clip is the tag target.
 
 The tag flow is `tagInput` in `src/lib/tags.ts`, a reducer over `TagStep`: `idle`, `player` (a
-pending tag waits for its player), `scorer`, and `naming` (the quick-add field is open). An action
-opens a pending tag and writes nothing. The tag is written when it gets a player, or none (Esc or
-another action). An assist that gets a player goes on to `scorer`, where a pending Score tag waits
-for the scorer, so A, 4, 2 writes "Dan Assist 1 + Aaron Score 1" as two tags. In `scorer`, no
-player (Esc, Assist only, or a click outside the player buttons) and any action key skip the Score
-and write nothing. `scoreFlow` finds the Assist and Score actions by label, so renaming either one
-turns the scorer step off. `naming` opened from `scorer` carries `scorer: true`, so Esc goes back to
-it. The editor runs inputs through one promise chain (`feed`), so a key pressed while a tag
-saves sees the step after it. When the selected clip changes, `settleTag` saves a pending tag with
-no player. A failed write leaves the step as it was, so the same key retries.
+pending tag waits for its player), and `scorer`. An action opens a pending tag and writes nothing.
+The tag is written when it gets a player, or none (Enter on an empty name field). `cancel` (Esc)
+writes nothing. An assist that gets a player goes on to `scorer`, where a pending Score tag waits
+for the scorer, so A, passer, scorer writes "Dan Assist 1 + Aaron Score 1" as two tags. In
+`scorer`, no player and `cancel` both skip the Score and keep the lone assist, and an action starts
+that action instead. `scoreFlow` finds the Assist and Score actions by label, so renaming either one
+turns the scorer step off. When the selected clip changes, `cancelTag` drops a pending tag.
+
+Liam asked on 2026-12-13 to type names instead of pressing digits. While the step is `player` or
+`scorer`, the clip box shows a name field (`fieldKey` handles its keys), labeled with the action or
+"Scorer", and under it up to six players from `rankPlayers(query, players, recent)`. `recent` is
+`recentPlayerIds`, the players by their newest tag id. Tag ids only grow. A redo restores a tag
+with its old id, so it keeps its place in time. `rankPlayers` puts names that start with the typed
+text first, then names with a later word that starts with it, then names that hold it, each group in
+recency order and then by name.
+
+- Letters go to the field. The window's `onkeydown` returns for any text field, so K, J, L, I, O,
+  and the arrows never reach the transport while the field has focus.
+- With text typed, the first match is highlighted. Enter or Space picks the highlighted player, and
+  the arrows move the highlight. With nothing typed, nothing is highlighted until an arrow is
+  pressed. Enter with nothing highlighted is no player, Space types nothing, and a digit picks by
+  hotkey.
+- When nothing matches, the row offers Add, Enter adds the player on the next free digit
+  (`addPlayer`) and tags them, and Space types a space, for a full name.
+- Esc in the field cancels the step and the field closes. The next Esc reaches the window and
+  deselects. The field also cancels the step on blur, unless the window itself lost focus
+  (`document.hasFocus()`), so a click on the video or the timeline cancels it.
+
+`feed` moves `tagStep` at once and queues only the write on one promise chain, so the next key
+already sees the next step: "b r" typed while an assist saves lands in the Scorer field, and an
+action key pressed while a score saves opens a new field rather than typing into the old one. A
+failed write puts back the step it came from, and the writes queued behind it are dropped
+(`failures`), because each one assumed the write before it worked.
 
 The clip panel is the clip list and, under it, the clip box (`.focus`). The list scrolls on its own
 and shows each clip's name, number, in time, and length. The box stays in place and holds the
@@ -418,7 +441,8 @@ than above it, so the list starts right under its heading and the palette lines 
 timeline and the key legend. At 1440x900 a 7-clip video's rows all fit above it. Selecting a clip
 scrolls its row into view with `block: 'nearest'`, so clicking a row that shows leaves the list
 where it is. The palette's buttons feed the same inputs as the keys. They prevent default on
-mousedown, so they never take focus and Space and Enter keep working after a click.
+mousedown, so they never take focus. Space and Enter keep working after a click, and a click on a
+suggestion or an action leaves the name field focused.
 
 Nothing in the player column (the video, the readout, the timeline, the key legend) may change size
 or place. The key legend (`.keys`) is 132 px tall, the height the status line and palette had
@@ -580,7 +604,8 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
   `POST /api/players` takes an optional `id`. A taken id is a 409.
 - A completed tag is one entry. A player added in the name field and the tag they complete are one
   entry, and undo deletes the tag, then the player (`DELETE /api/players/<id>`). A band drag is
-  one entry. Cmd+Z while a tag waits for its player cancels the tag and leaves the history alone.
+  one entry. Cmd+Z in an empty name field cancels the pending tag and leaves the history alone.
+  With text in the field, Cmd+Z is the browser's own undo of the typing.
 - Steps run one at a time. A failed step clears the history and says why in the status line.
 - Undoing a delete restores the clip, its note, and its tags, but not its `exports` row.
 
@@ -622,8 +647,10 @@ skips files that already exist.
    to the clip panel, it measured 59.6 to 59.9 with seeks at 4 to 5 ms (median). After the selected
    clip started looping, it measured 59.3 to 59.9 with seeks at 4.4 to 4.8 ms (median). After the
    clip box moved under the clip list, it measured 59.5 to 59.9 with seeks at 4.2 to 4.8 ms
-   (median). It stops each shuttle with K, which toggles, so a shuttle that has already stopped at
-   either end of the file would start playing again. In headless Chrome its `play L 1x` check
+   (median). After the name field replaced the player buttons (2026-12-13), it measured 59.5 to
+   59.9 with seeks at 4.0 to 4.9 ms (median), and every check passed headless on both files. It
+   stops each shuttle with K, which toggles, so a shuttle that has already stopped at either end of
+   the file would start playing again. In headless Chrome its `play L 1x` check
    failed (no pictures) before and after the looping change, so read the 1x result in a real
    window. In the clip box run it passed headless on both files.
 4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for

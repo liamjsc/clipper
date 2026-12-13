@@ -138,14 +138,12 @@ In a file's editor:
 | I, O | Mark the in and out of a new clip at the playhead. O with no in marks the in 8 seconds earlier. |
 | Shift + I, Shift + O | Go to the in or out mark, or with no marks, to the selected clip's in or out |
 | [ ] | Move the mark nearest the playhead one frame |
-| Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. With no marks set and a clip selected, Enter is **Done · Esc**: it saves a waiting tag and deselects the clip. |
+| Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. With no marks set and a clip selected, Enter is **Done · Esc** and deselects the clip. |
 | E | Edit the selected clip's in and out |
-| S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move |
-| 1 to 9, 0 | After an action key, the player with that hotkey. After A and the passer, the scorer. |
-| + | Add a player. After an action key, the new player gets the tag. |
-| Esc | Save a waiting tag with no player, cancel an edit, or clear the marks and deselect the clip |
+| S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move. Then type a name. See Tag a clip. |
+| Esc | Cancel a tag that waits for its player, cancel an edit, or clear the marks and deselect the clip |
 | Delete | Delete the selected clip |
-| Cmd + Z | Undo the last change to a mark, a clip, a tag, or a player added while tagging. Ctrl + Z works too. |
+| Cmd + Z | Undo the last change to a mark, a clip, a tag, or a player added while tagging. Ctrl + Z works too. In the name field, Cmd + Z undoes your typing, or with the field empty cancels the tag. |
 | Cmd + Shift + Z | Redo |
 
 You can also drag on the timeline to scrub and hover it to preview. The clip list shows the clips
@@ -161,7 +159,7 @@ its in to its out over and over, and never runs past its out. K pauses it, and K
 where it stopped. Dragging the playhead stays inside the clip while it is selected.
 
 The selected clip's name and tags, **Edit**, and **Done · Esc** sit in a box under the clip list,
-with the status line and the **Tag** and **Player** rows. The box stays where it is when you scroll
+with the status line, the **Tag** row, and the name field. The box stays where it is when you scroll
 the list, so you can tag a clip whose row has scrolled out of view. Press × on a tag in the box to
 remove it.
 
@@ -174,19 +172,43 @@ Undo history lasts until you reload the page or open another file.
 
 The clip you just saved is selected, and so is any clip you click. To tag it:
 
-1. Press an action key, or click the action in the **Tag** row, in the box under the clip list.
-2. Press the player's digit, or click them in the **Player** row. To tag someone who isn't a
-   player yet, press + or click **New**, type their name, and press Enter. They get the next free
-   digit and the tag.
+1. Press an action key, or click the action in the **Tag** row, in the box under the clip list. A
+   name field opens under the row, labeled with the action, such as **Score**.
+2. Type the first letters of the player's name. The players who match show under the field, best
+   match first, with the first one highlighted. Press Enter or Space to tag that player, or click
+   any of them.
 3. Press another action key to tag the same clip again, or I and O to mark the next clip.
 
-A tag doesn't need a player. Esc, or the next action key, saves it with none. Until a tag has its
-player, it shows dashed in the box and nothing is saved. Cmd + Z cancels it.
+So S, d, a, Enter gives Dan a Score when he is the first match for "da".
 
-An assist and its score take one run of keys: A, the passer's digit, then the scorer's digit. After
-the passer, the **Player** row reads **Scorer?**, and the scorer's digit adds a Score tag for them.
-So A, 4, 2 tags the clip "Dan Assist 1 + Aaron Score 1". To keep the assist alone, press Esc, click
-**Assist only**, click anywhere else, or press another action key.
+Players whose first name starts with what you typed come first, then players whose last name does,
+then players whose name holds it anywhere. Within each of those, the players you tagged most
+recently come first, and players you have never tagged follow by name. With nothing typed, the
+field lists the six players you tagged most recently.
+
+In the name field:
+
+| Key | Does |
+|---|---|
+| Letters | Narrow the players. K, J, L, I, and O type here too, and the video stays where it is. |
+| Enter, Space | Tag the highlighted player. With nothing typed, nothing is highlighted until you press an arrow, and Enter saves the tag with no player. When no player matches, Space types a space. |
+| ← → ↑ ↓ | Move the highlight |
+| 1 to 9, 0 | With nothing typed, the player with that hotkey |
+| Esc | Cancel the action. Nothing is saved. A second Esc deselects the clip. |
+
+To tag someone who isn't a player yet, type their name. When no player matches, the row offers
+**Add**, and Enter adds them as a player and tags them. Space types a space only while no player
+matches, so a new player whose name starts like an existing player's, such as Dan Smith when you
+have Dan Thompson, is added on the **Players** page.
+
+Until a tag has its player, it shows dashed in the box and nothing is saved. Clicking outside the
+field, choosing another clip, or **Done · Esc** cancels it, as Esc does.
+
+An assist and its score take one run of keys. Press A, type the passer's name, and press Space or
+Enter. The field's label changes to **Scorer**, and the next name you pick gets a Score tag. So A,
+l, i, Space, b, r, Enter tags the clip "Linh Assist 1 + Brian Score 1" when Linh and Brian are the
+first matches for "li" and "br". To keep the assist alone, press Enter or Esc with the Scorer field
+empty, or click **Assist only**.
 
 A clip is named after its tags. It is "Clip 4" until it has one, then "Linh Move 1 + Brian Score
 3". The number counts that player's tags of that action in the session, in clip order. A tag with no
@@ -194,11 +216,13 @@ player is the action alone, like "Steal".
 
 After every change, "✓ Saved" shows beside the status line and on the clip for two seconds. If a change
 fails, the line says "Not saved" and why, in red. Whatever you were doing stays as it was, so press
-the same key again to retry.
+the same key again to retry. A tag that fails goes back to its name field, empty, so type the name
+again.
 
 Actions, player hotkeys, and gyms live on the **Players** page. You can rename an action, give it
 another key, add one, or delete one that no tag uses. E, I, J, K, L, and O belong to the editor.
-More than ten players is fine. Players past the tenth have no digit, so you click them instead.
+More than ten players is fine. Players past the tenth have no digit, so you type their name
+instead.
 
 ## Edit a clip
 
