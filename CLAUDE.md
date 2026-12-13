@@ -21,7 +21,7 @@ decisions) live in isengard under `apps/clipper/`. Write no plans here.
 | `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
 | `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
 | `npm run app` | Builds, fetches this Mac's ffmpeg and ffprobe into `electron/bin/`, and opens the Mac app on the build. Set `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to use a scratch library. See The Mac app. |
-| `npm run dist` | Builds `dist/clipper-<version>-arm64.dmg` and `-x64.dmg`. |
+| `npm run dist` | Builds `dist/clipper-<version>-universal.dmg`, one app for Apple silicon and Intel Macs. |
 | `node scripts/verify-app.mjs <clipper.app or .> <scratch library> <video> [<second video>]` | Checks the Mac app end to end in its window. See The Mac app. |
 
 Install with `npm ci`. To add a package, run `npx npm@11.21.1 install <pkg>` (npm 11.4 crashes).
@@ -664,9 +664,11 @@ never writes to the user's folder.
 **ffmpeg.** `electron/fetch-ffmpeg.mjs [arch...]` fetches ffmpeg and ffprobe 9.1 into
 `electron/bin/<arch>/` and checks each SHA-256: Martin Riedl's static build for arm64 and evermeet's
 for x64, with FFmpeg's `LICENSE.md`. Both builds have libx264, h264_videotoolbox, and drawtext.
+`npm run dist` fetches both and joins each pair into one universal binary (see Packaging).
 `scripts/verify-reel-sync.mjs` and `verify-reel-music.mjs` pass with the arm64 build on this Mac,
-as with Homebrew's 6.1.1, and the Release workflow runs them with each app's own ffmpeg. The
-`ffmpeg-static` and `ffprobe-static` npm packages don't fit:
+as with Homebrew's 6.1.1. The Release workflow runs them with the app's own ffmpeg on an Apple
+silicon runner and an Intel runner. The `ffmpeg-static` and `ffprobe-static` npm packages don't
+fit:
 
 - `ffmpeg-static` installs only the machine's own architecture.
 - Its arm64 ffmpeg is 6.0. In the sync check its audio ran early at every join, from 15 ms in the
@@ -685,6 +687,16 @@ Node-API prebuilds would need `@electron/rebuild` in a copy of the app. Rebuildi
 
 **Packaging** is `electron-builder.yml`:
 
+- The dmg holds one universal app. electron-builder packs the app twice, once for x64 and once for
+  arm64, each with the ffmpeg and ffprobe from `electron/bin/<arch>/`. Then `@electron/universal`
+  joins the two packs. It runs `lipo -create` on each Mach-O file that differs between them, so
+  `Contents/MacOS/ffmpeg` and `ffprobe` each hold evermeet's x86_64 build and Riedl's arm64 build,
+  and macOS runs the half that matches the Mac. Every other file must be the same in both packs.
+  better-sqlite3's `darwin-arm64.node` and `darwin-x64.node` are, and `mac.x64ArchFiles` allows
+  them, since better-sqlite3 loads the one for `process.arch`. If the two `Contents/Resources/app`
+  folders ever differ, the join swaps in an `app.asar` that picks `app-x64` or `app-arm64` at
+  launch, and the server loses its working directory. After changing `files`, check that the
+  built app has a plain `Contents/Resources/app` folder and no `app.asar`.
 - The app is a plain folder, not an asar archive, because the server needs a real working directory
   that holds `drizzle/`.
 - ffmpeg and ffprobe go in `Contents/MacOS`, which is where Apple puts helper executables. Their
@@ -708,9 +720,11 @@ helpers with the app's identity. None of this has been tried yet.
    tags `v<x.y.z>`.
 2. Rebase onto `origin/master` if needed (then tag again), push the commit to `master`, then push
    the tag.
-3. `.github/workflows/release.yml` builds both dmgs on an Apple Silicon runner. It installs each one
-   on a runner of its own architecture (`macos-15-intel` for x64), makes the test footage with the
-   app's own ffmpeg, and runs `scripts/verify-app.mjs` and the two reel checks with that ffmpeg.
+3. `.github/workflows/release.yml` builds the universal dmg on an Apple silicon runner. It installs
+   the app on an Apple silicon runner and on an Intel runner (`macos-15-intel`). On each, it checks
+   with `lipo` that `clipper`, `ffmpeg`, and `ffprobe` hold both x86_64 and arm64, prints which
+   ffmpeg build runs there, makes the test footage with the app's own ffmpeg, and runs
+   `scripts/verify-app.mjs` and the two reel checks with that ffmpeg.
    Only when both pass does it publish the Release with `GITHUB_TOKEN`. Each check's screenshots
    are artifacts of the run. Running the workflow by hand on a branch builds and checks without
    publishing.
@@ -776,8 +790,9 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    (see YouTube). There is no real upload until a user connects.
 9. For changes to the Mac app or its packaging, run `npm run app` once, then
    `scripts/verify-app.mjs .` on a scratch library. For packaging, also run `npm run dist` and the
-   same script on the app copied out of the arm64 dmg. To check the x64 app, run the Release
-   workflow by hand on your branch (see Releases).
+   same script on the app copied out of the universal dmg. An Apple silicon Mac runs only the
+   app's arm64 half. To check the x86_64 half, run the Release workflow by hand on your branch
+   (see Releases).
 
 To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
 on another port. To test the settings file or YouTube, add `CLIPPER_SETTINGS=/tmp/<file>`.

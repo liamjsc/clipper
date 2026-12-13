@@ -1,8 +1,8 @@
 name: Release
 
-# Pushing a tag like v0.1.0 builds both dmgs, checks each installed app on a Mac of its own
-# architecture with scripts/verify-app.mjs, and publishes them as that tag's GitHub Release. Run it
-# by hand on a branch to build and check without publishing.
+# Pushing a tag like v0.1.0 builds the universal dmg, checks the installed app with
+# scripts/verify-app.mjs on an Apple silicon Mac and on an Intel Mac, and publishes it as that tag's
+# GitHub Release. Run it by hand on a branch to build and check without publishing.
 on:
   push:
     tags: ['v*']
@@ -25,7 +25,7 @@ jobs:
       - run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
-          name: dmgs
+          name: dmg
           path: dist/*.dmg
           if-no-files-found: error
 
@@ -49,13 +49,25 @@ jobs:
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: dmgs
-          path: dmgs
+          name: dmg
+          path: dmg
       - name: Install the app from its dmg
         run: |
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" dmgs/clipper-*-${{ matrix.arch }}.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" dmg/clipper-*-universal.dmg
           ditto "$RUNNER_TEMP/mnt/clipper.app" "$RUNNER_TEMP/install/clipper.app"
           hdiutil detach "$RUNNER_TEMP/mnt"
+      - name: Check the app and its ffmpeg hold both architectures
+        run: |
+          macos="$RUNNER_TEMP/install/clipper.app/Contents/MacOS"
+          test "$(uname -m)" = "${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}"
+          for tool in clipper ffmpeg ffprobe; do
+            lipo -info "$macos/$tool"
+            lipo "$macos/$tool" -verify_arch x86_64
+            lipo "$macos/$tool" -verify_arch arm64
+          done
+          file "$macos/ffmpeg" "$macos/ffprobe"
+          "$macos/ffmpeg" -hide_banner -version | head -1
+          "$macos/ffprobe" -hide_banner -version | head -1
       - name: Make test footage with the app's own ffmpeg
         run: CLIPPER_LIBRARY="$RUNNER_TEMP/footage" FFMPEG="$RUNNER_TEMP/install/clipper.app/Contents/MacOS/ffmpeg" sh scripts/make-test-footage.sh
       - name: Check the installed app
@@ -82,17 +94,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dmgs
-          path: dmgs
+          name: dmg
+          path: dmg
       - name: Publish the Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          gh release create "$TAG" dmgs/*.dmg --repo "$GITHUB_REPOSITORY" --title "clipper $version" --notes "Download the dmg for your Mac:
-
-          - **clipper-$version-arm64.dmg** for a Mac with Apple silicon. In the Apple menu, About This Mac shows a Chip of Apple M1 or later.
-          - **clipper-$version-x64.dmg** for a Mac with an Intel processor.
+          gh release create "$TAG" dmg/*.dmg --repo "$GITHUB_REPOSITORY" --title "clipper $version" --notes "Download **clipper-$version-universal.dmg**. It runs on every Mac, with Apple silicon or Intel.
 
           clipper isn't notarized by Apple yet, so the first time you open it, macOS asks you to allow it in System Settings. docs/install.md in the repository walks through every step."

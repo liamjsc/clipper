@@ -30,6 +30,9 @@ publish: null
 mac:
   category: public.app-category.video
   target: dmg
+  # The universal build joins its x64 and arm64 packs with lipo. better-sqlite3's darwin prebuilds
+  # are the same files in both packs, and it loads the one for process.arch.
+  x64ArchFiles: "**/better-sqlite3/prebuilds/darwin-*.node"
   identity: "-"
   binaries:
     - Contents/MacOS/ffmpeg
