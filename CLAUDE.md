@@ -30,8 +30,8 @@ anywhere on the Mac.
 
 At startup the server opens `CLIPPER_LIBRARY` if it is set, then the `library` path in the settings
 file, then `~/Clipper` (`startingLibrary` in `src/lib/settings.ts`). Choosing a library on the
-Library page writes the settings file. `openLibrary` in `src/lib/server/library.ts` creates what is
-missing and runs new migrations.
+Import or Settings page writes the settings file. `openLibrary` in `src/lib/server/library.ts`
+creates what is missing and runs new migrations.
 
 The settings file is `~/Library/Application Support/clipper/settings.json`, or the file
 `CLIPPER_SETTINGS` names (`settingsPath`). While `CLIPPER_LIBRARY` is set, the server never reads
@@ -51,7 +51,7 @@ a library switch rewrote it as `{ library }` alone.
 
 | Path | Owner | Contents |
 |---|---|---|
-| `raw/` | The user | The library's first footage folder. Videos dropped on the Library are copied in here (see Importing). |
+| `raw/` | The user | The library's first footage folder. Videos dropped on the Import page are copied in here (see Importing). |
 | `proxy/<sourceId>.mp4` | clipper | 720p scrubbing proxy |
 | `thumbs/<sourceId>.jpg`, `.json` | clipper | Sprite sheet and its index (`SpriteIndex` in `src/lib/ffmpeg.ts`) |
 | `clips/<date>/`, `clips/<date>-<name>/` | clipper | Exports. A session someone named gets its name in the folder (`exportFolder`). |
@@ -122,7 +122,7 @@ folder or file again clears it. A missing source keeps its clips and proxy, and 
 it. `reconcile` in `src/lib/footage.ts` holds these rules.
 
 Every scan reads each folder, imports new files, and reconciles the sources it already has. It
-runs on each Library page load and on Rescan. The first time a library opens with this schema,
+runs on each Videos page load and on Rescan. The first time a library opens with this schema,
 its `raw/` becomes its one folder. `PRAGMA user_version = 1` records that, so removing `raw/`
 later sticks.
 
@@ -178,7 +178,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `settings.ts` | Parses the settings file, says where it is (`settingsPath`), and picks the starting library |
 | `footage.ts` | `reconcile` decides what a scan changes about the sources clipper has |
 | `browse.ts` | What the folder browser lists |
-| `sessions.ts` | A recording's day (`sessionDate`, with the day starting at 4 am), a session's name (`sessionName`, the typed name or the date written out by `dateName`), what a typed name stores (`typedName`), and the `/sessions/<id>` and `/videos/<fileName>` URLs |
+| `sessions.ts` | A recording's day (`sessionDate`, with the day starting at 4 am), a session's name (`sessionName`, the typed name or the date written out by `dateName`), what a typed name stores (`typedName`), a session's filter chip (`sessionLabel`, the short date from `shortDate` and the gym), and the `/sessions/<id>` and `/videos/<fileName>` URLs |
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
 | `sources.ts` | Orders a session's chapters, and gives each source's offset on the session clock |
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
@@ -191,8 +191,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
-| `facts.ts` | Each video's and session's facts, and the Library's sessions built from rows (`groupSessions`) |
-| `library.ts` | The Library table's helpers: counts, each session's tint (`sessionTints`), and the clip filter (`matchClips`) |
+| `facts.ts` | Each video's and session's facts, and the Videos page's sessions built from rows (`groupSessions`) |
+| `library.ts` | `count`, and each session's tint on the Videos page (`sessionTints`) |
 | `videos.ts` | What Delete asks (`deleteQuestion`), and the client call that asks and deletes (`deleteVideo`) |
 | `upload.ts` | Which dropped files to copy, and whether they fit (`checkUploads`) |
 | `import.svelte.ts` | `Importer`, the client side of copying files in, and `dropFiles`, which makes the window a drop target |
@@ -208,12 +208,12 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
 | `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
 
-Routes: `/` is the Library table, `/sessions/[id]` is the session page with its videos and
+Routes: `/` is the Videos page, `/sessions/[id]` is the session page with its videos and
 export, `/videos/[name]` is the editor for the video with that file name (any case), `/import` is
 the import page, `/highlights` builds and lists reels, `/players` manages players, actions, and
 gyms, and `/settings` shows where the library keeps things. `/sessions/[id]/sources/[sid]`, the
 editor's old address, redirects to `/videos/<fileName>`, and `/games/...` redirects to
-`/sessions/...`. The Library's form actions in `src/routes/+page.server.ts` (rename a session, move
+`/sessions/...`. The form actions in `src/routes/+page.server.ts` (rename a session, move
 a video, footage folders, library path) are posted to `/?/<action>` from any page. JSON endpoints
 are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
@@ -260,6 +260,12 @@ title, then the padded clips joined with nothing drawn on them, with an optional
 The Highlights page previews it live (`GET /api/reels/preview`), and Render saves it with
 `queueReel`.
 
+The Highlights page has Filters on top, with Session, Player, and Play type chips (a session chip's
+text is `sessionLabel`). Under them are the clips the reel takes, with its count and length, then
+Options (Order, Padding, Audio, Title, and Music) ending in Name and Render, then the Reels list.
+A new reel pads each clip 1 s before and 0.5 s after (`DEFAULT_SPEC`). A saved reel keeps its own
+padding.
+
 **Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
 spans. The job renders the snapshot, so a render that restarts after a library switch or a server
 restart cuts the same spans. Re-render (`POST /api/reels/<id>`) saves the page's spec over the reel,
@@ -269,9 +275,9 @@ Delete removes the row first, then stops the render, then deletes the file, so t
 no row to requeue. Deleting a video deletes its clips' snapshot rows and keeps the reel's file.
 
 **Matching and padding.** A clip matches when one of its tags has a chosen player and a chosen
-action (empty lists match everything), the same rule as the Library's chips. `padSpan` widens a clip
-by the padding, rounds each end to a whole source frame, and clamps it to the source file, which is
-one chapter. Padded clips can overlap, and the overlap plays twice.
+action (empty lists match everything). `padSpan` widens a clip by the padding, rounds each end to a
+whole source frame, and clamps it to the source file, which is one chapter. Padded clips can
+overlap, and the overlap plays twice.
 
 **Render pipeline** (`renderReel` in `src/lib/server/render.ts`):
 
@@ -375,14 +381,14 @@ panel lists only the open video's clips.
   frame never shows. K pauses the loop and plays it again from the current frame. A playhead drag
   stays inside the clip (`Player.scrubTo` clamps), and a band edge drag does not
   (`Player.scrubEdge`). One effect stops the loop and pauses, leaving the playhead where it is, once
-  the clip is no longer the selected one: Esc, Done · Esc on its row, a timeline click outside its
-  band, another clip, E, a new clip saved, or a delete. The same effect moves the loop's ends when
+  the clip is no longer the selected one: Esc, Done · Esc, a timeline click outside its band,
+  another clip, E, a new clip saved, or a delete. The same effect moves the loop's ends when
   the clip is resized. J and L shuttle out of the loop and keep the clip selected.
 - A clip you save becomes the selected clip, without a loop. I, O, and mark drags always mark a new
   clip, and Enter saves a new clip. Liam asked for this on 2026-12-12, after I and O on a selected
   clip changed that clip.
-- E, or Edit on a row, makes the selected clip `editing` and loads its span into the marks. Enter
-  updates it and the button reads Update clip. Esc goes back to `selected` and clears the marks.
+- E, or Edit in the clip box, makes the selected clip `editing` and loads its span into the marks.
+  Enter updates it and the button reads Update clip. Esc goes back to `selected` and clears the marks.
 - Shift+I and Shift+O move the playhead to the in and out marks, or with no marks, to the selected
   clip's in and out frames (`goTo`).
 - The selected clip is the tag target.
@@ -399,9 +405,15 @@ it. The editor runs inputs through one promise chain (`feed`), so a key pressed 
 saves sees the step after it. When the selected clip changes, `settleTag` saves a pending tag with
 no player. A failed write leaves the step as it was, so the same key retries.
 
-The status line and the palette are one snippet (`tagbox`) in the clip panel, inside the selected
-clip's row, or at the top of the panel when nothing is selected. Selecting a clip scrolls its row
-into view. The palette's buttons feed the same inputs as the keys. They prevent default on
+The clip panel is the clip list and, under it, the clip box (`.focus`). The list scrolls on its own
+and shows each clip's name, number, in time, and length. The box stays in place and holds the
+selected clip's name, tags (each with ×), Edit, and Done, then the status line and the palette. With
+no clip selected it holds the status line and the palette alone. Liam asked on 2026-12-12 for the
+selected clip's controls to stay in view while the list scrolls. The box sits under the list rather
+than above it, so the list starts right under its heading and the palette lines up with the
+timeline and the key legend. At 1440x900 a 7-clip video's rows all fit above it. Selecting a clip
+scrolls its row into view with `block: 'nearest'`, so clicking a row that shows leaves the list
+where it is. The palette's buttons feed the same inputs as the keys. They prevent default on
 mousedown, so they never take focus and Space and Enter keep working after a click.
 
 Nothing in the player column (the video, the readout, the timeline, the key legend) may change size
@@ -432,8 +444,8 @@ written out, stores null again (`typedName`).
 
 `sessionOverview` in `src/lib/server/queries.ts` loads every session (or one) with its gym, videos
 and sprites, clips, and tags, and `groupSessions` in `src/lib/facts.ts` turns those rows into the
-Library's shape: sessions newest first, videos in recording order, each clip with its number and
-name, and facts for each video. A session's facts are the sum of its videos' (`sumFacts`): clips,
+Videos page's shape: sessions newest first, videos in recording order, each clip with its number
+and name, and facts for each video. A session's facts are the sum of its videos' (`sumFacts`): clips,
 untagged clips, marked seconds, tags per player and per action (most first), and how many videos
 are ready, queued, encoding, failed, or missing.
 
@@ -455,20 +467,35 @@ Files dropped on the window, or picked with Choose videos, go through `Importer`
    the source, and starts the queue. A file ffprobe can't read is deleted and the error says what
    ffprobe said.
 
-A scan skips a file with a name the library already has, without probing it, and the Library
+A scan skips a file with a name the library already has, without probing it, and the Videos page
 shows "Skipped <name>: another video with this name is already in the library, at <path>".
 
 Progress comes from `XMLHttpRequest`'s upload events, since `fetch` has none. On this Mac a 1.42 GB
 file took about 2.1 s through Chrome and 1.1 s through curl with no encode running.
 
-## The Library
+## The Videos page
 
-The Library (`src/routes/+page.svelte`) is one table, grouped by session, newest first. Each session
-is a header row (name, gym, video and clip counts, Highlights) and then its videos. A session's rows
-share one of five tints, `--day-0` to `--day-4` in `src/app.css`, picked by the session's place in
-date order (`sessionTints`). A tint keyed on the date alone put all three of Liam's sessions on one
-color, because their dates were multiples of five days apart. Players and actions filter the clips,
-every column but Delete sorts, and the panel on the right lists the selected video's clips.
+The Videos page (`src/routes/+page.svelte`) is a folder view, one table grouped by session, newest
+first. Each session's header row is its date in large type (`dateName`), its gym when it has one,
+its typed name when it has one, its video and clip counts, and Highlights. The date links to the
+session's page. A session's rows share one of five tints, `--day-0` to `--day-4` in `src/app.css`,
+picked by the session's place in date order (`sessionTints`). A tint keyed on the date alone put
+all three of Liam's sessions on one color, because their dates were multiples of five days apart.
+
+A session's rows collapse under its header. The page keeps the collapsed session ids in the
+browser's `localStorage` under `clipper:collapsed-sessions`, read once the page mounts, so a reload
+keeps them collapsed. ↑ and ↓ move through the videos that show, and Enter or a double-click opens
+one. The panel on the right shows the selected video and lists its clips, each a link to the editor
+at that clip. The page has no filters and no sort. Liam asked for a simpler page on 2026-12-12, and
+the Highlights page filters clips.
+
+## Clip links
+
+Every clip shown outside the editor (the Videos page's panel, the Highlights list, a session's clip
+list) links to `videoUrl(fileName, clipId)`, `/videos/<file>?clip=<id>`, which opens the editor with
+that clip selected and looping. Where the page shows the video's file name, the name is that link,
+styled by `.file-link` in `src/app.css`. The editor's clip list shows only the open video's clips,
+and `select` opens another video's editor for a clip that isn't in it.
 
 ## Deleting a video
 
@@ -589,10 +616,12 @@ skips files that already exist.
    ceiling, with seeks at 4 to 7 ms. Later that day, with the tag palette and the selected band's
    grips, one run per file measured 59.5 to 59.9, with seeks at 4 to 8 ms. After the palette moved
    to the clip panel, it measured 59.6 to 59.9 with seeks at 4 to 5 ms (median). After the selected
-   clip started looping, it measured 59.3 to 59.9 with seeks at 4.4 to 4.8 ms (median). It stops each
-   shuttle with K, which toggles, so a shuttle that has already stopped at either end of the file
-   would start playing again. In headless Chrome its `play L 1x` check fails (no pictures) before
-   and after that change, so read the 1x result in a real window.
+   clip started looping, it measured 59.3 to 59.9 with seeks at 4.4 to 4.8 ms (median). After the
+   clip box moved under the clip list, it measured 59.5 to 59.9 with seeks at 4.2 to 4.8 ms
+   (median). It stops each shuttle with K, which toggles, so a shuttle that has already stopped at
+   either end of the file would start playing again. In headless Chrome its `play L 1x` check
+   failed (no pictures) before and after the looping change, so read the 1x result in a real
+   window. In the clip box run it passed headless on both files.
 4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for
    pixel, from the top of the video to the bottom of the timeline, with and without a clip selected
    (`?clip=<id>`). Wait for the video to be ready and the sprite to decode before each shot. See

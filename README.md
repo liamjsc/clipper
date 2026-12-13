@@ -52,8 +52,8 @@ There are two ways in. Copy videos into the library, or read a folder of them wh
 
 ### Copy them in
 
-Press **Import videos** on the Library, then drag videos from Finder, or straight off a camera's SD
-card, onto the page, or press **Choose videos**. clipper copies each one into the library's `raw/`
+Press **Import videos** on the Videos page, then drag videos from Finder, or straight off a camera's
+SD card, onto the page, or press **Choose videos**. clipper copies each one into the library's `raw/`
 folder and imports it. Each file shows its progress, then the session it went to. Once every file
 says **Added**, the card is safe to eject.
 
@@ -76,9 +76,9 @@ clipper looks:
 - **Remove** stops clipper reading a folder or file. Its sessions and clips stay, marked missing,
   until you add the folder or file again.
 
-Each time you open the Library or press **Rescan**, clipper reads every footage folder and imports
-the new files. A file with a name the library already has is skipped, and the Library says where
-the other one is.
+Each time you open the Videos page or press **Rescan**, clipper reads every footage folder and
+imports the new files. A file with a name the library already has is skipped, and the Videos page
+says where the other one is.
 
 If a file disappears, for example because its drive is unplugged, clipper marks it missing and
 keeps its clips. It comes back on its own the next time clipper finds the file.
@@ -100,21 +100,26 @@ The camera's clock can be wrong, so you can fix a session on its page:
 Videos you import later from the same day join the session that holds that day's other videos,
 even after you change its date.
 
-Each video then gets a scrubbing proxy in the background, and the Library shows its progress. On
+Each video then gets a scrubbing proxy in the background, and the Videos page shows its progress. On
 an M1 Pro, a 1080p file takes about 4 to 6 seconds per minute of footage, so a 20-minute file is
 ready in under 2 minutes. Then double-click its row to open it in the editor. A video's address is
 its file name, such as `http://127.0.0.1:5173/videos/GX010092.MP4`.
 
-## The Library
+## The Videos page
 
-The Library is one table of every video, grouped by session, newest first. Each session's rows
-share a color so a night reads as one block, and its header row links to the session's page and to
-**Highlights**. Click a column header to sort, and click a player or an action to show only the
-clips tagged with them. The panel on the right lists the selected video's clips.
+**Videos**, the first page, lists every video by day, newest first, like folders. Each day is
+headed by its date, then its gym if you set one on the session's page, its video and clip counts,
+and **Highlights**. The date opens the session's page. Press the arrow beside a date to fold its
+videos away. The page remembers which days you folded, in this browser.
+
+Each video's row shows its thumbnail, file name, the time it was recorded, its length, its clips,
+how many are untagged, and its proxy. Click a row, or press ↑ and ↓, and the panel on the right
+shows that video and lists its clips. Click a clip there to open the video at that clip. Press
+Enter or double-click a row to open the video in the editor.
 
 ## Delete a video
 
-Press **Delete** on the video's row in the Library, or **Delete video** at the top of its editor.
+Press **Delete** on the video's row on the Videos page, or **Delete video** at the top of its editor.
 clipper asks first, naming the file and how many clips go with it. The video file goes to the
 Trash, where you can put it back, and its clips and their tags are deleted. Exported clips and
 rendered reels stay. A session with no videos left is deleted too.
@@ -146,8 +151,8 @@ In a file's editor:
 You can also drag on the timeline to scrub and hover it to preview. The clip list shows the clips
 in the open file, numbered from 1 in that file. On the timeline, saved clips are green bands with
 their number at the left end. Hover one to see its name and times. The in and out you are marking
-are the purple I and O handles, which you can drag. The status line, at the top of the tag box in
-the clip list, says what the next key does.
+are the purple I and O handles, which you can drag. The status line, in the box under the clip
+list, says what the next key does.
 
 ## Select a clip
 
@@ -155,9 +160,13 @@ Click a clip in the list, its ▶, or its number or bottom bar on the timeline. 
 its in to its out over and over, and never runs past its out. K pauses it, and K again plays on from
 where it stopped. Dragging the playhead stays inside the clip while it is selected.
 
-To go back to plain scrubbing, press Esc, press **Done · Esc** on the clip's row, or click the
-timeline outside the clip's band. The loop stops and the playhead stays where it is, or moves to
-where you clicked.
+The selected clip's name and tags, **Edit**, and **Done · Esc** sit in a box under the clip list,
+with the status line and the **Tag** and **Player** rows. The box stays where it is when you scroll
+the list, so you can tag a clip whose row has scrolled out of view. Press × on a tag in the box to
+remove it.
+
+To go back to plain scrubbing, press Esc, press **Done · Esc**, or click the timeline outside the
+clip's band. The loop stops and the playhead stays where it is, or moves to where you clicked.
 
 Undo history lasts until you reload the page or open another file.
 
@@ -165,15 +174,14 @@ Undo history lasts until you reload the page or open another file.
 
 The clip you just saved is selected, and so is any clip you click. To tag it:
 
-1. Press an action key, or click the action in the **Tag** row. The **Tag** and **Player** rows
-   sit under the selected clip in the clip list, or at the top of the list when no clip is selected.
+1. Press an action key, or click the action in the **Tag** row, in the box under the clip list.
 2. Press the player's digit, or click them in the **Player** row. To tag someone who isn't a
    player yet, press + or click **New**, type their name, and press Enter. They get the next free
    digit and the tag.
 3. Press another action key to tag the same clip again, or I and O to mark the next clip.
 
 A tag doesn't need a player. Esc, or the next action key, saves it with none. Until a tag has its
-player, it shows dashed on the clip and nothing is saved. Cmd + Z cancels it.
+player, it shows dashed in the box and nothing is saved. Cmd + Z cancels it.
 
 An assist and its score take one run of keys: A, the passer's digit, then the scorer's digit. After
 the passer, the **Player** row reads **Scorer?**, and the scorer's digit adds a Score tag for them.
@@ -196,10 +204,10 @@ More than ten players is fine. Players past the tenth have no digit, so you clic
 
 Selecting a clip never changes it. I and O always mark a new clip, even with a clip selected.
 
-To move a selected clip's in or out, press E or click **Edit** on its row. Its in and out become
-the marks. Adjust them with I, O, [ and ], then press Enter. Esc leaves the clip as it was. You can
-also drag the grips at the edges of the selected clip's band on the timeline. The clip saves when
-you let go, and Cmd + Z undoes the whole drag.
+To move a selected clip's in or out, press E or click **Edit** in the box under the clip list. Its
+in and out become the marks. Adjust them with I, O, [ and ], then press Enter. Esc leaves the clip
+as it was. You can also drag the grips at the edges of the selected clip's band on the timeline. The
+clip saves when you let go, and Cmd + Z undoes the whole drag.
 
 ## Export
 
@@ -220,20 +228,24 @@ A highlight is one video made from a set of clips, such as Thursday's run or eve
 was tagged in. Open **Highlights** in the top bar. **Highlights** on a session, or next to a player
 on the Players page, opens it with that session or player already picked.
 
-1. Pick sessions, players, and actions. A kind with nothing picked takes everything. A clip
-   matches when one of its tags has a picked player and a picked action, so Andrew and Steal
-   finds Andrew's steals.
-2. The right side lists the matching clips in order with the reel's length. Click a thumbnail to
-   play the clip as the reel will cut it. Press × to leave a clip out of this reel. It moves to
-   **Left out**, where a click puts it back.
-3. Set the padding. Each clip runs this long before and after your marks, 1.5 seconds each by
-   default, which leaves room for music. **Order** sorts by time, groups by player, or shuffles.
-   A shuffle keeps its order until the clips change.
-4. Give the reel a **Title**, or keep the suggested one. The reel opens with the title over the
-   first clip's first frame, held on a darkened picture for 2 seconds, and then it fades into the
-   clip. **Hold** sets how long: Off, 1.5, 2, or 3 seconds. The title also names the file and the
-   YouTube video.
-5. Pick a song under **Music** if you want one, and press **Render**.
+1. Under **Filters**, pick a **Session**, a **Player**, or a **Play type**. A session chip shows
+   its date and its gym, such as "Thu Jul 9 · Magnuson Rec Center". A group with nothing picked
+   takes everything. A clip matches when one of its tags has a picked player and a picked play
+   type, so Andrew and Steal finds Andrew's steals.
+2. Under the filters, the page lists the matching clips in order with the reel's length. Each clip
+   shows its session's date and its video's file name, which opens the editor at that clip. Click a
+   thumbnail to play the clip as the reel will cut it. Press × to leave a clip out of this reel. It
+   moves to **Left out**, where a click puts it back.
+3. Under **Options**, set the padding. Each clip runs this long before and after your marks, 1
+   second before and half a second after by default, which leaves room for the cut and the music.
+   **Order** sorts by time, groups by player, or shuffles. A shuffle keeps its order until the
+   clips change.
+4. The reel opens with its name over the first clip's first frame, held on a darkened picture for
+   2 seconds, and then it fades into the clip. **Title** sets how long it holds: Off, 1.5, 2, or 3
+   seconds.
+5. Pick a song under **Music** if you want one.
+6. Give the reel a **Name**, or keep the suggested one, and press **Render**. The name also names
+   the file and the YouTube video.
 
 The reel renders in the background, clip by clip, and plays on the page when it is ready. On an
 M1 Pro it renders about 4.5 times faster than it plays, so a 2-minute reel takes about 30 seconds.
@@ -252,7 +264,7 @@ A reel can play a song under its clips. The song starts with the reel, starts ag
 first, and fades out over the reel's last 2 seconds.
 
 1. Under **Music** on the Highlights page, press **Add a song** and choose a file, or drop the file
-   on the Music row. clipper copies it into the library's `music/` folder. You can also put files
+   on **Music**. clipper copies it into the library's `music/` folder. You can also put files
    in that folder yourself. **Settings** shows the folder with **Reveal in Finder**.
 2. Pick the song in the list. ▶ plays it so you can check it.
 3. Set the two volumes. **Music** is the song. **Original** is the clips' own sound under it, 35% at
