@@ -22,49 +22,30 @@ describe('tag flow', () => {
 		expect(tagInput(IDLE, { kind: 'action', actionId: MOVE }, null)).toEqual({ next: IDLE, write: null });
 	});
 
-	it('a player completes the tag, and any digit is a player', () => {
+	it('a player completes the tag', () => {
 		expect(tagInput(waiting(SCORE), { kind: 'player', playerId: 20 }, 3)).toEqual({
 			next: IDLE,
 			write: { clipId: 3, actionId: SCORE, playerId: 20 }
 		});
 	});
 
-	it('Esc saves the tag with no player', () => {
+	it('Enter on an empty field saves the tag with no player', () => {
 		expect(tagInput(waiting(MOVE), { kind: 'player', playerId: null }, 3)).toEqual({
 			next: IDLE,
 			write: { clipId: 3, actionId: MOVE, playerId: null }
 		});
 	});
 
-	it('another action saves the pending tag with no player and starts the next', () => {
-		expect(tagInput(waiting(MOVE), { kind: 'action', actionId: SCORE }, 3)).toEqual({
-			next: waiting(SCORE),
-			write: { clipId: 3, actionId: MOVE, playerId: null }
-		});
+	it('Esc cancels the action and writes nothing', () => {
+		expect(tagInput(waiting(MOVE), { kind: 'cancel' }, 3)).toEqual({ next: IDLE, write: null });
+		expect(tagInput(IDLE, { kind: 'cancel' }, 3)).toEqual({ next: IDLE, write: null });
 	});
 
-	it('+ opens the name field for the pending tag, and the new player completes it', () => {
-		const naming = tagInput(waiting(MOVE), { kind: 'add' }, 3);
-		expect(naming).toEqual({ next: { kind: 'naming', pending: { clipId: 3, actionId: MOVE } }, write: null });
-		expect(tagInput(naming.next, { kind: 'player', playerId: 30 }, 3)).toEqual({
-			next: IDLE,
-			write: { clipId: 3, actionId: MOVE, playerId: 30 }
-		});
+	it('another action replaces the pending one and writes nothing', () => {
+		expect(tagInput(waiting(MOVE), { kind: 'action', actionId: SCORE }, 3)).toEqual({ next: waiting(SCORE), write: null });
 	});
 
-	it('Esc in the name field goes back to picking a player', () => {
-		const naming: TagStep = { kind: 'naming', pending: { clipId: 3, actionId: MOVE } };
-		expect(tagInput(naming, { kind: 'back' }, 3)).toEqual({ next: waiting(MOVE), write: null });
-	});
-
-	it('+ with nothing pending adds a player and tags nothing', () => {
-		const naming = tagInput(IDLE, { kind: 'add' }, null);
-		expect(naming.next).toEqual({ kind: 'naming', pending: null });
-		expect(tagInput(naming.next, { kind: 'player', playerId: 30 }, null)).toEqual({ next: IDLE, write: null });
-		expect(tagInput(naming.next, { kind: 'back' }, null)).toEqual({ next: IDLE, write: null });
-	});
-
-	it('a player key with nothing pending does nothing', () => {
+	it('a player with nothing pending does nothing', () => {
 		expect(tagInput(IDLE, { kind: 'player', playerId: 20 }, 3)).toEqual({ next: IDLE, write: null });
 	});
 });
@@ -88,11 +69,12 @@ describe('assist and score', () => {
 		});
 	});
 
-	it('Esc or a click elsewhere skips the scorer and leaves the lone assist', () => {
+	it('Enter on an empty scorer field, or Esc, keeps the lone assist', () => {
 		expect(tagInput(scorer, { kind: 'player', playerId: null }, 3, FLOW)).toEqual({ next: IDLE, write: null });
+		expect(tagInput(scorer, { kind: 'cancel' }, 3, FLOW)).toEqual({ next: IDLE, write: null });
 	});
 
-	it('an action key skips the scorer and starts that action', () => {
+	it('an action skips the scorer and starts that action', () => {
 		expect(tagInput(scorer, { kind: 'action', actionId: STEAL }, 3, FLOW)).toEqual({
 			next: { kind: 'player', pending: { clipId: 3, actionId: STEAL } },
 			write: null
@@ -103,21 +85,6 @@ describe('assist and score', () => {
 		expect(tagInput(assisting, { kind: 'player', playerId: null }, 3, FLOW).next).toEqual(IDLE);
 		expect(tagInput(assisting, { kind: 'player', playerId: DAN }, 3, null).next).toEqual(IDLE);
 		expect(tagInput({ kind: 'player', pending: { clipId: 3, actionId: STEAL } }, { kind: 'player', playerId: DAN }, 3, FLOW).next).toEqual(IDLE);
-	});
-
-	it('+ adds a new scorer, and Esc in the name field goes back to the scorer step', () => {
-		const naming = tagInput(scorer, { kind: 'add' }, 3, FLOW);
-		expect(naming.next).toEqual({ kind: 'naming', pending: { clipId: 3, actionId: SCORE }, scorer: true });
-		expect(tagInput(naming.next, { kind: 'back' }, 3, FLOW)).toEqual({ next: scorer, write: null });
-		expect(tagInput(naming.next, { kind: 'player', playerId: 30 }, 3, FLOW)).toEqual({
-			next: IDLE,
-			write: { clipId: 3, actionId: SCORE, playerId: 30 }
-		});
-	});
-
-	it('a passer added with + also asks for the scorer', () => {
-		const naming = tagInput(assisting, { kind: 'add' }, 3, FLOW);
-		expect(tagInput(naming.next, { kind: 'player', playerId: 30 }, 3, FLOW).next).toEqual(scorer);
 	});
 
 	it('finds Assist and Score by label', () => {

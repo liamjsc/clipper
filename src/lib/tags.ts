@@ -10,16 +10,11 @@ export function tagLabel(t: TagLike): string {
 export type Pending = { clipId: number; actionId: number };
 
 /**
- * The editor's tag flow. `player` waits for a player key or click. `scorer` follows an assist that
- * got its passer: its pending Score tag waits for the scorer, and finishing it with no player
- * writes nothing. `naming` has the quick-add name field open, for the pending tag or, with no
- * pending tag, for a new player alone. `scorer` on it means it opened from the scorer step.
+ * The editor's tag flow. `player` waits for a player: the name field is open under the action's
+ * label. `scorer` follows an assist that got its passer: its pending Score tag waits for the scorer,
+ * and finishing it with no player writes nothing.
  */
-export type TagStep =
-	| { kind: 'idle' }
-	| { kind: 'player'; pending: Pending }
-	| { kind: 'scorer'; pending: Pending }
-	| { kind: 'naming'; pending: Pending | null; scorer?: true };
+export type TagStep = { kind: 'idle' } | { kind: 'player'; pending: Pending } | { kind: 'scorer'; pending: Pending };
 
 /** The actions the assist-and-score flow chains: an assist with its passer asks for the scorer. */
 export type ScoreFlow = { assist: number; score: number };
@@ -33,14 +28,10 @@ export function scoreFlow(actions: readonly { id: number; label: string }[]): Sc
 }
 
 /**
- * `action` is an action key or click, `player` a player key or click (null finishes with no
- * player, as Esc does), `add` is +, and `back` closes the name field.
+ * `action` is an action key or click, `player` a picked player (null is Enter on an empty field,
+ * which tags with no player), and `cancel` is Esc.
  */
-export type TagInput =
-	| { kind: 'action'; actionId: number }
-	| { kind: 'player'; playerId: number | null }
-	| { kind: 'add' }
-	| { kind: 'back' };
+export type TagInput = { kind: 'action'; actionId: number } | { kind: 'player'; playerId: number | null } | { kind: 'cancel' };
 
 export type TagWrite = Pending & { playerId: number | null };
 
@@ -55,28 +46,20 @@ export const IDLE: TagStep = { kind: 'idle' };
  */
 export function tagInput(step: TagStep, input: TagInput, target: number | null, flow: ScoreFlow | null = null): TagResult {
 	const pending = step.kind === 'idle' ? null : step.pending;
-	const optional = step.kind === 'scorer' || (step.kind === 'naming' && step.scorer === true);
 	switch (input.kind) {
 		case 'action': {
 			const clipId = pending?.clipId ?? target;
 			if (clipId === null) return { next: step, write: null };
-			return {
-				next: { kind: 'player', pending: { clipId, actionId: input.actionId } },
-				write: pending && !optional ? { ...pending, playerId: null } : null
-			};
+			return { next: { kind: 'player', pending: { clipId, actionId: input.actionId } }, write: null };
 		}
 		case 'player': {
-			if (!pending || (optional && input.playerId === null)) return { next: IDLE, write: null };
+			if (!pending || (step.kind === 'scorer' && input.playerId === null)) return { next: IDLE, write: null };
 			const write = { ...pending, playerId: input.playerId };
-			const assisted = flow !== null && !optional && pending.actionId === flow.assist && input.playerId !== null;
+			const assisted = flow !== null && step.kind === 'player' && pending.actionId === flow.assist && input.playerId !== null;
 			return { next: assisted ? { kind: 'scorer', pending: { clipId: pending.clipId, actionId: flow.score } } : IDLE, write };
 		}
-		case 'add':
-			return { next: optional ? { kind: 'naming', pending, scorer: true } : { kind: 'naming', pending }, write: null };
-		case 'back':
-			if (step.kind !== 'naming') return { next: step, write: null };
-			if (!pending) return { next: IDLE, write: null };
-			return { next: { kind: step.scorer ? 'scorer' : 'player', pending }, write: null };
+		case 'cancel':
+			return { next: IDLE, write: null };
 	}
 }
 
