@@ -382,12 +382,15 @@ panel lists only the open video's clips.
   frame never shows. K pauses the loop and plays it again from the current frame. A playhead drag
   stays inside the clip (`Player.scrubTo` clamps), and a band edge drag does not
   (`Player.scrubEdge`). One effect stops the loop and pauses, leaving the playhead where it is, once
-  the clip is no longer the selected one: Esc, Done · Esc, a timeline click outside its band,
+  the clip is no longer the selected one: Esc, Enter, Done · Esc, a timeline click outside its band,
   another clip, E, a new clip saved, or a delete. The same effect moves the loop's ends when
   the clip is resized. J and L shuttle out of the loop and keep the clip selected.
 - A clip you save becomes the selected clip, without a loop. I, O, and mark drags always mark a new
   clip, and Enter saves a new clip. Liam asked for this on 2026-12-12, after I and O on a selected
   clip changed that clip.
+- Enter, in order: with the marks a range it saves (a new clip, or the edited clip's span); else
+  with a clip `selected` it is Done · Esc (`deselect`, which settles a pending tag); else it asks
+  for marks. Enter in the new-player name field submits the name. Liam asked for this on 2026-12-12.
 - E, or Edit in the clip box, makes the selected clip `editing` and loads its span into the marks.
   Enter updates it and the button reads Update clip. Esc goes back to `selected` and clears the marks.
 - Shift+I and Shift+O move the playhead to the in and out marks, or with no marks, to the selected

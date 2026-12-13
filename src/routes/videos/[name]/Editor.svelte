@@ -110,7 +110,7 @@
 		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
 		if (selected !== null) {
 			const state = looping === selected ? 'looping, K pauses and plays' : 'selected';
-			return { text: `Clip ${numberOf(selected)} ${state}. ${actionKeys} tag it, E edits its span, Del deletes, Esc deselects.`, tone: 'info' };
+			return { text: `Clip ${numberOf(selected)} ${state}. ${actionKeys} tag it, E edits its span, Del deletes, Enter or Esc deselects.`, tone: 'info' };
 		}
 		const n = here.length;
 		const count = n === 0 ? 'No clips in this file yet' : `${n} ${n === 1 ? 'clip' : 'clips'} in this file, all saved`;
@@ -579,7 +579,10 @@
 		ArrowDown: () => player.step(-10 * second),
 		i: () => setMarks(markIn(marks, player.frame), 'set in'),
 		o: () => setMarks(markOut(marks, player.frame, fps), 'set out'),
-		Enter: () => void save(),
+		Enter: () => {
+			if (!isRange(marks) && focus.kind === 'selected') deselect();
+			else void save();
+		},
 		e: () => edit(),
 		Escape: () => {
 			if (tagStep.kind === 'naming') feed({ kind: 'back' });
@@ -730,6 +733,7 @@
 				<dd>
 					<span><kbd>E</kbd> edit selected</span>
 					<span><kbd>A</kbd>, passer, scorer</span>
+					<span><kbd>Enter</kbd><kbd>Esc</kbd> done</span>
 					<span><kbd>Del</kbd> delete</span>
 					<span><kbd>⌘</kbd><kbd>Z</kbd> undo</span>
 					<span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>Z</kbd> redo</span>

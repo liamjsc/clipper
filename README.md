@@ -138,7 +138,7 @@ In a file's editor:
 | I, O | Mark the in and out of a new clip at the playhead. O with no in marks the in 8 seconds earlier. |
 | Shift + I, Shift + O | Go to the in or out mark, or with no marks, to the selected clip's in or out |
 | [ ] | Move the mark nearest the playhead one frame |
-| Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. |
+| Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. With no marks set and a clip selected, Enter is **Done · Esc**: it saves a waiting tag and deselects the clip. |
 | E | Edit the selected clip's in and out |
 | S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move |
 | 1 to 9, 0 | After an action key, the player with that hotkey. After A and the passer, the scorer. |
@@ -165,7 +165,7 @@ with the status line and the **Tag** and **Player** rows. The box stays where it
 the list, so you can tag a clip whose row has scrolled out of view. Press × on a tag in the box to
 remove it.
 
-To go back to plain scrubbing, press Esc, press **Done · Esc**, or click the timeline outside the
+To go back to plain scrubbing, press Enter or Esc, press **Done · Esc**, or click the timeline outside the
 clip's band. The loop stops and the playhead stays where it is, or moves to where you clicked.
 
 Undo history lasts until you reload the page or open another file.
