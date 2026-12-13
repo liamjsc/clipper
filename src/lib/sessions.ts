@@ -22,6 +22,16 @@ export function dateName(date: string): string {
 	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 }
 
+/** A date short: "Fri Dec 11". */
+export function shortDate(date: string): string {
+	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).replaceAll(',', '');
+}
+
+/** A session as a filter chip names it: its short date, and its gym when it has one. "Fri Dec 11 · Magnuson Rec Center". */
+export function sessionLabel(session: { date: string; gym: string | null }): string {
+	return session.gym ? `${shortDate(session.date)} · ${session.gym}` : shortDate(session.date);
+}
+
 /** A session's name: the one someone typed, or else its date written out, which follows the date when it changes. */
 export function sessionName(session: { name: string | null; date: string }): string {
 	return session.name ?? dateName(session.date);

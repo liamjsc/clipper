@@ -1,16 +1,17 @@
 import { asc, count, desc, eq } from 'drizzle-orm';
 import { reelDates, reelDuration, reelLines, reelName, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
-import { actions, db, players, reelClips, reels, sessions } from './db/index.ts';
+import { actions, db, gyms, players, reelClips, reels, sessions } from './db/index.ts';
 import { running, uploadStates } from './jobs.ts';
 import { sessionOverview } from './queries.ts';
 
-/** The sessions (newest first, with their names), players, and actions a reel's name and filter chips draw on. */
+/** The sessions (newest first, with their names and gyms), players, and actions a reel's name and filter chips draw on. */
 export function known() {
 	return {
 		sessions: db()
-			.select({ id: sessions.id, date: sessions.date, name: sessions.name })
+			.select({ id: sessions.id, date: sessions.date, name: sessions.name, gym: gyms.name })
 			.from(sessions)
+			.leftJoin(gyms, eq(gyms.id, sessions.gymId))
 			.orderBy(desc(sessions.date), desc(sessions.id))
 			.all()
 			.map((s) => ({ ...s, name: sessionName(s) })),
@@ -26,11 +27,10 @@ export async function reelCandidates() {
 		s.videos
 			.flatMap((v) => v.clips.map((c) => ({ v, c })))
 			.map(
-				({ v, c }, order): ReelCandidate & { sessionName: string; fileName: string; sprite: typeof v.sprite } => ({
+				({ v, c }, order): ReelCandidate & { fileName: string; sprite: typeof v.sprite } => ({
 					id: c.id,
 					sessionId: s.id,
 					sessionDate: s.date,
-					sessionName: s.name,
 					order,
 					name: c.name,
 					sourceId: v.id,

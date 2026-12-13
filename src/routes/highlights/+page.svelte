@@ -8,7 +8,7 @@
 	import { count } from '$lib/library';
 	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
 	import type { LiveReel } from '$lib/server/reels';
-	import { videoUrl } from '$lib/sessions';
+	import { sessionLabel, shortDate, videoUrl } from '$lib/sessions';
 	import { formatTimecode, toFrame } from '$lib/timecode';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 
@@ -242,25 +242,23 @@
 <svelte:head><title>Highlights · clipper</title></svelte:head>
 
 <main class="page">
-	<header class="head">
-		<h1>Highlights</h1>
-		<p class="soft">Pick sessions, players, and actions. Every clip that matches goes into one video, in order, with a little room on each side.</p>
-	</header>
+	<h1>Highlights</h1>
 
-	<div class="build">
-		<aside class="filter" aria-label="Reel filter">
-			<section>
-				<h2>Sessions <span class="faint">{spec.filter.sessionIds.length ? '' : 'all'}</span></h2>
+	<section class="panel filters" aria-label="Filters">
+		<h2 class="eyebrow">Filters</h2>
+		<div class="groups">
+			<div class="group">
+				<h3>Session <span class="faint">{spec.filter.sessionIds.length ? '' : 'all'}</span></h3>
 				<div class="chips">
 					{#each data.sessions as s (s.id)}
-						<button class="fchip" class:on={spec.filter.sessionIds.includes(s.id)} onclick={() => pick('sessionIds', s.id)} data-session={s.id}>
-							{s.name} <span class="mono">{s.clips}</span>
+						<button class="fchip" class:on={spec.filter.sessionIds.includes(s.id)} onclick={() => pick('sessionIds', s.id)} data-session={s.id} title={s.name}>
+							{sessionLabel(s)} <span class="mono">{s.clips}</span>
 						</button>
 					{/each}
 				</div>
-			</section>
-			<section>
-				<h2>Players <span class="faint">{spec.filter.playerIds.length ? '' : 'anyone'}</span></h2>
+			</div>
+			<div class="group">
+				<h3>Player <span class="faint">{spec.filter.playerIds.length ? '' : 'anyone'}</span></h3>
 				<div class="chips">
 					{#each data.players as p (p.id)}
 						<button class="fchip" class:on={spec.filter.playerIds.includes(p.id)} onclick={() => pick('playerIds', p.id)} data-player={p.id} title={p.name}>
@@ -268,9 +266,9 @@
 						</button>
 					{/each}
 				</div>
-			</section>
-			<section>
-				<h2>Actions <span class="faint">{spec.filter.actionKeys.length ? '' : 'any'}</span></h2>
+			</div>
+			<div class="group">
+				<h3>Play type <span class="faint">{spec.filter.actionKeys.length ? '' : 'any'}</span></h3>
 				<div class="chips">
 					{#each data.actions as a (a.key)}
 						<button class="fchip" class:on={spec.filter.actionKeys.includes(a.key)} onclick={() => pick('actionKeys', a.key)} data-action={a.key}>
@@ -278,163 +276,165 @@
 						</button>
 					{/each}
 				</div>
-			</section>
-
-			<section class="settings">
-				<div class="row">
-					<span class="label">Order</span>
-					<div class="seg" role="group" aria-label="Order">
-						{#each REEL_ORDERS as o (o)}<button class:on={spec.order === o} onclick={() => (spec.order = o)}>{ORDER_LABELS[o]}</button>{/each}
-					</div>
-				</div>
-				<div class="row top">
-					<span class="label">Padding</span>
-					<div class="stack">
-						{#each PADS as [key, label] (key)}
-							<span class="stepper" data-pad={key}>
-								<span class="faint side">{label}</span>
-								<button aria-label="{label} less" disabled={spec[key] <= 0} onclick={() => (spec[key] = step(spec[key], -PAD_STEP_S))}>−</button>
-								<b class="mono">{spec[key].toFixed(1)} s</b>
-								<button aria-label="{label} more" disabled={spec[key] >= PAD_MAX_S} onclick={() => (spec[key] = step(spec[key], PAD_STEP_S))}>+</button>
-							</span>
-						{/each}
-						<p class="help faint">Liam clips tight, so pad for music.</p>
-					</div>
-				</div>
-				<div class="row">
-					<span class="label">Audio</span>
-					<div class="seg" role="group" aria-label="Audio">
-						{#each REEL_AUDIO as a (a)}<button class:on={spec.audio === a} onclick={() => (spec.audio = a)}>{AUDIO_LABELS[a]}</button>{/each}
-					</div>
-				</div>
-				<div class="row top">
-					<span class="label">Title</span>
-					<div class="stack">
-						<input class="field" bind:value={name} placeholder={preview.name} aria-label="Title" />
-						<span class="stepper" data-title>
-							<span class="faint side">Hold</span>
-							<button aria-label="Shorter title" disabled={titleAt(-1) === undefined} onclick={() => (spec.titleS = titleAt(-1) ?? spec.titleS)}>−</button>
-							<b class="mono">{spec.titleS ? `${spec.titleS.toFixed(1)} s` : 'Off'}</b>
-							<button aria-label="Longer title" disabled={titleAt(1) === undefined} onclick={() => (spec.titleS = titleAt(1) ?? spec.titleS)}>+</button>
-						</span>
-						<p class="help faint">The title shows over clip 1’s first frame, then fades into the clip.</p>
-					</div>
-				</div>
-				<div
-					class="row top music"
-					role="group"
-					aria-label="Music"
-					ondragover={(e) => e.preventDefault()}
-					ondrop={(e) => {
-						e.preventDefault();
-						void addSong(e.dataTransfer?.files[0]);
-					}}
-				>
-					<span class="label">Music</span>
-					<div class="stack">
-						<div class="song">
-							<select class="field" value={spec.musicPath ?? ''} onchange={(e) => pickSong(e.currentTarget.value || null)} aria-label="Song">
-								<option value="">None</option>
-								{#each songs as song (song)}<option value={song}>{song}</option>{/each}
-							</select>
-							<button class="btn small" disabled={!spec.musicPath} onclick={listen} aria-label="Preview the song">{listening ? '■' : '▶'}</button>
-						</div>
-						{#if spec.musicPath}
-							<audio bind:this={player} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
-							<label class="slider">
-								<span class="faint side">Music</span>
-								<input type="range" min="0" max="1" step="0.05" bind:value={spec.musicGain} oninput={() => player && (player.volume = spec.musicGain)} />
-								<b class="mono">{percent(spec.musicGain)}</b>
-							</label>
-							<label class="slider" title={spec.audio === 'none' ? 'Audio is None, so the clips have no sound' : ''}>
-								<span class="faint side">Original</span>
-								<input type="range" min="0" max="1" step="0.05" bind:value={spec.originalGain} disabled={spec.audio === 'none'} />
-								<b class="mono">{spec.audio === 'none' ? 'off' : percent(spec.originalGain)}</b>
-							</label>
-						{/if}
-						<div class="song">
-							<button class="btn small" disabled={adding} onclick={() => songInput?.click()}>Add a song</button>
-							<input type="file" hidden accept=".mp3,.m4a,.wav,.aac" bind:this={songInput} onchange={(e) => addSong(e.currentTarget.files?.[0])} />
-						</div>
-						<p class="help faint" data-song-note>{songNote || 'Drop a song here, or put .mp3, .m4a, .wav, or .aac files in the library’s music folder. It plays from the start, loops if short, and fades out at the end.'}</p>
-					</div>
-				</div>
-			</section>
-		</aside>
-
-		<section class="result" aria-label="Reel">
-			<div class="summary">
-				<p class="total" data-total><b class="mono">{preview.lines.length}</b> {preview.lines.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(preview.durationS)}</b></p>
-				{#if preview.dates}<p class="faint">{preview.dates}</p>{/if}
 			</div>
+		</div>
+	</section>
 
-			<ol class="lines">
-				{#each preview.lines as l, i (l.clip.id)}
-					<li data-line={l.clip.id}>
-						<div class="line">
-							<span class="n mono">{i + 1}</span>
-							<button class="thumb-btn" onclick={() => (playing = playing === l.clip.id ? null : l.clip.id)} aria-label="Play {l.clip.name}">
-								<Thumb id={l.clip.sourceId} sprite={l.clip.sprite} seconds={l.clip.inS} height={40} />
-								<span class="play">{playing === l.clip.id ? '■' : '▶'}</span>
-							</button>
-							<span class="text">
-								<span class="name">{l.clip.name}</span>
-								<span class="faint mono small">{l.clip.sessionName} · <a class="file-link" href={videoUrl(l.clip.fileName, l.clip.id)}>{l.clip.fileName}</a> {span(l)}</span>
-							</span>
-							<span class="mono len">{(l.outS - l.inS).toFixed(1)} s</span>
-							<button class="x" title="Leave this clip out of this reel" aria-label="Remove {l.clip.name}" onclick={() => spec.filter.excludeClipIds.push(l.clip.id)}>×</button>
-						</div>
-						{#if playing === l.clip.id}
-							<!-- svelte-ignore a11y_media_has_caption -->
-							<video class="inline" src="/media/proxy/{l.clip.sourceId}#t={l.inS},{l.outS}" autoplay controls></video>
-						{/if}
-					</li>
-				{:else}
-					<li class="empty soft">{data.total ? 'No clips match. Drop a chip or pick another session.' : 'No clips yet. Open a video and mark some.'}</li>
+	<section class="result" aria-label="Clips in the reel">
+		<div class="summary">
+			<p class="total" data-total><b class="mono">{preview.lines.length}</b> {preview.lines.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(preview.durationS)}</b></p>
+			{#if preview.dates}<p class="faint">{preview.dates}</p>{/if}
+		</div>
+
+		<ol class="lines">
+			{#each preview.lines as l, i (l.clip.id)}
+				<li data-line={l.clip.id}>
+					<div class="line">
+						<span class="n mono">{i + 1}</span>
+						<button class="thumb-btn" onclick={() => (playing = playing === l.clip.id ? null : l.clip.id)} aria-label="Play {l.clip.name}">
+							<Thumb id={l.clip.sourceId} sprite={l.clip.sprite} seconds={l.clip.inS} height={40} />
+							<span class="play">{playing === l.clip.id ? '■' : '▶'}</span>
+						</button>
+						<span class="text">
+							<span class="name">{l.clip.name}</span>
+							<span class="faint mono small"
+								>{shortDate(l.clip.sessionDate)} · <a class="file-link" href={videoUrl(l.clip.fileName, l.clip.id)}>{l.clip.fileName}</a> · {span(l)}</span
+							>
+						</span>
+						<span class="mono len">{(l.outS - l.inS).toFixed(1)} s</span>
+						<button class="x" title="Leave this clip out of this reel" aria-label="Remove {l.clip.name}" onclick={() => spec.filter.excludeClipIds.push(l.clip.id)}>×</button>
+					</div>
+					{#if playing === l.clip.id}
+						<!-- svelte-ignore a11y_media_has_caption -->
+						<video class="inline" src="/media/proxy/{l.clip.sourceId}#t={l.inS},{l.outS}" autoplay controls></video>
+					{/if}
+				</li>
+			{:else}
+				<li class="empty soft">{data.total ? 'No clips match. Drop a chip or pick another session.' : 'No clips yet. Open a video and mark some.'}</li>
+			{/each}
+		</ol>
+
+		{#if preview.removed.length}
+			<p class="removed">
+				<span class="faint">Left out</span>
+				{#each preview.removed as c (c.id)}
+					<button class="chip" title="Put it back" onclick={() => (spec.filter.excludeClipIds = spec.filter.excludeClipIds.filter((id) => id !== c.id))}>{c.name} ↺</button>
 				{/each}
-			</ol>
+			</p>
+		{/if}
+	</section>
 
-			{#if preview.removed.length}
-				<p class="removed">
-					<span class="faint">Left out</span>
-					{#each preview.removed as c (c.id)}
-						<button class="chip" title="Put it back" onclick={() => (spec.filter.excludeClipIds = spec.filter.excludeClipIds.filter((id) => id !== c.id))}>{c.name} ↺</button>
+	<section class="panel options" aria-label="Options">
+		<h2 class="eyebrow">Options</h2>
+		<div class="strip">
+			<div class="opt">
+				<span class="label">Order</span>
+				<div class="seg" role="group" aria-label="Order">
+					{#each REEL_ORDERS as o (o)}<button class:on={spec.order === o} onclick={() => (spec.order = o)}>{ORDER_LABELS[o]}</button>{/each}
+				</div>
+			</div>
+			<div class="opt">
+				<span class="label">Padding</span>
+				<div class="steppers">
+					{#each PADS as [key, label] (key)}
+						<span class="stepper" data-pad={key}>
+							<span class="faint">{label}</span>
+							<button aria-label="{label} less" disabled={spec[key] <= 0} onclick={() => (spec[key] = step(spec[key], -PAD_STEP_S))}>−</button>
+							<b class="mono">{spec[key].toFixed(1)} s</b>
+							<button aria-label="{label} more" disabled={spec[key] >= PAD_MAX_S} onclick={() => (spec[key] = step(spec[key], PAD_STEP_S))}>+</button>
+						</span>
 					{/each}
-				</p>
-			{/if}
+				</div>
+				<p class="help faint">Room before and after each clip, for the cut and the music.</p>
+			</div>
+			<div class="opt">
+				<span class="label">Audio</span>
+				<div class="seg" role="group" aria-label="Audio">
+					{#each REEL_AUDIO as a (a)}<button class:on={spec.audio === a} onclick={() => (spec.audio = a)}>{AUDIO_LABELS[a]}</button>{/each}
+				</div>
+			</div>
+			<div class="opt">
+				<span class="label">Title</span>
+				<span class="stepper" data-title>
+					<span class="faint">Hold</span>
+					<button aria-label="Shorter title" disabled={titleAt(-1) === undefined} onclick={() => (spec.titleS = titleAt(-1) ?? spec.titleS)}>−</button>
+					<b class="mono">{spec.titleS ? `${spec.titleS.toFixed(1)} s` : 'Off'}</b>
+					<button aria-label="Longer title" disabled={titleAt(1) === undefined} onclick={() => (spec.titleS = titleAt(1) ?? spec.titleS)}>+</button>
+				</span>
+				<p class="help faint">The name shows over clip 1’s first frame.</p>
+			</div>
+			<div
+				class="opt music"
+				role="group"
+				aria-label="Music"
+				ondragover={(e) => e.preventDefault()}
+				ondrop={(e) => {
+					e.preventDefault();
+					void addSong(e.dataTransfer?.files[0]);
+				}}
+			>
+				<span class="label">Music</span>
+				<div class="song">
+					<select class="field" value={spec.musicPath ?? ''} onchange={(e) => pickSong(e.currentTarget.value || null)} aria-label="Song">
+						<option value="">None</option>
+						{#each songs as song (song)}<option value={song}>{song}</option>{/each}
+					</select>
+					<button class="btn small" disabled={!spec.musicPath} onclick={listen} aria-label="Preview the song">{listening ? '■' : '▶'}</button>
+					<button class="btn small" disabled={adding} onclick={() => songInput?.click()}>Add a song</button>
+					<input type="file" hidden accept=".mp3,.m4a,.wav,.aac" bind:this={songInput} onchange={(e) => addSong(e.currentTarget.files?.[0])} />
+				</div>
+				{#if spec.musicPath}
+					<audio bind:this={player} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
+					<label class="slider">
+						<span class="faint">Music</span>
+						<input type="range" min="0" max="1" step="0.05" bind:value={spec.musicGain} oninput={() => player && (player.volume = spec.musicGain)} />
+						<b class="mono">{percent(spec.musicGain)}</b>
+					</label>
+					<label class="slider" title={spec.audio === 'none' ? 'Audio is None, so the clips have no sound' : ''}>
+						<span class="faint">Original</span>
+						<input type="range" min="0" max="1" step="0.05" bind:value={spec.originalGain} disabled={spec.audio === 'none'} />
+						<b class="mono">{spec.audio === 'none' ? 'off' : percent(spec.originalGain)}</b>
+					</label>
+				{/if}
+				<p class="help faint" data-song-note>{songNote || 'Drop a song here. It loops if short and fades out at the end.'}</p>
+			</div>
+		</div>
 
-			<div class="go">
-				{#if reel}
-					<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Re-render</button>
-					<button class="btn" onclick={startNew}>New reel</button>
-				{:else}
-					<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Render</button>
+		<div class="go">
+			<label class="name-field">
+				<span class="label">Name</span>
+				<input class="field" bind:value={name} placeholder={preview.name} aria-label="Name" title="The reel’s opening title, file name, and YouTube title" />
+			</label>
+			{#if reel}
+				<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Re-render</button>
+				<button class="btn" onclick={startNew}>New reel</button>
+			{:else}
+				<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Render</button>
+			{/if}
+		</div>
+		{#if error}<p class="err">{error}</p>{/if}
+
+		{#if reel}
+			<div class="out" data-reel={reel.id} data-status={reel.status}>
+				{#if reel.status === 'queued' || reel.status === 'rendering'}
+					<p class="stage">{stage(reel)} <span class="mono faint">{Math.floor(reel.progress * 100)}%</span></p>
+					<span class="bar"><span style:width="{reel.progress * 100}%"></span></span>
+				{:else if reel.status === 'failed'}
+					<p class="err" title={reel.error}>The render failed: {reel.error?.split('\n').at(-1)}</p>
+				{:else if reel.status === 'ready'}
+					<!-- svelte-ignore a11y_media_has_caption -->
+					<video class="player" src="/media/reel/{reel.id}?v={reel.renderedAt}" controls autoplay={autoplay}></video>
+					<p class="meta">
+						<b>{reel.name}</b>
+						<span class="faint mono">{formatLength(reel.durationS ?? 0)} · {count(reel.clips, 'clip')} · {fileOf(reel.path)}</span>
+						<span class="spacer"></span>
+						{#if changed}<span class="due">Changed since this render</span>{/if}
+						<button class="btn small" onclick={() => reveal(reel)}>Reveal in Finder</button>
+					</p>
 				{/if}
 			</div>
-			{#if error}<p class="err">{error}</p>{/if}
-
-			{#if reel}
-				<div class="out" data-reel={reel.id} data-status={reel.status}>
-					{#if reel.status === 'queued' || reel.status === 'rendering'}
-						<p class="stage">{stage(reel)} <span class="mono faint">{Math.floor(reel.progress * 100)}%</span></p>
-						<span class="bar"><span style:width="{reel.progress * 100}%"></span></span>
-					{:else if reel.status === 'failed'}
-						<p class="err" title={reel.error}>The render failed: {reel.error?.split('\n').at(-1)}</p>
-					{:else if reel.status === 'ready'}
-						<!-- svelte-ignore a11y_media_has_caption -->
-						<video class="player" src="/media/reel/{reel.id}?v={reel.renderedAt}" controls autoplay={autoplay}></video>
-						<p class="meta">
-							<b>{reel.name}</b>
-							<span class="faint mono">{formatLength(reel.durationS ?? 0)} · {count(reel.clips, 'clip')} · {fileOf(reel.path)}</span>
-							<span class="spacer"></span>
-							{#if changed}<span class="due">Changed since this render</span>{/if}
-							<button class="btn small" onclick={() => reveal(reel)}>Reveal in Finder</button>
-						</p>
-					{/if}
-				</div>
-			{/if}
-		</section>
-	</div>
+		{/if}
+	</section>
 
 	<section class="reels">
 		<h2>Reels <span class="faint">{reels.length}</span></h2>
@@ -540,36 +540,27 @@
 </dialog>
 
 <style>
-	.page { max-width: 1320px; margin: 0 auto; padding: 20px 16px 64px; display: grid; gap: 22px; }
-	.head { display: grid; gap: 4px; }
+	.page { max-width: 1320px; margin: 0 auto; padding: 20px 16px 64px; display: grid; gap: 18px; }
 	h1 { font-size: 24px; font-weight: 700; }
 	h2 { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 	h2 .faint { font-weight: 400; margin-left: 4px; }
+	.panel { display: grid; gap: 12px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+	.eyebrow { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
 
-	.build { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
-	.filter {
-		grid-template-columns: minmax(0, 1fr);
-		position: sticky;
-		top: 12px;
-		max-height: calc(100vh - 24px);
-		overflow-y: auto;
-		display: grid;
-		gap: 18px;
-		padding: 16px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius);
-		background: var(--surface);
-	}
+	.groups { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 28px; }
+	.group { display: grid; gap: 8px; align-content: start; min-width: 0; }
+	h3 { font-size: 14px; font-weight: 600; }
+	h3 .faint { font-weight: 400; margin-left: 4px; font-size: 13px; }
 	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 	.fchip {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		height: 26px;
-		padding: 0 10px;
+		height: 28px;
+		padding: 0 11px;
 		border: 1px solid var(--line-strong);
-		border-radius: 13px;
-		background: var(--surface);
+		border-radius: 14px;
+		background: var(--bg);
 		cursor: pointer;
 	}
 	.fchip .mono { color: var(--ink-faint); font-size: 11px; }
@@ -577,36 +568,7 @@
 	.fchip.on { border-color: var(--clip); background: var(--clip-soft); color: var(--ink); }
 	.fchip.on .mono { color: var(--clip); }
 
-	.settings { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
-	.row { display: flex; align-items: center; gap: 12px; }
-	.row.top { align-items: start; }
-	.row.top .label { line-height: 24px; }
-	.label { width: 64px; font-size: 13px; color: var(--ink-soft); }
-	.seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
-	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
-	.seg button:hover { color: var(--ink); }
-	.seg button.on { background: var(--raised); color: var(--ink); }
-	.stack { display: grid; gap: 6px; min-width: 0; flex: 1; }
-	.song { display: flex; gap: 6px; align-items: center; }
-	.song select { flex: 1; min-width: 0; }
-	.slider { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-	.slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
-	.slider b { min-width: 38px; text-align: right; font-weight: 600; color: var(--accent); }
-	.stepper { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-	.stepper button {
-		width: 24px;
-		height: 24px;
-		border: 1px solid var(--line-strong);
-		border-radius: var(--radius-sm);
-		background: var(--raised);
-		cursor: pointer;
-	}
-	.stepper button:disabled { opacity: 0.4; cursor: default; }
-	.stepper b { min-width: 38px; text-align: center; font-weight: 600; color: var(--accent); }
-	.side { width: 44px; }
-	.help { font-size: 12px; }
-
-	.result { display: grid; gap: 12px; min-width: 0; }
+	.result { display: grid; gap: 10px; min-width: 0; }
 	.summary { display: flex; align-items: baseline; gap: 14px; }
 	.total { font-size: 15px; color: var(--ink-soft); }
 	.total b { font-size: 22px; color: var(--ink); }
@@ -645,7 +607,37 @@
 	.removed .chip { cursor: pointer; color: var(--ink-soft); }
 	.removed .chip:hover { color: var(--ink); }
 
-	.go { display: flex; gap: 8px; }
+	.strip { display: flex; flex-wrap: wrap; align-items: start; gap: 14px 32px; }
+	.opt { display: grid; gap: 6px; align-content: start; }
+	.label { font-size: 12px; color: var(--ink-soft); }
+	.seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
+	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
+	.seg button:hover { color: var(--ink); }
+	.seg button.on { background: var(--raised); color: var(--ink); }
+	.steppers { display: flex; gap: 16px; }
+	.stepper { display: inline-flex; align-items: center; gap: 6px; height: 30px; font-size: 12px; }
+	.stepper button {
+		width: 24px;
+		height: 24px;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius-sm);
+		background: var(--raised);
+		cursor: pointer;
+	}
+	.stepper button:disabled { opacity: 0.4; cursor: default; }
+	.stepper b { min-width: 38px; text-align: center; font-weight: 600; color: var(--accent); }
+	.help { font-size: 12px; max-width: 300px; }
+	.music { flex: 1; min-width: 280px; max-width: 420px; }
+	.song { display: flex; gap: 6px; align-items: center; }
+	.song select { flex: 1; min-width: 0; }
+	.slider { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+	.slider .faint { width: 48px; }
+	.slider input { flex: 1; min-width: 0; accent-color: var(--accent); }
+	.slider b { min-width: 38px; text-align: right; font-weight: 600; color: var(--accent); }
+
+	.go { display: flex; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+	.name-field { display: flex; align-items: center; gap: 10px; flex: 1; max-width: 560px; }
+	.name-field .field { flex: 1; height: 34px; }
 	.go .btn { height: 34px; padding: 0 18px; }
 	.err { color: var(--danger); font-size: 13px; }
 	.due { color: var(--accent); font-size: 12px; }
@@ -655,7 +647,7 @@
 	.bar { display: block; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 	.bar span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 	.bar.small { display: inline-block; width: 80px; vertical-align: middle; margin-right: 6px; }
-	.player { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: black; }
+	.player { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: black; }
 	.meta { display: flex; align-items: baseline; gap: 12px; font-size: 13px; }
 	.meta .mono { font-size: 12px; }
 	.spacer { flex: 1; }
@@ -678,6 +670,8 @@
 	.youtube-off a { color: var(--accent); }
 
 	.upload { width: 560px; max-width: calc(100vw - 32px); margin: auto; padding: 20px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+	.upload .row { display: flex; align-items: center; gap: 12px; }
+	.upload .label { width: 64px; font-size: 13px; }
 	.upload::backdrop { background: rgb(0 0 0 / 55%); }
 	.upload form { display: grid; gap: 12px; }
 	.upload h2 { font-size: 16px; margin: 0; }

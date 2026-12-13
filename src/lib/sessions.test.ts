@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateName, isSessionDate, sessionDate, sessionName, typedName, videoUrl } from './sessions.ts';
+import { dateName, isSessionDate, sessionDate, sessionLabel, sessionName, shortDate, typedName, videoUrl } from './sessions.ts';
 
 const local = (month: number, day: number, hour: number, minute = 0) => new Date(2026, month - 1, day, hour, minute).toISOString();
 
@@ -45,5 +45,13 @@ describe('videoUrl', () => {
 		expect(videoUrl('GX010092.MP4')).toBe('/videos/GX010092.MP4');
 		expect(videoUrl('GX010092.MP4', 3)).toBe('/videos/GX010092.MP4?clip=3');
 		expect(videoUrl('run #2.mov')).toBe('/videos/run%20%232.mov');
+	});
+});
+
+describe('sessionLabel', () => {
+	it('is the short date, then the gym when the session has one', () => {
+		expect(shortDate('2026-12-11')).toBe('Fri Dec 11');
+		expect(sessionLabel({ date: '2026-12-11', gym: 'Magnuson Rec Center' })).toBe('Fri Dec 11 · Magnuson Rec Center');
+		expect(sessionLabel({ date: '2026-07-09', gym: null })).toBe('Thu Jul 9');
 	});
 });
