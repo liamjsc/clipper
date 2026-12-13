@@ -1,8 +1,9 @@
 # CLAUDE.md for clipper
 
 clipper cuts basketball footage into tagged clips. It is a SvelteKit app that runs on the user's
-Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. Product docs
-(brief, plans, decisions) live in isengard under `apps/clipper/`. Write no plans here.
+Mac, either in its own window as the Mac app (see The Mac app) or from the repo in Chrome. Nothing
+is hosted: no Vercel, no auth. The Mac app ships as GitHub Releases. Product docs (brief, plans,
+decisions) live in isengard under `apps/clipper/`. Write no plans here.
 
 ## Commands
 
@@ -19,9 +20,13 @@ Mac and is opened in Chrome. Nothing is hosted: no Vercel, no auth, no deploy. P
 | `node --experimental-strip-types scripts/verify-reel-music.mjs [dir]` | Mixes a generated song into a reel and measures it. `--reels <with song> <without> [gain]` measures two real reels instead. See Reels. |
 | `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
 | `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
+| `npm run app` | Builds, fetches this Mac's ffmpeg and ffprobe into `electron/bin/`, and opens the Mac app on the build. Set `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to use a scratch library. See The Mac app. |
+| `npm run dist` | Builds `dist/clipper-<version>-arm64.dmg` and `-x64.dmg`. |
+| `node scripts/verify-app.mjs <clipper.app or .> <scratch library> <video> [<second video>]` | Checks the Mac app end to end in its window. See The Mac app. |
 
 Install with `npm ci`. To add a package, run `npx npm@11.21.1 install <pkg>` (npm 11.4 crashes).
-ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variables.
+ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variables. The Mac app sets
+both to the builds it bundles.
 
 ## Library and footage
 
@@ -191,6 +196,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
+| `updates.ts` | Check for updates: version order (`isNewer`) and GitHub's newest release against the running version (`updateCheck`) |
 | `facts.ts` | Each video's and session's facts, and the Videos page's sessions built from rows (`groupSessions`) |
 | `library.ts` | `count`, and each session's tint on the Videos page (`sessionTints`) |
 | `videos.ts` | What Delete asks (`deleteQuestion`), and the client call that asks and deletes (`deleteVideo`) |
@@ -543,9 +549,10 @@ order:
 ## Settings
 
 `/settings` shows the library folder with Change, the `raw/` folder with the rules for keeping
-videos there, the `music/` folder, YouTube, the folders clipper makes, and the free space on the
-library's disk. Reveal in Finder posts `{ folder }` to `/api/reveal`, which opens only the library's
-own folders by name.
+videos there, the `music/` folder, YouTube, the folders clipper makes, the free space on the
+library's disk, and Updates. Reveal in Finder posts `{ folder }` to `/api/reveal`, which opens only
+the library's own folders by name. Updates shows the version in `package.json`, which the build
+bundles into the server, and Check for updates (`?/updates`). See Releases under The Mac app.
 
 ## YouTube
 
@@ -629,6 +636,103 @@ the frame number as a 16-bit barcode along the bottom left (white is 1, most sig
 the left). Scripts read the barcode to prove which frame is on screen or in a file. The script
 skips files that already exist.
 
+## The Mac app
+
+`electron/main.ts` is the whole shell. Electron 45 runs it as TypeScript, since its Node 24 strips
+the types, so there is no compile step. `npm run check` type-checks it with `electron/tsconfig.json`.
+
+**Starting.** The shell listens on port 0 on 127.0.0.1. Then it sets `ORIGIN` to that address,
+`BODY_SIZE_LIMIT=Infinity`, and `FFMPEG` and `FFPROBE` to its own builds, changes to the app's
+folder so the server finds `drizzle/`, and imports `build/handler.js` into its own process. Without
+`ORIGIN`, adapter-node assumes https and SvelteKit refuses every form post as cross-site. The
+library opens on the first request, as it does under `npm run dev`, so a user's `~/Clipper` and
+settings file are the same ones the repo uses.
+
+**The window** opens at 1440x900 and shrinks no smaller than 1100x700. Links and redirects to other
+sites open in the user's browser, and a file dropped outside a drop zone never moves the window off
+the app. Google refuses to sign in inside an app's window, so YouTube's Connect finishes in the
+browser, on the app's port, and the window reloads when it gets focus back. Closing the window
+quits the app. `ffmpeg-runner.ts` kills a running ffmpeg on exit, and the library puts its proxy and
+reel back in the queue the next time it opens. A second launch focuses the first window, because two
+servers on one library would run two job queues over the same files. For the same reason, never
+run the app and `npm run dev` on one library at once.
+
+**Profile.** Chromium keeps its profile in `~/Library/Application Support/clipper`, beside the
+settings file. With `CLIPPER_LIBRARY` set, the shell moves it to `<library>/.electron`, so a check
+never writes to the user's folder.
+
+**ffmpeg.** `electron/fetch-ffmpeg.mjs [arch...]` fetches ffmpeg and ffprobe 9.1 into
+`electron/bin/<arch>/` and checks each SHA-256: Martin Riedl's static build for arm64 and evermeet's
+for x64, with FFmpeg's `LICENSE.md`. Both builds have libx264, h264_videotoolbox, and drawtext.
+`scripts/verify-reel-sync.mjs` and `verify-reel-music.mjs` pass with the arm64 build on this Mac,
+as with Homebrew's 6.1.1, and the Release workflow runs them with each app's own ffmpeg. The
+`ffmpeg-static` and `ffprobe-static` npm packages don't fit:
+
+- `ffmpeg-static` installs only the machine's own architecture.
+- Its arm64 ffmpeg is 6.0. In the sync check its audio ran early at every join, from 15 ms in the
+  first clip to 50 ms in the fifth, where 6.1.1 holds within 6 ms. Its song mix came out 6 ms short.
+- Its x64 ffmpeg, evermeet's 6.1.1, has no drawtext, since drawtext needs harfbuzz from 6.1 on, so
+  every reel with a title failed.
+- `ffprobe-static`'s arm64 ffprobe is an x86_64 binary that needs Rosetta.
+
+To change builds, run both reel checks with the new ffmpeg first on `PATH`.
+
+**No rebuild.** better-sqlite3 13 is a Node-API module with a prebuilt binary for each platform in
+its `prebuilds/`, so the same `node_modules` serves `npm run dev`, `npm test`, and Electron.
+`npmRebuild: false` keeps electron-builder from compiling it. A native module added later without
+Node-API prebuilds would need `@electron/rebuild` in a copy of the app. Rebuilding it in the repo's
+`node_modules` breaks `npm run dev`.
+
+**Packaging** is `electron-builder.yml`:
+
+- The app is a plain folder, not an asar archive, because the server needs a real working directory
+  that holds `drizzle/`.
+- ffmpeg and ffprobe go in `Contents/MacOS`, which is where Apple puts helper executables. Their
+  license is `Contents/Resources/ffmpeg-LICENSE`. A browser marks every file in a dmg it downloads
+  as quarantined. Spawning a quarantined copy of the bundled ffprobe on its own hung on a Gatekeeper
+  prompt. Whether Open Anyway on the app also covers its helpers hasn't been tested, since that
+  takes the System Settings window and the user's password.
+- The app is ad-hoc signed (`identity: "-"`), because arm64 code must carry a signature to run.
+  Signing does `Contents/MacOS/clipper` before the helpers beside it, and codesign refuses it while
+  they are unsigned, so `electron/after-pack.mjs` gives them an ad-hoc signature first.
+- `electron/resources/icon.png` is `static/favicon.svg` drawn at 824 px on a 1024 px canvas.
+
+**Signing later.** Once there is an Apple Developer ID, set `mac.identity` to it (or set `CSC_LINK`
+and `CSC_KEY_PASSWORD` in the workflow), `hardenedRuntime: true`, and `notarize: true` with
+`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. `mac.binaries` already signs the
+helpers with the app's identity. None of this has been tried yet.
+
+### Releases
+
+1. `npm version <x.y.z> -m "Release %s"` bumps `package.json` and `package-lock.json`, commits, and
+   tags `v<x.y.z>`.
+2. Rebase onto `origin/master` if needed (then tag again), push the commit to `master`, then push
+   the tag.
+3. `.github/workflows/release.yml` builds both dmgs on an Apple Silicon runner. It installs each one
+   on a runner of its own architecture (`macos-15-intel` for x64), makes the test footage with the
+   app's own ffmpeg, and runs `scripts/verify-app.mjs` and the two reel checks with that ffmpeg.
+   Only when both pass does it publish the Release with `GITHUB_TOKEN`. Each check's screenshots
+   are artifacts of the run. Running the workflow by hand on a branch builds and checks without
+   publishing.
+
+Check for updates in Settings asks GitHub's API for the newest release and links the dmg for this
+Mac. GitHub answers 404 to the app while `liamjsc/clipper` is private, and Settings then says it
+couldn't check, with a link to the releases page.
+
+### Checking the app
+
+`scripts/verify-app.mjs` opens the app with `open`, the way Finder does, so it gets Finder's
+environment. It sets `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to a scratch library, adds
+`--remote-debugging-port`, and drives the window over CDP. It drops a video with
+`Input.dispatchDragEvent`, which goes through Chromium's own drag handling. Then it checks the
+import, that the proxy runs the bundled ffmpeg, arrow steps and a timeline drag in the editor, a
+clip, a reel, Reveal in Finder, and that closing the window during a proxy leaves no ffmpeg running.
+A library that already has the video skips the drop, so each run needs a fresh library.
+
+To make a scratch library from a real one, copy `clipper.db` with its `-wal` and `-shm` files,
+rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw files, and clone
+`proxy/`, `thumbs/`, and `reels/` with `cp -c`.
+
 ## Verify a change
 
 1. Run `npm test` and `npm run check`.
@@ -670,6 +774,10 @@ skips files that already exist.
    loops, and falls over the last 2 s, and that the clips' sound is under it at `original_gain`.
 8. For YouTube changes, run `npm test` (the mock tests) and then Connect and Upload against the mock
    (see YouTube). There is no real upload until a user connects.
+9. For changes to the Mac app or its packaging, run `npm run app` once, then
+   `scripts/verify-app.mjs .` on a scratch library. For packaging, also run `npm run dist` and the
+   same script on the app copied out of the arm64 dmg. To check the x64 app, run the Release
+   workflow by hand on your branch (see Releases).
 
 To test without touching the user's library, run the server with `CLIPPER_LIBRARY=/tmp/<dir>`
 on another port. To test the settings file or YouTube, add `CLIPPER_SETTINGS=/tmp/<file>`.
@@ -716,3 +824,11 @@ To test a failed write, run the production build
   drop the connection, and the client gets an empty reply. Read the body to the end instead, as
   `POST /api/music` does for a song it already has.
 - `npm run check` also runs `svelte-kit sync`, so it reloads open pages the way `vitest` does.
+- A shell started by an Electron app may export `ELECTRON_RUN_AS_NODE=1`, and Electron then runs as
+  plain Node. `npm run app` clears it. `open` passes the caller's environment to the app it opens,
+  so `verify-app.mjs` clears it there too.
+- In an ES module main, a top-level `await app.whenReady()` never resolves, because Electron holds
+  back `ready` until the main module has finished. `electron/main.ts` uses `.then`.
+- Electron 45 downloads its binary the first time it runs, not during `npm ci`.
+- A Playwright click on a link the Mac app sends to the browser needs `noWaitAfter`, because the
+  window cancels its own navigation.

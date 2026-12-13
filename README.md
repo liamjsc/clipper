@@ -1,12 +1,16 @@
 # clipper
 
-Cut pickup basketball footage into tagged clips. clipper runs on your Mac and you use it in
-Chrome. Bring in a run's GoPro files, mark every play with in and out points, tag who scored,
-assisted, or blocked, and export the plays as separate files.
+Cut pickup basketball footage into tagged clips. clipper runs on your Mac, as an app or from this
+repository in Chrome. Bring in a run's GoPro files, mark every play with in and out points, tag who
+scored, assisted, or blocked, and export the plays as separate files.
 
 ## Install
 
-You need macOS, [Node.js 22](https://nodejs.org), Google Chrome, and ffmpeg:
+**The Mac app** needs nothing else installed. [docs/install.md](docs/install.md) walks through
+downloading it, the first open, and updates, for someone who has never used Terminal.
+
+**From the repository**, you need macOS, [Node.js 22](https://nodejs.org), Google Chrome, and
+ffmpeg:
 
 ```sh
 brew install ffmpeg
