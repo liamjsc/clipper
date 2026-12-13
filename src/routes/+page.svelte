@@ -75,6 +75,8 @@
 	}
 
 	const recorded = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+	/** A date as the group header shows it after a typed name: "Dec 11, 2026". */
+	const monthDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
 	const tagText = (t: Video['clips'][number]['tags'][number]) => (t.playerName ? `${t.actionLabel} · ${firstName(t.playerName)}` : t.actionLabel);
 </script>
 
@@ -121,19 +123,20 @@
 					{#each data.sessions as s (s.id)}
 						{@const shut = collapsed.has(s.id)}
 						{@const date = dateName(s.date)}
+						{@const typed = s.name !== date}
 						<tbody data-session={s.id} class:shut style:--tint="var(--day-{tints.get(s.id)})">
 							<tr class="group">
 								<td colspan="7">
 									<div class="ghead">
-										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} the videos of {date}" onclick={() => collapse(s.id)}>
+										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} the videos of {s.name}" onclick={() => collapse(s.id)}>
 											<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"
 												><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg
 											>
 										</button>
 										<h2>
-											<a class="gdate" href={sessionUrl(s.id)}>{date}</a>
+											<a class="gdate" href={sessionUrl(s.id)}>{s.name}</a>
 											{#if s.gym}<span class="ggym">· {s.gym}</span>{/if}
-											{#if s.name !== date}<span class="gname">· {s.name}</span>{/if}
+											{#if typed}<span class="gwhen">· {monthDate(s.date)}</span>{/if}
 										</h2>
 										<span class="gcount">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
 										<span class="spacer"></span>
@@ -265,7 +268,7 @@
 	.gdate { text-decoration: none; }
 	.gdate:hover { color: var(--accent); }
 	.ggym { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
-	.gname { font-size: 15px; font-weight: 400; color: var(--ink-faint); }
+	.gwhen { font-size: 15px; font-weight: 400; color: var(--ink-faint); }
 	.gcount { font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
 	.ghead .btn { align-self: center; }
 
