@@ -219,7 +219,7 @@ are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
 `Range` support, which seeking depends on. The reel endpoints are `GET /api/reels/preview`,
-`GET` and `POST /api/reels`, and `POST` (re-render) and `DELETE /api/reels/<id>`.
+`GET` and `POST /api/reels`, and `DELETE /api/reels/<id>`.
 `DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
 the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in, and
 `/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
@@ -244,7 +244,7 @@ encode never slows the editor.
 - Uploads to YouTube have their own lane, one at a time beside ffmpeg's, since they wait on the
   network and would hold proxies and renders for minutes. They are in memory, like exports:
   `UploadState` is `queued`, `uploading` with a fraction, `done` with the privacy YouTube set, or
-  `failed` with why. The reel row keeps finished ones. Re-render, Delete, and a library switch stop
+  `failed` with why. The reel row keeps finished ones. Delete and a library switch stop
   a reel's upload (`stopUpload`, `holdJobs`).
 - The encoder order is libx264, then h264_videotoolbox. On an M1 Pro, VideoToolbox was slower
   for these proxies (5.2 against 3.5 seconds per minute of 1080p30 HEVC).
@@ -268,9 +268,10 @@ padding.
 
 **Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
 spans. The job renders the snapshot, so a render that restarts after a library switch or a server
-restart cuts the same spans. Re-render (`POST /api/reels/<id>`) saves the page's spec over the reel,
-takes a fresh snapshot from the filter, and stops its render if one is running, so the queue picks
-it up again. `excludeClipIds` lives in the filter, so a clip removed by hand stays out on re-render.
+restart cuts the same spans. A reel is never rendered again in place: Render always queues a new
+reel (`POST /api/reels`) with a fresh snapshot, and an opened reel's name carries over unless the
+user changes it, so names may repeat. `excludeClipIds` lives in the filter, so a clip removed by
+hand stays out of a reel made from an opened one.
 Delete removes the row first, then stops the render, then deletes the file, so the stopped job finds
 no row to requeue. Deleting a video deletes its clips' snapshot rows and keeps the reel's file.
 
@@ -296,7 +297,7 @@ overlap, and the overlap plays twice.
    length. A source with no audio gets silence from `anullsrc`.
 3. The concat demuxer joins the parts (`reelConcatArgs`). It copies the video and encodes the audio
    to AAC 160k once, into `<slug>-<yyyymmdd>.part.mp4`, which is renamed when ffmpeg exits 0. A name
-   another file holds gets `-2`, `-3`. A re-render deletes the reel's previous file. A song is
+   another file holds gets `-2`, `-3`. A song is
    mixed in here (`musicGraph`), so the parts keep their PCM audio. The song input loops
    (`-stream_loop -1`). It is stamped again by sample count, cut to the reel's length, faded out
    over the last 2 s, and summed with the clips' sound at `original_gain` by `amerge` and `pan`. A

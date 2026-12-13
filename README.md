@@ -253,9 +253,10 @@ It is saved as `reels/<title>-<date>.mp4` in your library, 1080p at 30 frames a 
 the opening title, nothing is drawn on the clips. Set **Audio** to **None** before you render to
 leave the clips' own sound out. Footage shot at 60 frames a second plays at 30 in a reel.
 
-A reel keeps the clips and spans it rendered. **Re-render** saves what the page shows into the
-reel and renders it again, so clips marked or tagged since then join it. **New reel** starts
-another reel from the same picks. The **Reels** list opens, plays, reveals, uploads, and deletes
+A reel keeps the clips and spans it rendered. Opening a saved reel loads its picks, and **Render**
+makes another reel from what the page shows, so clips marked or tagged since then join it. The
+earlier reel and its file stay. The new reel keeps the name unless you change it. **New reel**
+clears the name to start fresh from the same picks. The **Reels** list opens, plays, reveals, uploads, and deletes
 past reels. Deleting a reel deletes its file too. A video already on YouTube stays there.
 
 ## Add a song
@@ -269,7 +270,7 @@ first, and fades out over the reel's last 2 seconds.
 2. Pick the song in the list. ▶ plays it so you can check it.
 3. Set the two volumes. **Music** is the song. **Original** is the clips' own sound under it, 35% at
    first so the squeaks and the calls stay.
-4. Press **Render** or **Re-render**.
+4. Press **Render**.
 
 clipper takes `.mp3`, `.m4a`, `.wav`, and `.aac` files. Pick **None** to take the song off.
 

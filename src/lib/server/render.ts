@@ -94,7 +94,7 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 	const total = parts.reduce((n, p) => n + p.frames, 0);
 
 	const dir = await mkdtemp(join(tmpdir(), `clipper-reel-${reelId}-`));
-	const file = reelFileName(reel.name, new Date(), (f) => join(lib.reels, f) !== reel.path && existsSync(join(lib.reels, f)));
+	const file = reelFileName(reel.name, new Date(), (f) => existsSync(join(lib.reels, f)));
 	const output = join(lib.reels, file);
 	const partial = output.replace(/\.mp4$/, '.part.mp4');
 	let error = '';
@@ -129,7 +129,6 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 			return;
 		}
 		await rename(partial, output);
-		if (reel.path && reel.path !== output && reel.path.startsWith(lib.reels + '/')) await rm(reel.path, { force: true });
 		const durationS = total / REEL_FPS;
 		set({ status: 'ready', progress: 1, path: output, durationS, error: null, renderedAt: new Date().toISOString() });
 		const seconds = (performance.now() - started) / 1000;

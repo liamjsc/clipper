@@ -148,7 +148,7 @@ export const reels = sqliteTable('reels', {
 
 /**
  * The clips a reel renders, in order, with the padded span each one uses. A snapshot taken when
- * the reel is queued, so a render that restarts cuts the same spans. Re-render takes a new one.
+ * the reel is queued, so a render that restarts cuts the same spans.
  */
 export const reelClips = sqliteTable(
 	'reel_clips',

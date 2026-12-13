@@ -149,7 +149,7 @@
 	async function render() {
 		error = '';
 		sending = true;
-		const res = await fetch(current === null ? '/api/reels' : `/api/reels/${current}`, {
+		const res = await fetch('/api/reels', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ name, ...spec })
@@ -405,12 +405,8 @@
 				<span class="label">Name</span>
 				<input class="field" bind:value={name} placeholder={preview.name} aria-label="Name" title="The reel’s opening title, file name, and YouTube title" />
 			</label>
-			{#if reel}
-				<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Re-render</button>
-				<button class="btn" onclick={startNew}>New reel</button>
-			{:else}
-				<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Render</button>
-			{/if}
+			<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Render</button>
+			{#if reel}<button class="btn" onclick={startNew}>New reel</button>{/if}
 		</div>
 		{#if error}<p class="err">{error}</p>{/if}
 

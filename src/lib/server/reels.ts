@@ -58,11 +58,8 @@ export async function previewReel(spec: ReelSpec) {
 	};
 }
 
-/**
- * Saves a reel (a new one, or `id` again) with `spec`, snapshots the clips and padded spans it
- * renders, and queues it. Re-rendering takes a fresh snapshot from the filter.
- */
-export async function queueReel(name: string, spec: ReelSpec, id?: number): Promise<{ id: number } | { error: string; status: number }> {
+/** Saves a new reel with `spec`, snapshots the clips and padded spans it renders, and queues it. */
+export async function queueReel(name: string, spec: ReelSpec): Promise<{ id: number } | { error: string; status: number }> {
 	const { lines } = reelLines(spec, await reelCandidates());
 	if (lines.length === 0) return { error: 'No clips match this filter.', status: 400 };
 	const values = {
@@ -81,12 +78,9 @@ export async function queueReel(name: string, spec: ReelSpec, id?: number): Prom
 		error: null
 	};
 	return db().transaction((tx) => {
-		let reelId = id;
-		if (reelId === undefined) reelId = tx.insert(reels).values(values).returning({ id: reels.id }).get().id;
-		else if (tx.update(reels).set(values).where(eq(reels.id, reelId)).run().changes === 0) return { error: 'No such reel', status: 404 };
-		tx.delete(reelClips).where(eq(reelClips.reelId, reelId)).run();
+		const reelId = tx.insert(reels).values(values).returning({ id: reels.id }).get().id;
 		tx.insert(reelClips)
-			.values(lines.map((l, position) => ({ reelId: reelId!, clipId: l.clip.id, position, inS: l.inS, outS: l.outS })))
+			.values(lines.map((l, position) => ({ reelId, clipId: l.clip.id, position, inS: l.inS, outS: l.outS })))
 			.run();
 		return { id: reelId };
 	});
