@@ -24,31 +24,30 @@ describe('isNewer', () => {
 });
 
 describe('updateCheck', () => {
-	it('links the dmg for this Mac when a newer version is out', () => {
-		const reply = release('v0.2.0', ['clipper-0.2.0-arm64.dmg', 'clipper-0.2.0-x64.dmg']);
-		expect(updateCheck(reply, '0.1.0', 'x64')).toEqual({
+	it('links the dmg when a newer version is out', () => {
+		expect(updateCheck(release('v0.2.0', ['clipper-0.2.0-universal.dmg']), '0.1.0')).toEqual({
 			kind: 'newer',
 			version: '0.2.0',
-			download: 'https://github.com/liamjsc/clipper/releases/download/v0.2.0/clipper-0.2.0-x64.dmg'
+			download: 'https://github.com/liamjsc/clipper/releases/download/v0.2.0/clipper-0.2.0-universal.dmg'
 		});
 	});
 
-	it('links the release page when it has no dmg for this Mac', () => {
-		expect(updateCheck(release('v0.2.0', ['clipper-0.2.0-arm64.dmg']), '0.1.0', 'x64')).toEqual({
+	it('links the release page when it has no universal dmg', () => {
+		expect(updateCheck(release('v0.2.0', ['clipper-0.2.0-arm64.dmg', 'clipper-0.2.0-x64.dmg']), '0.1.0')).toEqual({
 			kind: 'newer',
 			version: '0.2.0',
 			download: 'https://github.com/liamjsc/clipper/releases/tag/v0.2.0'
 		});
-		expect(updateCheck({ tag_name: 'v0.2.0' }, '0.1.0', 'arm64')).toMatchObject({ download: RELEASES_URL });
+		expect(updateCheck({ tag_name: 'v0.2.0' }, '0.1.0')).toMatchObject({ download: RELEASES_URL });
 	});
 
 	it('says current for the same version or an older release', () => {
-		expect(updateCheck(release('v0.1.0'), '0.1.0', 'arm64')).toEqual({ kind: 'current', version: '0.1.0' });
-		expect(updateCheck(release('v0.1.0'), '0.2.0', 'arm64')).toEqual({ kind: 'current', version: '0.2.0' });
+		expect(updateCheck(release('v0.1.0'), '0.1.0')).toEqual({ kind: 'current', version: '0.1.0' });
+		expect(updateCheck(release('v0.1.0'), '0.2.0')).toEqual({ kind: 'current', version: '0.2.0' });
 	});
 
 	it('fails on a reply with no version', () => {
-		expect(updateCheck({ message: 'Not Found' }, '0.1.0', 'arm64').kind).toBe('failed');
-		expect(updateCheck(null, '0.1.0', 'arm64').kind).toBe('failed');
+		expect(updateCheck({ message: 'Not Found' }, '0.1.0').kind).toBe('failed');
+		expect(updateCheck(null, '0.1.0').kind).toBe('failed');
 	});
 });

@@ -729,9 +729,10 @@ helpers with the app's identity. None of this has been tried yet.
    are artifacts of the run. Running the workflow by hand on a branch builds and checks without
    publishing.
 
-Check for updates in Settings asks GitHub's API for the newest release and links the dmg for this
-Mac. GitHub answers 404 to the app while `liamjsc/clipper` is private, and Settings then says it
-couldn't check, with a link to the releases page.
+Check for updates in Settings asks GitHub's API for the newest release and links its
+`clipper-<version>-universal.dmg`, or the release's page when it has none. `liamjsc/clipper` is
+public, so the API answers without a sign-in. The 0.1.0 app looks for a dmg named for its own
+architecture, which releases from 0.1.1 on don't have, so it links the release's page instead.
 
 ### Checking the app
 

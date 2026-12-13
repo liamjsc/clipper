@@ -36,6 +36,6 @@ export const actions: Actions = {
 		const res = await fetch(LATEST_RELEASE_API, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'clipper' } }).catch(() => null);
 		if (!res) return { update: { kind: 'failed', reason: 'Can’t reach GitHub. Check the internet connection.' } };
 		if (!res.ok) return { update: { kind: 'failed', reason: `GitHub didn’t show the newest release (${res.status}).` } };
-		return { update: updateCheck(await res.json(), version, process.arch) };
+		return { update: updateCheck(await res.json(), version) };
 	}
 };
