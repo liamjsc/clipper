@@ -390,7 +390,7 @@
 						{/if}
 					</li>
 				{:else}
-					<li class="empty soft">{data.total ? 'No clips match. Drop a chip or pick another session.' : 'No clips yet. Open a video in the Library and mark some.'}</li>
+					<li class="empty soft">{data.total ? 'No clips match. Drop a chip or pick another session.' : 'No clips yet. Open a video and mark some.'}</li>
 				{/each}
 			</ol>
 

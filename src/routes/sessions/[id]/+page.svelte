@@ -83,7 +83,7 @@
 <svelte:head><title>{session.name} · clipper</title></svelte:head>
 
 <main class="page">
-	<a class="back soft" href="/">‹ Library</a>
+	<a class="back soft" href="/">‹ Videos</a>
 	<header class="head">
 		<p class="when">{session.name === dateName(session.date) ? 'Session' : dateName(session.date)}{session.gym ? ` · ${session.gym}` : ''}</p>
 		<h1><SessionName id={session.id} name={session.name} /></h1>

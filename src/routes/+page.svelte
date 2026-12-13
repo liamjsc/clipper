@@ -1,89 +1,53 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { browse } from '$lib/browse.svelte';
 	import { firstName } from '$lib/clips';
 	import ImportZone from '$lib/components/ImportZone.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
-	import { sumFacts, VIDEO_STATES } from '$lib/facts';
 	import { Importer } from '$lib/import.svelte';
 	import { ProxyWatch } from '$lib/jobs.svelte';
-	import { count, filtering, matchClips, NO_FILTER, sessionTints, type ClipFilter } from '$lib/library';
-	import { sessionUrl, videoUrl } from '$lib/sessions';
+	import { count, sessionTints } from '$lib/library';
+	import { dateName, sessionUrl, videoUrl } from '$lib/sessions';
 	import { deleteVideo } from '$lib/videos';
 	import { formatClock } from '$lib/timecode';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
-	type Session = PageData['sessions'][number];
-	type Video = Session['videos'][number];
-	type Row = Video & { matched: Video['clips'] };
+	type Video = PageData['sessions'][number]['videos'][number];
 
 	const importer = new Importer(() => invalidateAll());
 	const videos = $derived(data.sessions.flatMap((s) => s.videos));
 	const watch = new ProxyWatch(() => videos);
-	const all = $derived(sumFacts(data.sessions.map((s) => s.facts)));
+	const clips = $derived(data.sessions.reduce((n, s) => n + s.facts.clips, 0));
 	const tints = $derived(sessionTints(data.sessions));
 
-	let filter = $state.raw<ClipFilter>(NO_FILTER);
-	let only = $state<string>('all');
+	/** Sessions whose videos are hidden, kept in this browser across reloads. */
+	const COLLAPSED = 'clipper:collapsed-sessions';
 	let collapsed = $state.raw<ReadonlySet<number>>(new Set());
 	let selectedId = $state<number | null>(null);
 
-	type SortKey = 'recorded' | 'name' | 'duration' | 'clips' | 'untagged' | 'proxy';
-	let sort = $state<{ key: SortKey; dir: 1 | -1 }>({ key: 'recorded', dir: 1 });
-	const SORT: Record<SortKey, (r: Row) => number | string> = {
-		recorded: (r) => r.recordedAt,
-		name: (r) => r.fileName,
-		duration: (r) => r.durationS,
-		clips: (r) => r.matched.length,
-		untagged: (r) => r.facts.untagged,
-		proxy: (r) => VIDEO_STATES.indexOf(r.state)
-	};
-	const COLUMNS: { key: SortKey; label: string; num?: boolean }[] = [
-		{ key: 'name', label: 'Video' },
-		{ key: 'recorded', label: 'Recorded' },
-		{ key: 'duration', label: 'Length', num: true },
-		{ key: 'clips', label: 'Clips', num: true },
-		{ key: 'untagged', label: 'Untagged', num: true },
-		{ key: 'proxy', label: 'Proxy' }
-	];
-
-	function sortBy(key: SortKey) {
-		sort = sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === 'clips' || key === 'untagged' ? -1 : 1 };
-	}
-
-	const groups = $derived(
-		data.sessions
-			.filter((s) => only === 'all' || String(s.id) === only)
-			.map((s) => {
-				const by = SORT[sort.key];
-				const rows: Row[] = s.videos
-					.map((v) => ({ ...v, matched: matchClips(v.clips, filter) }))
-					.filter((r) => !filtering(filter) || r.matched.length > 0)
-					.sort((a, b) => (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0) * sort.dir);
-				return { session: s, rows, matched: rows.reduce((n, r) => n + r.matched.length, 0) };
-			})
-			.filter((g) => !filtering(filter) || g.rows.length > 0)
-	);
-	const visible = $derived(groups.flatMap((g) => (collapsed.has(g.session.id) ? [] : g.rows)));
-	const selected = $derived(visible.find((r) => r.id === selectedId) ?? visible[0] ?? null);
-	const selectedSession = $derived(selected && data.sessions.find((s) => s.id === selected.sessionId));
-
-	function toggle(kind: 'players' | 'actions', id: number) {
-		const next = new Set(filter[kind]);
-		if (next.has(id)) next.delete(id);
-		else next.add(id);
-		filter = { ...filter, [kind]: next, untagged: false };
-	}
+	onMount(() => {
+		try {
+			const ids: unknown = JSON.parse(localStorage.getItem(COLLAPSED) ?? '[]');
+			collapsed = new Set(Array.isArray(ids) ? ids.filter((id) => Number.isInteger(id)) : []);
+		} catch {
+			localStorage.removeItem(COLLAPSED);
+		}
+	});
 
 	function collapse(id: number) {
 		const next = new Set(collapsed);
 		if (next.has(id)) next.delete(id);
 		else next.add(id);
 		collapsed = next;
+		localStorage.setItem(COLLAPSED, JSON.stringify([...next]));
 	}
 
+	const visible = $derived(data.sessions.flatMap((s) => (collapsed.has(s.id) ? [] : s.videos)));
+	const selected = $derived(visible.find((v) => v.id === selectedId) ?? visible[0] ?? null);
+	const selectedSession = $derived(selected && data.sessions.find((s) => s.id === selected.sessionId));
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea, dialog')) return;
@@ -101,33 +65,28 @@
 
 	let deleteError = $state('');
 
-	async function remove(r: Row) {
+	async function remove(v: Video) {
 		deleteError = '';
 		try {
-			if (await deleteVideo(r, r.facts.clips)) await invalidateAll();
+			if (await deleteVideo(v, v.facts.clips)) await invalidateAll();
 		} catch (e) {
 			deleteError = (e as Error).message;
 		}
 	}
 
-	const shown = $derived(visible.length);
-	const shownClips = $derived(groups.reduce((n, g) => n + g.matched, 0));
+	const recorded = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 	const tagText = (t: Video['clips'][number]['tags'][number]) => (t.playerName ? `${t.actionLabel} · ${firstName(t.playerName)}` : t.actionLabel);
 </script>
 
-<svelte:head><title>Library · clipper</title></svelte:head>
+<svelte:head><title>Videos · clipper</title></svelte:head>
 
 <svelte:window {onkeydown} />
 
-<main class="lib">
+<main class="home">
 	<div class="toolbar">
-		<h1>Library</h1>
-		<select class="field" bind:value={only} aria-label="Session">
-			<option value="all">All sessions ({data.sessions.length})</option>
-			{#each data.sessions as s (s.id)}<option value={String(s.id)}>{s.name}</option>{/each}
-		</select>
+		<h1>Videos</h1>
+		{#if videos.length}<span class="faint totals">{count(videos.length, 'video')} · {count(clips, 'clip')}</span>{/if}
 		<span class="spacer"></span>
-		<span class="faint totals mono">{count(videos.length, 'video')} · {count(all.clips, 'clip')} · {count(all.actions.reduce((n, a) => n + a.count, 0), 'tag')} · {count(all.players.length, 'player')}</span>
 		<a class="btn primary import" href="/import">Import videos</a>
 	</div>
 
@@ -140,93 +99,78 @@
 			onaddfolder={() => browse('addFolder')}
 		/>
 	{:else}
-		<div class="filters" role="group" aria-label="Filter clips">
-			<span class="flabel">Players</span>
-			{#each all.players as p (p.id)}
-				<button class="fchip" class:on={filter.players.has(p.id)} onclick={() => toggle('players', p.id)} data-filter-player={p.id}>
-					{firstName(p.label)} <span class="mono">{p.count}</span>
-				</button>
-			{/each}
-			<span class="flabel">Actions</span>
-			{#each all.actions as a (a.id)}
-				<button class="fchip" class:on={filter.actions.has(a.id)} onclick={() => toggle('actions', a.id)} data-filter-action={a.id}>
-					{a.label} <span class="mono">{a.count}</span>
-				</button>
-			{/each}
-			<button class="fchip due" class:on={filter.untagged} onclick={() => (filter = { ...NO_FILTER, untagged: !filter.untagged })} data-filter-untagged>
-				Untagged <span class="mono">{all.untagged}</span>
-			</button>
-			{#if filtering(filter)}<button class="clear" onclick={() => (filter = NO_FILTER)}>Clear</button>{/if}
-		</div>
-
 		{#if deleteError}<p class="banner" role="alert">{deleteError}</p>{/if}
 		{#each data.imported.failed as f (f.fileName)}
 			<p class="banner">Skipped <span class="mono">{f.fileName}</span>: {f.error}</p>
 		{/each}
 
 		<div class="bench">
-			<div class="frame">
+			<div class="list">
 				<table>
 					<thead>
 						<tr>
-							{#each COLUMNS as c (c.key)}
-								<th class:num={c.num} aria-sort={sort.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
-									<button onclick={() => sortBy(c.key)}>{c.label}{#if sort.key === c.key}<span class="arrow">{sort.dir === 1 ? '↑' : '↓'}</span>{/if}</button>
-								</th>
-							{/each}
+							<th>Video</th>
+							<th>Recorded</th>
+							<th class="num">Length</th>
+							<th class="num">Clips</th>
+							<th class="num">Untagged</th>
+							<th>Proxy</th>
 							<th><span class="sr">Delete</span></th>
 						</tr>
 					</thead>
-					{#each groups as g (g.session.id)}
-						{@const s = g.session}
+					{#each data.sessions as s (s.id)}
 						{@const shut = collapsed.has(s.id)}
-						<tbody data-session={s.id} style:--tint="var(--day-{tints.get(s.id)})">
+						{@const date = dateName(s.date)}
+						<tbody data-session={s.id} class:shut style:--tint="var(--day-{tints.get(s.id)})">
 							<tr class="group">
-								<td colspan="2">
-									<div class="gcell">
-										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} {s.name}" onclick={() => collapse(s.id)}>{shut ? '▸' : '▾'}</button>
-										<a class="gname" href={sessionUrl(s.id)}>{s.name}</a>
-										{#if s.gym}<span class="soft">{s.gym}</span>{/if}
-										<span class="faint">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
-										{#if s.facts.clips}<a class="btn small ghl" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>{/if}
+								<td colspan="7">
+									<div class="ghead">
+										<button class="caret" aria-expanded={!shut} aria-label="{shut ? 'Show' : 'Hide'} the videos of {date}" onclick={() => collapse(s.id)}>
+											<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"
+												><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg
+											>
+										</button>
+										<h2>
+											<a class="gdate" href={sessionUrl(s.id)}>{date}</a>
+											{#if s.gym}<span class="ggym">· {s.gym}</span>{/if}
+											{#if s.name !== date}<span class="gname">· {s.name}</span>{/if}
+										</h2>
+										<span class="gcount">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
+										<span class="spacer"></span>
+										{#if s.facts.clips}<a class="btn small" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>{/if}
 									</div>
 								</td>
-								<td class="num mono">{formatClock(s.durationS)}</td>
-								<td class="num mono green">{filtering(filter) ? `${g.matched}/${s.facts.clips}` : s.facts.clips}</td>
-								<td class="num mono" class:due={s.facts.untagged > 0}>{s.facts.untagged}</td>
-								<td class="mono faint">{s.states.ready}/{s.videos.length} ready</td>
-								<td></td>
 							</tr>
 							{#if !shut}
-								{#each g.rows as r (r.id)}
+								{#each s.videos as v (v.id)}
 									<tr
 										class="row"
-										class:on={selected?.id === r.id}
-										data-row={r.id}
-										onclick={() => (selectedId = r.id)}
-										ondblclick={() => r.state === 'ready' && goto(videoUrl(r.fileName))}
+										class:on={selected?.id === v.id}
+										data-row={v.id}
+										onclick={() => (selectedId = v.id)}
+										ondblclick={() => v.state === 'ready' && goto(videoUrl(v.fileName))}
 									>
 										<td>
 											<div class="video">
-												<Thumb id={r.id} sprite={r.sprite} height={27} dim={r.state !== 'ready'} />
-												<span class="mono">{r.fileName}</span>
+												<Thumb id={v.id} sprite={v.sprite} height={27} dim={v.state !== 'ready'} />
+												<span class="mono">{v.fileName}</span>
 											</div>
 										</td>
-										<td class="mono faint">{new Date(r.recordedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</td>
-										<td class="num mono">{formatClock(r.durationS)}</td>
-										<td class="num mono" class:green={r.matched.length > 0}>{filtering(filter) ? `${r.matched.length}/${r.facts.clips}` : r.facts.clips}</td>
-										<td class="num mono" class:due={r.facts.untagged > 0}>{r.facts.untagged}</td>
-										<td class="proxy {r.state}">
-											{#if r.state === 'encoding'}{watch.percent(r.id)}%{:else}{r.state}{/if}
+										<td class="mono faint">{recorded(v.recordedAt)}</td>
+										<td class="num mono">{formatClock(v.durationS)}</td>
+										<td class="num mono" class:green={v.facts.clips > 0}>{v.facts.clips}</td>
+										<td class="num mono" class:due={v.facts.untagged > 0}>{v.facts.untagged}</td>
+										<td class="proxy {v.state}">
+											{#if v.state === 'encoding'}{watch.percent(v.id)}%{:else}{v.state}{/if}
 										</td>
 										<td class="del">
 											<button
 												class="btn small danger"
-												aria-label="Delete {r.fileName}"
-												data-delete={r.id}
+												aria-label="Delete {v.fileName}"
+												data-delete={v.id}
 												onclick={(e) => {
 													e.stopPropagation();
-													void remove(r);
+													void remove(v);
 												}}
 												ondblclick={(e) => e.stopPropagation()}>Delete</button
 											>
@@ -237,18 +181,15 @@
 						</tbody>
 					{/each}
 				</table>
-				<p class="foot faint">
-					Showing {count(shown, 'video')} and {count(shownClips, 'clip')}{filtering(filter) ? ' that match' : ''}. ↑ ↓ move, Enter opens, double-click opens.
-				</p>
+				<p class="foot faint">↑ ↓ move, Enter or double-click opens.</p>
 			</div>
 
 			<aside class="inspector" data-testid="inspector">
 				{#if selected && selectedSession}
-					{@const list = matchClips(selected.clips, filter)}
 					<Thumb id={selected.id} sprite={selected.sprite} height={186} dim={selected.state !== 'ready'} />
 					<div class="ihead">
-						<p class="mono iname">{selected.fileName}</p>
-						<p class="faint">{selectedSession.name} · {formatClock(selected.durationS)}</p>
+						<a class="mono iname" href={videoUrl(selected.fileName)}>{selected.fileName}</a>
+						<p class="faint">{[dateName(selectedSession.date), selectedSession.gym].filter(Boolean).join(' · ')} · {formatClock(selected.durationS)}</p>
 					</div>
 					{#if selected.state === 'ready'}
 						<a class="btn primary open" href={videoUrl(selected.fileName)}>Open in editor</a>
@@ -256,11 +197,11 @@
 						<p class="soft">The editor opens once its proxy is ready ({selected.state}).</p>
 					{/if}
 					<h2>
-						{filtering(filter) ? `${list.length} of ${count(selected.clips.length, 'clip')}` : count(selected.clips.length, 'clip')}
-						{#if selected.facts.untagged && !filter.untagged}<span class="due">· {selected.facts.untagged} untagged</span>{/if}
+						{count(selected.clips.length, 'clip')}
+						{#if selected.facts.untagged}<span class="due">· {selected.facts.untagged} untagged</span>{/if}
 					</h2>
 					<ol class="iclips">
-						{#each list as c (c.id)}
+						{#each selected.clips as c (c.id)}
 							<li>
 								<a href={videoUrl(selected.fileName, c.id)} data-clip={c.id}>
 									<span class="n mono">{c.n}</span>
@@ -272,11 +213,11 @@
 								{/if}
 							</li>
 						{:else}
-							<li class="faint none">{selected.clips.length ? 'No clips match the filter.' : 'No clips yet. Open it in the editor and press I and O to mark one.'}</li>
+							<li class="faint none">No clips yet. Open it in the editor and press I and O to mark one.</li>
 						{/each}
 					</ol>
 				{:else}
-					<p class="faint">No video matches the filter.</p>
+					<p class="faint">Open a day to see its videos.</p>
 				{/if}
 			</aside>
 		</div>
@@ -284,79 +225,57 @@
 </main>
 
 <style>
-	.lib { padding: 16px 20px 40px; display: grid; gap: 12px; font-size: 13px; }
-	.toolbar { display: flex; align-items: center; gap: 14px; }
+	.home { padding: 16px 20px 40px; display: grid; gap: 14px; font-size: 13px; }
+	.toolbar { display: flex; align-items: baseline; gap: 14px; }
 	h1 { font-size: 18px; }
-	.toolbar select { height: 30px; min-width: 240px; }
+	.totals { font-size: 13px; }
 	.spacer { flex: 1; }
-	.totals { font-size: 12px; }
-	.import { height: 36px; padding: 0 18px; font-size: 14px; }
+	.import { align-self: center; height: 36px; padding: 0 18px; font-size: 14px; }
 
-	.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-	.flabel { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-faint); margin: 0 2px 0 10px; }
-	.flabel:first-child { margin-left: 0; }
-	.fchip {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		height: 26px;
-		padding: 0 10px;
-		border: 1px solid var(--line-strong);
-		border-radius: 13px;
-		background: var(--surface);
-		cursor: pointer;
-	}
-	.fchip .mono { color: var(--ink-faint); font-size: 11px; }
-	.fchip:hover { border-color: var(--ink-faint); }
-	.fchip.on { border-color: var(--clip); background: var(--clip-soft); color: var(--ink); }
-	.fchip.on .mono { color: var(--clip); }
-	.fchip.due.on { border-color: var(--accent); background: var(--accent-soft); }
-	.fchip.due.on .mono { color: var(--accent); }
-	.clear { border: none; background: none; color: var(--ink-soft); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-
-	.bench { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
-	.frame { min-width: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+	.bench { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+	.list { min-width: 0; overflow-x: auto; }
 	table { width: 100%; border-collapse: collapse; }
 	th {
 		position: sticky;
 		top: 0;
 		z-index: 1;
-		padding: 0;
-		background: var(--raised);
-		border-bottom: 1px solid var(--line-strong);
-		text-align: left;
-	}
-	th button {
-		width: 100%;
-		padding: 8px 10px;
-		border: none;
-		background: none;
+		padding: 6px 10px;
+		background: var(--bg);
+		border-bottom: 1px solid var(--line);
 		font-size: 11px;
 		font-weight: 600;
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
-		text-align: inherit;
-		color: var(--ink-soft);
-		cursor: pointer;
+		text-align: left;
+		color: var(--ink-faint);
 	}
-	th button:hover { color: var(--ink); }
 	th.num { text-align: right; }
-	.arrow { margin-left: 4px; color: var(--accent); }
 	td { padding: 0 10px; height: 38px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 	td.num { text-align: right; }
-	tbody td { background: color-mix(in srgb, var(--tint) 7%, var(--surface)); }
-	tbody td:first-child { box-shadow: inset 3px 0 0 var(--tint); }
-	.group td { height: 44px; background: color-mix(in srgb, var(--tint) 16%, var(--surface)); border-top: 2px solid var(--bg); border-bottom-color: var(--line-strong); }
-	.gcell { display: flex; align-items: center; gap: 10px; }
-	.caret { width: 18px; border: none; background: none; color: var(--ink-soft); cursor: pointer; padding: 0; }
-	.gname { font-weight: 600; text-decoration: none; }
-	.gname:hover { color: var(--accent); }
-	.ghl { margin-left: 4px; }
+
+	.group td { height: auto; padding: 26px 10px 10px 0; border-bottom: 2px solid var(--tint); }
+	tbody:first-of-type .group td { padding-top: 14px; }
+	.shut .group td { border-bottom-color: var(--line); }
+	.ghead { display: flex; align-items: baseline; gap: 12px; }
+	.caret { width: 22px; height: 22px; flex: none; align-self: center; border: none; border-radius: var(--radius-sm); background: none; color: var(--ink-soft); cursor: pointer; padding: 0; }
+	.caret:hover { color: var(--ink); background: var(--raised); }
+	.caret svg { margin: auto; transition: transform 0.15s; }
+	.shut .caret svg { transform: rotate(-90deg); }
+	.ghead h2 { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; }
+	.gdate { text-decoration: none; }
+	.gdate:hover { color: var(--accent); }
+	.ggym { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
+	.gname { font-size: 15px; font-weight: 400; color: var(--ink-faint); }
+	.gcount { font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
+	.ghead .btn { align-self: center; }
+
+	.row td { background: var(--surface); }
+	.row td:first-child { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--tint) 55%, transparent); }
 	.row { cursor: default; }
-	.row:hover td { background: color-mix(in srgb, var(--tint) 13%, var(--raised)); }
+	.row:hover td { background: var(--raised); }
 	.row.on td { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 	.row.on td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-	.video { display: flex; align-items: center; gap: 10px; padding-left: 28px; }
+	.video { display: flex; align-items: center; gap: 10px; padding-left: 22px; }
 	.video :global(.thumb) { border-radius: 2px; }
 	.green { color: var(--clip); }
 	.due { color: var(--accent); }
@@ -365,10 +284,10 @@
 	.proxy.failed, .proxy.missing { color: var(--danger); }
 	.proxy.encoding { color: var(--accent); }
 	.del { width: 1%; text-align: right; }
-	.del .btn { opacity: 0.35; }
+	.del .btn { opacity: 0; }
 	.row:hover .del .btn, .del .btn:focus-visible { opacity: 1; }
 	.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-	.foot { padding: 8px 10px; font-size: 12px; }
+	.foot { padding: 10px 10px 0; font-size: 12px; }
 
 	.inspector {
 		position: sticky;
@@ -384,7 +303,8 @@
 	}
 	.inspector :global(.thumb) { border-radius: 4px; }
 	.ihead { display: grid; gap: 2px; }
-	.iname { font-size: 14px; }
+	.iname { font-size: 14px; text-decoration: none; }
+	.iname:hover { color: var(--accent); }
 	.open { justify-content: center; }
 	.inspector h2 { font-size: 13px; margin-top: 4px; }
 	.iclips { display: grid; gap: 2px; }

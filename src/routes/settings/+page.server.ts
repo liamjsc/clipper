@@ -15,7 +15,7 @@ export const load: PageServerLoad = async () => {
 		pinned: PINNED,
 		folders: [
 			{ key: 'proxy', path: lib.proxy, what: 'Small copies of each video for smooth scrubbing. clipper makes them again if they go.' },
-			{ key: 'thumbs', path: lib.thumbs, what: 'The frame strips on the timeline and the Library’s thumbnails. Made again if they go.' },
+			{ key: 'thumbs', path: lib.thumbs, what: 'The frame strips on the timeline and the videos’ thumbnails. Made again if they go.' },
 			{ key: 'clips', path: lib.clips, what: 'Exported clips, one folder per session.' },
 			{ key: 'reels', path: lib.reels, what: 'Rendered highlight videos.' }
 		],

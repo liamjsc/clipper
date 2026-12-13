@@ -739,15 +739,15 @@
 					<p>This file is missing, and it has no scrubbing proxy.</p>
 					<p class="soft">
 						{#if source.missing === 'removed'}
-							Add its folder or the file back on the <a href="/">Library</a> page.
+							Add its folder or the file back under Footage on the <a href="/import">Import</a> page.
 						{:else}
-							Put it back at <span class="mono">{source.path}</span>, then open the <a href="/">Library</a> page.
+							Put it back at <span class="mono">{source.path}</span>, then open the <a href="/">Videos</a> page.
 						{/if}
 						clipper rebuilds the proxy then. Its clips are kept.
 					</p>
 				{:else}
 					<p>The scrubbing proxy for this file is {source.proxyStatus}.</p>
-					<p class="soft">Progress shows on the <a href="/">Library</a> page.</p>
+					<p class="soft">Progress shows on the <a href="/">Videos</a> page.</p>
 				{/if}
 			</div>
 		{/if}

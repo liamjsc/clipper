@@ -26,7 +26,7 @@
 <svelte:head><title>Import videos · clipper</title></svelte:head>
 
 <main class="imp">
-	<a class="back soft" href="/">‹ Library</a>
+	<a class="back soft" href="/">‹ Videos</a>
 	<header>
 		<h1>Import videos</h1>
 		<p class="soft">clipper copies the videos into its library, so a camera’s SD card is safe to eject once they’re in.</p>
@@ -51,7 +51,7 @@
 							<li>{count(s.videos, 'video')} added to <a href={sessionUrl(id)}>{s.name}</a></li>
 						{/each}
 					</ul>
-					<p class="soft">Each one gets a scrubbing proxy in the background. <a href="/">Back to the Library</a></p>
+					<p class="soft">Each one gets a scrubbing proxy in the background. <a href="/">Back to Videos</a></p>
 				{:else}
 					<p class="faint">The sessions they went to show here.</p>
 				{/if}
