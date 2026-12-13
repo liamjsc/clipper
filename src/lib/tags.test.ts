@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IDLE, scoreFlow, tagInput, tagLabel, type TagStep } from './tags.ts';
+import { IDLE, rankPlayers, scoreFlow, tagInput, tagLabel, type TagStep } from './tags.ts';
 
 describe('tagLabel', () => {
 	it('reads like the chip', () => {
@@ -123,5 +123,46 @@ describe('assist and score', () => {
 	it('finds Assist and Score by label', () => {
 		expect(scoreFlow([{ id: 1, label: 'Score' }, { id: 2, label: 'assist' }])).toEqual(FLOW);
 		expect(scoreFlow([{ id: 1, label: 'Score' }])).toBeNull();
+	});
+});
+
+describe('rankPlayers', () => {
+	const LINH = { id: 14, name: 'Linh' };
+	const BRIAN = { id: 13, name: 'Brian' };
+	const DAN = { id: 10, name: 'dan thompson' };
+	const ABE = { id: 30, name: 'Abe Brown' };
+	const ABRAM = { id: 31, name: 'Abram' };
+	const DAVE = { id: 32, name: 'Dave' };
+	const players = [LINH, BRIAN, DAN, ABE, ABRAM, DAVE];
+	const names = (query: string, recent: number[] = []) => rankPlayers(query, players, recent).map((p) => p.name);
+
+	it('ranks the first name, then the last name, then anywhere, whatever the recency', () => {
+		expect(names('br', [ABRAM.id, ABE.id, BRIAN.id])).toEqual(['Brian', 'Abe Brown', 'Abram']);
+	});
+
+	it('breaks ties by recency, then by name', () => {
+		expect(names('d')).toEqual(['dan thompson', 'Dave']);
+		expect(names('d', [DAVE.id])).toEqual(['Dave', 'dan thompson']);
+		expect(names('a', [ABRAM.id])).toEqual(['Abram', 'Abe Brown', 'Brian', 'dan thompson', 'Dave']);
+	});
+
+	it('lists everyone for an empty query, recently tagged first and the rest by name', () => {
+		expect(names('  ', [LINH.id, DAN.id])).toEqual(['Linh', 'dan thompson', 'Abe Brown', 'Abram', 'Brian', 'Dave']);
+	});
+
+	it('matches whatever the case, and a typed space against the whole name', () => {
+		expect(names('LI')).toEqual(['Linh']);
+		expect(names('dan t')).toEqual(['dan thompson']);
+		expect(names('th')).toEqual(['dan thompson']);
+	});
+
+	it('matches a player with no last name by first name or anywhere, never as a last name', () => {
+		expect(names('linh')).toEqual(['Linh']);
+		expect(names('nh')).toEqual(['Linh']);
+		expect(rankPlayers('in', [LINH, { id: 40, name: 'Al Inman' }], [LINH.id]).map((p) => p.name)).toEqual(['Al Inman', 'Linh']);
+	});
+
+	it('matches nobody for a name nobody has', () => {
+		expect(names('zed')).toEqual([]);
 	});
 });

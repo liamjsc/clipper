@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import type { SpriteIndex } from '$lib/ffmpeg';
 import { actions, db, players, sessions, sources as sourcesTable } from '$lib/server/db/index';
 import { pump } from '$lib/server/jobs';
-import { sessionClips, sessionSources } from '$lib/server/queries';
+import { recentPlayerIds, sessionClips, sessionSources } from '$lib/server/queries';
 import { sessionName } from '$lib/sessions';
 import type { PageServerLoad } from './$types';
 
@@ -43,6 +43,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		sprite,
 		clips: sessionClips(session.id, sources.map((s) => s.id)),
 		players: db().select().from(players).all(),
+		recent: recentPlayerIds(),
 		actions: db().select().from(actions).orderBy(asc(actions.sort), asc(actions.id)).all()
 	};
 };

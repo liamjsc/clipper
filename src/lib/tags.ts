@@ -79,3 +79,26 @@ export function tagInput(step: TagStep, input: TagInput, target: number | null, 
 			return { next: { kind: step.scorer ? 'scorer' : 'player', pending }, write: null };
 	}
 }
+
+/**
+ * The players a typed name matches, best first: names that start with it (the first name, or the
+ * whole name when it has a space), then names with a later word that starts with it (the last
+ * name), then names that hold it anywhere. Within each group, players in `recentIds` (most recently
+ * tagged first) come first, then the rest by name. An empty query matches everyone.
+ */
+export function rankPlayers<P extends { id: number; name: string }>(query: string, players: readonly P[], recentIds: readonly number[]): P[] {
+	const typed = query.trim().toLowerCase();
+	const recency = new Map(recentIds.map((id, i) => [id, i]));
+	const rank = (id: number) => recency.get(id) ?? recentIds.length;
+	const group = (name: string) => {
+		const full = name.trim().toLowerCase();
+		if (full.startsWith(typed)) return 0;
+		if (full.split(/\s+/).slice(1).some((word) => word.startsWith(typed))) return 1;
+		return full.includes(typed) ? 2 : null;
+	};
+	return players
+		.map((player) => ({ player, group: group(player.name) }))
+		.filter((m): m is { player: P; group: number } => m.group !== null)
+		.sort((a, b) => a.group - b.group || rank(a.player.id) - rank(b.player.id) || a.player.name.localeCompare(b.player.name))
+		.map((m) => m.player);
+}

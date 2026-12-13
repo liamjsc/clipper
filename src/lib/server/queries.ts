@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, desc, eq, inArray, isNotNull, max } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
 import { sortClips } from '../clips.ts';
 import type { SpriteIndex } from '../ffmpeg.ts';
@@ -35,6 +35,21 @@ export function sessionClips(sessionId: number, sourceOrder: number[]): ClipView
 		...c,
 		tags: tags.filter((t) => t.tag.clipId === c.id).map((t) => ({ ...t.tag, actionLabel: t.actionLabel, playerName: t.playerName }))
 	}));
+}
+
+/**
+ * Every player who has a tag in the library, most recently tagged first. Tag ids only grow, so the
+ * newest tag is the one with the highest id.
+ */
+export function recentPlayerIds(): number[] {
+	return db()
+		.select({ playerId: clipTags.playerId })
+		.from(clipTags)
+		.where(isNotNull(clipTags.playerId))
+		.groupBy(clipTags.playerId)
+		.orderBy(desc(max(clipTags.id)))
+		.all()
+		.map((r) => r.playerId!);
 }
 
 /** The sprite index of a source whose proxy is ready. Its first tile is the source's thumbnail. */
