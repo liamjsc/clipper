@@ -43,8 +43,8 @@ export type ReelSpec = {
 
 export const DEFAULT_SPEC: ReelSpec = {
 	filter: ALL_CLIPS,
-	padBeforeS: 1.5,
-	padAfterS: 1.5,
+	padBeforeS: 1,
+	padAfterS: 0.5,
 	order: 'time',
 	audio: 'original',
 	titleS: 2,

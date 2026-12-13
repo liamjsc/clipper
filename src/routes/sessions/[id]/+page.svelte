@@ -195,7 +195,7 @@
 					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select {names.get(clip.id)}" />
 					<span class="n mono">{numbers.get(clip.id)}</span>
 					<a class="name" href={videoUrl(v.fileName, clip.id)}>{names.get(clip.id)}</a>
-					<span class="faint mono">{v.fileName} {formatTimecode(toFrame(clip.inS, v.fps), v.fps)} → {formatTimecode(toFrame(clip.outS, v.fps), v.fps)}</span>
+					<span class="faint mono"><a class="file-link" href={videoUrl(v.fileName, clip.id)}>{v.fileName}</a> {formatTimecode(toFrame(clip.inS, v.fps), v.fps)} → {formatTimecode(toFrame(clip.outS, v.fps), v.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
 					<span class="chips">
 						{#each clip.tags as tag (tag.id)}<span class="chip">{tagLabel(tag)}</span>{/each}

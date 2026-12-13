@@ -122,7 +122,7 @@ describe('orderClips', () => {
 
 describe('reelLines', () => {
 	it('drops removed clips, lists them apart, and pads the rest in order', () => {
-		const spec = { ...DEFAULT_SPEC, filter: { ...ALL_CLIPS, sessionIds: [1], excludeClipIds: [4] } };
+		const spec = { ...DEFAULT_SPEC, padBeforeS: 1.5, padAfterS: 1.5, filter: { ...ALL_CLIPS, sessionIds: [1], excludeClipIds: [4] } };
 		const { lines, removed } = reelLines(spec, clips);
 		expect(lines.map((l) => [l.clip.id, l.inS, l.outS])).toEqual([
 			[3, 262.095, 270.036],
@@ -211,8 +211,9 @@ describe('reelFileName', () => {
 });
 
 describe('parseReelSpec', () => {
-	it('fills in the defaults', () => {
+	it('fills in the defaults: 1 s of padding before each clip and 0.5 s after', () => {
 		expect(parseReelSpec({})).toEqual(DEFAULT_SPEC);
+		expect(DEFAULT_SPEC).toMatchObject({ padBeforeS: 1, padAfterS: 0.5 });
 	});
 
 	it('reads a full spec', () => {

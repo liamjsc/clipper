@@ -122,6 +122,15 @@ kbd {
 	white-space: nowrap;
 }
 
+/* A clip's video file, linked to the editor with that clip selected (videoUrl). */
+.file-link {
+	color: var(--ink-soft);
+	text-decoration: underline;
+	text-decoration-color: var(--line-strong);
+	text-underline-offset: 3px;
+}
+.file-link:hover { color: var(--accent); text-decoration-color: currentColor; }
+
 .banner {
 	padding: 10px 14px;
 	border: 1px solid var(--danger);

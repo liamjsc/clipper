@@ -8,6 +8,7 @@
 	import { count } from '$lib/library';
 	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
 	import type { LiveReel } from '$lib/server/reels';
+	import { videoUrl } from '$lib/sessions';
 	import { formatTimecode, toFrame } from '$lib/timecode';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 
@@ -378,7 +379,7 @@
 							</button>
 							<span class="text">
 								<span class="name">{l.clip.name}</span>
-								<span class="faint mono small">{l.clip.sessionName} · {l.clip.fileName} {span(l)}</span>
+								<span class="faint mono small">{l.clip.sessionName} · <a class="file-link" href={videoUrl(l.clip.fileName, l.clip.id)}>{l.clip.fileName}</a> {span(l)}</span>
 							</span>
 							<span class="mono len">{(l.outS - l.inS).toFixed(1)} s</span>
 							<button class="x" title="Leave this clip out of this reel" aria-label="Remove {l.clip.name}" onclick={() => spec.filter.excludeClipIds.push(l.clip.id)}>×</button>
