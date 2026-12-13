@@ -3,18 +3,13 @@
 clipper is an app for cutting basketball videos into clips and highlight reels. Installing it takes
 about five minutes. You need a Mac with macOS 13 Ventura or later. You won't need Terminal.
 
-## 1. Get the right file
+## 1. Get the file
 
-There are two files, one for each kind of Mac. To see which kind you have, click the Apple menu
-in the top-left corner of the screen and choose **About This Mac**.
+There is one file, and it works on every Mac. Its name ends in **universal.dmg**, such as
+`clipper-0.1.1-universal.dmg`.
 
-- If it shows **Chip** and something like **Apple M1** or **Apple M3**, you need the file ending in
-  **arm64.dmg**, such as `clipper-0.1.0-arm64.dmg`.
-- If it shows **Processor** and the word **Intel**, you need the file ending in **x64.dmg**.
-
-Liam sends you the file, or a link to it. If your GitHub account has access to clipper, you can
-also download it yourself from the
-[releases page](https://github.com/liamjsc/clipper/releases). It usually lands in your
+Liam sends you the file, or a link to it. You can also download it yourself from the
+[clipper releases page](https://github.com/liamjsc/clipper/releases). It usually lands in your
 **Downloads** folder.
 
 ## 2. Put clipper in Applications
@@ -67,8 +62,9 @@ Closing clipper's window quits clipper, so leave it open until every imported vi
 
 1. In clipper, click **Settings** and scroll to **Updates** at the bottom. It shows the version
    you have.
-2. Click **Check for updates**. If it says a newer version is out, click **Download it**. If it
-   can't check, ask Liam for the new file.
+2. Click **Check for updates**. If it says a newer version is out, click **Download it**. If a
+   web page opens instead of a download, click the file ending in **universal.dmg** under
+   **Assets**. If clipper can't check, ask Liam for the new file.
 3. Quit clipper by closing its window.
 4. Do step 2 of this guide with the new file. When Finder says an item named "clipper" already
    exists, click **Replace**.
