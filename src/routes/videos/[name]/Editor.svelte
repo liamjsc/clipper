@@ -75,6 +75,8 @@
 	});
 	/** This video's clips, the only ones the panel and the timeline show. */
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
+	/** The selected clip, whose controls stay pinned under the clip list. */
+	const focused = $derived(selected === null ? undefined : data.clips.find((c) => c.id === selected));
 	const bars = $derived.by(() => {
 		const lanes = assignLanes(here);
 		return here.map((c) => ({
@@ -163,7 +165,7 @@
 		player.press(key);
 	}
 
-	/** Keeps the selected clip's row, which holds the tag palette, in view in the clip panel. */
+	/** Keeps the selected clip's row in view in the clip list. */
 	$effect(() => {
 		if (selected === null) return;
 		panel?.querySelector(`[data-clip-row="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -753,8 +755,57 @@
 		{/if}
 	</section>
 
-	{#snippet tagbox()}
-		<div class="tagbox" data-testid="tagbox">
+	<aside class="panel" bind:this={panel}>
+		<h2>Clips <span class="faint">{here.length}</span></h2>
+		<ol class="clips" data-testid="clip-list">
+			{#each here as clip (clip.id)}
+				{@const n = numberOf(clip.id)}
+				<li class="clip" class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
+					<button class="play" aria-label="Play clip {n}" onmousedown={(e) => e.preventDefault()} onclick={() => loop(clip)}>▶</button>
+					<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : loop(clip))}>
+						<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
+						<span class="meta">
+							<span class="n mono">{n}</span>
+							<span class="mono">{formatTimecode(toFrame(clip.inS, fps), fps)}</span>
+							<span>{(clip.outS - clip.inS).toFixed(1)}s</span>
+							{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
+						</span>
+					</button>
+				</li>
+			{:else}
+				<li class="empty soft">No clips yet. Mark an in and an out, then press Enter.</li>
+			{/each}
+		</ol>
+		<div class="focus" class:selected={focused !== undefined} class:editing={editing !== null} data-testid="tagbox">
+			{#if focused}
+				{@const n = numberOf(focused.id)}
+				<div class="fhead" data-testid="focus" data-clip={focused.id}>
+					<span class="n mono">{n}</span>
+					<span class="name" data-testid="focus-name">{names.get(focused.id)}</span>
+				</div>
+				<div class="fmeta">
+					<span class="mono">{formatTimecode(toFrame(focused.inS, fps), fps)}</span>
+					<span>{(focused.outS - focused.inS).toFixed(1)}s</span>
+					<span class="spacer"></span>
+					{#if editing === null}
+						<button class="btn small" aria-label="Edit clip {n}" onmousedown={(e) => e.preventDefault()} onclick={edit}>Edit · <kbd>E</kbd></button>
+						<button class="btn small done" data-testid="done" onmousedown={(e) => e.preventDefault()} onclick={deselect}>Done · <kbd>Esc</kbd></button>
+					{/if}
+				</div>
+				{#if focused.tags.length || pending?.clipId === focused.id}
+					<div class="chips">
+						{#each focused.tags as tag (tag.id)}
+							<span class="chip small">
+								{tagLabel(tag)}
+								<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
+							</span>
+						{/each}
+						{#if pending?.clipId === focused.id}
+							<span class="chip small pending" title="Not saved until you pick a player or press Esc">{pendingAction?.label} ·&nbsp;?</span>
+						{/if}
+					</div>
+				{/if}
+			{/if}
 			<div class="statusline">
 				<p class="status {status.tone}" data-testid="status">{status.text}</p>
 				{#if saved}<span class="saved" data-testid="saved">✓ Saved</span>{/if}
@@ -799,58 +850,6 @@
 				</div>
 			</div>
 		</div>
-	{/snippet}
-
-	<aside class="panel" bind:this={panel}>
-		<h2>Clips <span class="faint">{here.length}</span></h2>
-		{#if selected === null}{@render tagbox()}{/if}
-		<ol class="clips">
-			{#each here as clip (clip.id)}
-				{@const n = numberOf(clip.id)}
-				<li class="clip" class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
-					<div class="row">
-						<button class="play" aria-label="Play clip {n}" onmousedown={(e) => e.preventDefault()} onclick={() => loop(clip)}>▶</button>
-						<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : loop(clip))}>
-							<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
-							<span class="meta">
-								<span class="n mono">{n}</span>
-								<span class="mono">{formatTimecode(toFrame(clip.inS, fps), fps)}</span>
-								<span>{(clip.outS - clip.inS).toFixed(1)}s</span>
-								{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
-							</span>
-						</button>
-						<button
-							class="btn small edit"
-							aria-label="Edit clip {n}"
-							onmousedown={(e) => e.preventDefault()}
-							onclick={() => {
-								select(clip);
-								edit();
-							}}>Edit</button
-						>
-						{#if clip.id === selected && editing === null}
-							<button class="btn small done" data-testid="done" onmousedown={(e) => e.preventDefault()} onclick={deselect}>Done · <kbd>Esc</kbd></button>
-						{/if}
-					</div>
-					{#if clip.tags.length || pending?.clipId === clip.id}
-						<div class="chips">
-							{#each clip.tags as tag (tag.id)}
-								<span class="chip small">
-									{tagLabel(tag)}
-									<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
-								</span>
-							{/each}
-							{#if pending?.clipId === clip.id}
-								<span class="chip small pending" title="Not saved until you pick a player or press Esc">{pendingAction?.label} ·&nbsp;?</span>
-							{/if}
-						</div>
-					{/if}
-					{#if clip.id === selected}{@render tagbox()}{/if}
-				</li>
-			{:else}
-				<li class="empty soft">No clips yet. Mark an in and an out, then press Enter.</li>
-			{/each}
-		</ol>
 	</aside>
 </div>
 
@@ -929,16 +928,31 @@
 	.keys dt { color: var(--ink-faint); line-height: 20px; }
 	.keys dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; line-height: 20px; }
 	.keys kbd { margin-right: 2px; }
-	.tagbox {
+	.panel {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		border-left: 1px solid var(--line);
+		background: var(--surface);
+		padding: 12px 12px 0;
+	}
+	h2 { flex: none; font-size: 14px; margin: 4px 0 8px; }
+	.focus {
+		flex: none;
 		display: grid;
 		gap: 8px;
-		margin: 2px 6px 6px;
+		margin-bottom: 12px;
 		padding: 8px;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-sm);
-		background: var(--surface);
+		background: var(--bg);
 	}
-	.panel > .tagbox { margin: 0 0 10px; }
+	.focus.selected { border-color: var(--clip); border-left: 3px solid var(--clip); }
+	.focus.editing { border-color: var(--mark); }
+	.fhead { display: flex; align-items: baseline; gap: 8px; }
+	.fmeta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-faint); }
+	.fmeta .btn kbd { min-width: 0; padding: 0 3px; line-height: 14px; }
+	.done { border-color: var(--clip); }
 	.statusline { display: flex; align-items: baseline; gap: 10px; }
 	.saved, .row-saved { color: var(--ok); white-space: nowrap; }
 	.saved { font-size: 12px; }
@@ -946,15 +960,21 @@
 	.status.hint { color: var(--ink-faint); }
 	.status.error { color: var(--danger); }
 	.waiting { margin: auto; text-align: center; }
-	.panel {
-		border-left: 1px solid var(--line);
-		background: var(--surface);
+	.clips {
+		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
-		padding: 12px;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-content: start;
+		gap: 4px;
+		padding-bottom: 8px;
 	}
-	h2 { font-size: 14px; margin: 4px 0 8px; }
-	.clips { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 	.clip {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px;
 		border: 1px solid var(--line);
 		border-left: 3px solid var(--line-strong);
 		border-radius: var(--radius-sm);
@@ -962,25 +982,19 @@
 	}
 	.clip.selected { border-color: var(--clip); border-left-color: var(--clip); background: var(--clip-soft); }
 	.clip.editing { border-color: var(--mark); border-left-color: var(--mark); }
-	.edit { visibility: hidden; }
-	.clip:hover .edit, .clip.selected .edit { visibility: visible; }
-	.clip.editing .edit { visibility: hidden; }
-	.done { border-color: var(--clip); }
-	.done kbd { min-width: 0; padding: 0 3px; line-height: 14px; }
-	.row { display: flex; align-items: center; gap: 6px; padding: 6px 6px 4px; }
 	.play, .pick, .x {
 		border: none;
 		background: none;
 		padding: 0;
 		cursor: pointer;
 	}
-	.play { width: 22px; height: 22px; border-radius: 4px; color: var(--clip); }
+	.play { width: 22px; height: 22px; flex: none; border-radius: 4px; color: var(--clip); }
 	.play:hover { background: var(--line); }
 	.pick { display: grid; gap: 1px; flex: 1; min-width: 0; text-align: left; }
 	.name { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 	.meta { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; color: var(--ink-faint); }
 	.n { color: var(--clip); font-weight: 700; }
-	.chips { display: flex; flex-wrap: wrap; gap: 3px; padding: 0 6px 6px 34px; }
+	.chips { display: flex; flex-wrap: wrap; gap: 3px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
 	.chip.pending { border-style: dashed; color: var(--ink-soft); }
 	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
