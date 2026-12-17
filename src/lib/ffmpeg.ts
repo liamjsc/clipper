@@ -174,8 +174,20 @@ export function titleLines(name: string): { lines: string[]; fontSize: number } 
 	return { lines, fontSize: Math.max(40, Math.min(120, Math.floor(1600 / (0.6 * longest)))) };
 }
 
-const TITLE_FADE_IN_S = 0.4;
-const TITLE_FADE_OUT_S = 0.5;
+/** Where the title draws each line on the 1920x1080 frame: its text and the y of its baseline. */
+export function titleLayout(name: string): { fontSize: number; lines: { text: string; baseline: number }[] } {
+	const { lines, fontSize } = titleLines(name);
+	const lineHeight = Math.round(fontSize * 1.2);
+	const top = 540 - (lines.length * lineHeight) / 2;
+	return { fontSize, lines: lines.map((text, i) => ({ text, baseline: Math.round(top + i * lineHeight + fontSize * 0.95) })) };
+}
+
+/** The title fades in from black over this long. */
+export const TITLE_FADE_IN_S = 0.4;
+/** The darkening and the name fade away over the title's last this long. */
+export const TITLE_FADE_OUT_S = 0.5;
+/** How dark the title's darkening is: black at this opacity over the frame. */
+export const TITLE_DIM = 0.62;
 
 /**
  * The opening title: the first clip's first frame held for the title's length, darkened, with the
@@ -185,16 +197,14 @@ const TITLE_FADE_OUT_S = 0.5;
 export function reelTitleArgs(o: { input: string; inS: number; fps: number; name: string; titleS: number; audio: boolean; encoder: Encoder; font: string; output: string }): string[] {
 	const frames = titleFrames(o.titleS);
 	const start = Math.floor((Math.round(o.inS * o.fps) / o.fps) * 1e6) / 1e6;
-	const { lines, fontSize } = titleLines(o.name);
-	const lineHeight = Math.round(fontSize * 1.2);
-	const top = 540 - (lines.length * lineHeight) / 2;
-	const text = lines.map((line, i) =>
-		drawtext({ fontfile: o.font, expansion: 'none', text: line, fontsize: fontSize, fontcolor: 'white', x: '(w-text_w)/2', y: `${Math.round(top + i * lineHeight + fontSize * 0.95)}-ascent` })
+	const { lines, fontSize } = titleLayout(o.name);
+	const text = lines.map((line) =>
+		drawtext({ fontfile: o.font, expansion: 'none', text: line.text, fontsize: fontSize, fontcolor: 'white', x: '(w-text_w)/2', y: `${line.baseline}-ascent` })
 	);
 	const fadeOut = Math.max(0, o.titleS - TITLE_FADE_OUT_S).toFixed(3);
 	const graph = [
 		`[0:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/${REEL_FPS}/TB,${REEL_FIT},split[bg][fg]`,
-		`[fg]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.62:t=fill,${text.join(',')},format=yuva420p,fade=t=out:st=${fadeOut}:d=${TITLE_FADE_OUT_S}:alpha=1[card]`,
+		`[fg]drawbox=x=0:y=0:w=iw:h=ih:color=black@${TITLE_DIM}:t=fill,${text.join(',')},format=yuva420p,fade=t=out:st=${fadeOut}:d=${TITLE_FADE_OUT_S}:alpha=1[card]`,
 		`[bg][card]overlay=format=auto,fade=t=in:st=0:d=${TITLE_FADE_IN_S},format=yuv420p[v]`
 	].join(';');
 	return [

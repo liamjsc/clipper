@@ -9,6 +9,7 @@ import {
 	reelTitleArgs,
 	spriteArgs,
 	spriteIndex,
+	titleLayout,
 	titleLines
 } from './ffmpeg.ts';
 
@@ -149,6 +150,13 @@ describe('titleLines', () => {
 		const long = titleLines('Andrew, Ben & Dan · Steals, Blocks & Rebounds · Thursday, July 9, 2026');
 		expect(long.lines).toHaveLength(2);
 		expect(Math.max(...long.lines.map((l) => l.length)) * 0.6 * long.fontSize).toBeLessThanOrEqual(1600);
+	});
+});
+
+describe('titleLayout', () => {
+	it('centers the lines on the frame and gives each baseline', () => {
+		expect(titleLayout('Andrew')).toEqual({ fontSize: 120, lines: [{ text: 'Andrew', baseline: 582 }] });
+		expect(titleLayout('Andrew highlights · Thursday, July 9, 2026').lines.map((l) => l.baseline)).toEqual([510, 654]);
 	});
 });
 

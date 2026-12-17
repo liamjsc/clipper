@@ -1,0 +1,62 @@
+<script lang="ts">
+	import { TITLE_DIM, TITLE_FADE_IN_S, TITLE_FADE_OUT_S, titleLayout } from '$lib/ffmpeg';
+	import type { ReelPlayback } from '$lib/reelplayer.svelte';
+	import { REEL_FPS, titleFrames } from '$lib/reels';
+	import { formatTimecode } from '$lib/timecode';
+
+	/** The stage a reel previews on, with the opening title drawn the way the render draws it. */
+	let { player, name, muted = false, note = '' }: { player: ReelPlayback; name: string; muted?: boolean; note?: string } = $props();
+
+	let a = $state<HTMLVideoElement>();
+	let b = $state<HTMLVideoElement>();
+	$effect(() => {
+		if (a && b) return player.attach(a, b);
+	});
+
+	const layout = $derived(titleLayout(name));
+	const titleEnd = $derived(titleFrames(player.titleS) / REEL_FPS);
+	const inTitle = $derived(titleEnd > 0 && player.t < titleEnd);
+	const card = $derived(inTitle ? Math.min(1, Math.max(0, (player.titleS - player.t) / TITLE_FADE_OUT_S)) : 0);
+	const black = $derived(inTitle && player.playing ? Math.max(0, 1 - player.t / TITLE_FADE_IN_S) : 0);
+	const clock = (s: number) => formatTimecode(Math.round(s * REEL_FPS), REEL_FPS);
+</script>
+
+<div class="player">
+	<!-- The render's darkening (drawbox on yuv420p) drops the frame's color, so the title greys it here too. -->
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<div class="stage" style:--grey={card} role="button" tabindex="-1" aria-label={player.playing ? 'Pause' : 'Play'} onclick={() => player.toggle()} data-stage>
+		<!-- svelte-ignore a11y_media_has_caption -->
+		<video bind:this={a} class:on={player.active === 0} {muted} playsinline preload="auto" data-deck="0"></video>
+		<!-- svelte-ignore a11y_media_has_caption -->
+		<video bind:this={b} class:on={player.active === 1} {muted} playsinline preload="auto" data-deck="1"></video>
+		{#if inTitle}
+			<svg viewBox="0 0 1920 1080" style:opacity={card} aria-hidden="true" data-title>
+				<rect width="1920" height="1080" fill="black" opacity={TITLE_DIM} />
+				{#each layout.lines as line (line.baseline)}
+					<text x="960" y={line.baseline} font-size={layout.fontSize}>{line.text}</text>
+				{/each}
+			</svg>
+		{/if}
+		{#if black > 0}<div class="black" style:opacity={black}></div>{/if}
+	</div>
+	<div class="bar">
+		<button class="play" data-play onclick={() => player.toggle()} aria-label={player.playing ? 'Pause' : 'Play'}>{player.playing ? '❚❚' : '▶'}</button>
+		<span class="mono time" data-clock><b>{clock(player.t)}</b> / {clock(player.duration)}</span>
+		{#if note}<span class="faint note">{note}</span>{/if}
+	</div>
+</div>
+
+<style>
+	.player { display: grid; gap: 6px; }
+	.stage { position: relative; aspect-ratio: 16 / 9; background: black; border-radius: var(--radius-sm); overflow: hidden; cursor: pointer; }
+	.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; filter: grayscale(var(--grey)); }
+	.stage video.on { opacity: 1; }
+	svg, .black { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+	.black { background: black; }
+	text { fill: white; font-family: Arial, Helvetica, sans-serif; font-weight: 700; text-anchor: middle; }
+	.bar { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+	.play { width: 28px; height: 24px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--raised); cursor: pointer; font-size: 11px; }
+	.time { color: var(--ink-soft); }
+	.time b { color: var(--ink); font-weight: 600; }
+	.note { margin-left: auto; }
+</style>

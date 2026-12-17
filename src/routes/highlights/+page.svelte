@@ -2,12 +2,14 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import ReelPlayer from '$lib/components/ReelPlayer.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import { REEL_AUDIO, REEL_ORDERS, YOUTUBE_PRIVACY, type ReelAudio, type ReelOrder, type YouTubePrivacy } from '$lib/domain';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
 	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
-	import type { LiveReel } from '$lib/server/reels';
+	import { ReelPlayback, type PlayLine } from '$lib/reelplayer.svelte';
+	import type { LiveReel, OpenReel } from '$lib/server/reels';
 	import { sessionLabel, shortDate, videoUrl } from '$lib/sessions';
 	import { formatTimecode, toFrame } from '$lib/timecode';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
@@ -18,6 +20,8 @@
 	let spec = $state<ReelSpec>(structuredClone(first.spec));
 	let name = $state(first.name);
 	let current = $state<number | null>(first.current);
+	/** The reel the player and timeline show, with its lines. */
+	let opened = $state.raw<OpenReel | null>(first.open);
 	let preview = $state.raw(first.preview);
 	let reels = $state.raw<LiveReel[]>(first.reels);
 	let playing = $state<number | null>(null);
@@ -41,6 +45,7 @@
 			spec = structuredClone(d.spec);
 			name = d.name;
 			current = d.current;
+			opened = d.open;
 			preview = d.preview;
 			reels = d.reels;
 			songs = d.songs;
@@ -70,6 +75,34 @@
 		}, 120);
 		return () => clearTimeout(timer);
 	});
+
+	const clipsById = $derived(new Map(data.clips.map((c) => [c.id, c])));
+	const playback = new ReelPlayback();
+	const playLines = $derived(
+		(opened?.lines ?? []).flatMap((l): PlayLine[] => {
+			const c = clipsById.get(l.clipId);
+			return c ? [{ ...l, sourceId: c.sourceId, fps: c.sourceFps }] : [];
+		})
+	);
+	$effect(() => playback.load(playLines, opened?.titleS ?? 0));
+
+	async function openReel(id: number | null) {
+		if (id === null) {
+			opened = null;
+			return;
+		}
+		const res = await fetch(`/api/reels/${id}`);
+		if (res.ok) opened = await res.json();
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		const el = e.target as HTMLElement;
+		if (el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.key === ' ' && opened) {
+			e.preventDefault();
+			playback.toggle();
+		}
+	}
 
 	const busy = $derived(reels.some((r) => r.status === 'queued' || r.status === 'rendering' || r.upload?.status === 'queued' || r.upload?.status === 'uploading'));
 	const connected = $derived(data.youtube.kind === 'connected');
@@ -164,6 +197,7 @@
 		current = (await res.json()).id;
 		autoplay = true;
 		setUrl(current);
+		await openReel(current);
 		await poll();
 	}
 
@@ -174,11 +208,13 @@
 		autoplay = play;
 		error = '';
 		setUrl(r.id);
+		void openReel(r.id);
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
 	function startNew() {
 		current = null;
+		opened = null;
 		name = '';
 		error = '';
 		setUrl(null);
@@ -242,6 +278,7 @@
 </script>
 
 <svelte:head><title>Highlights · clipper</title></svelte:head>
+<svelte:window {onkeydown} />
 
 <main class="page">
 	<h1>Highlights</h1>
@@ -281,6 +318,12 @@
 			</div>
 		</div>
 	</section>
+
+	{#if opened}
+		<section class="preview" aria-label="Preview">
+			<ReelPlayer player={playback} name={opened.name || preview.name} muted={opened.audio === 'none'} note={opened.musicPath ? 'Music plays in the rendered reel' : ''} />
+		</section>
+	{/if}
 
 	<section class="result" aria-label="Clips in the reel">
 		<div class="summary">
@@ -569,6 +612,7 @@
 	.fchip.on { border-color: var(--clip); background: var(--clip-soft); color: var(--ink); }
 	.fchip.on .mono { color: var(--clip); }
 
+	.preview { max-width: 960px; }
 	.result { display: grid; gap: 10px; min-width: 0; }
 	.summary { display: flex; align-items: baseline; gap: 14px; }
 	.total { font-size: 15px; color: var(--ink-soft); }
