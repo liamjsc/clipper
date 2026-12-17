@@ -3,7 +3,6 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { browse } from '$lib/browse.svelte';
 	import { clipsUrl } from '$lib/clipFilter';
-	import { firstName } from '$lib/clips';
 	import ImportZone from '$lib/components/ImportZone.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import { Importer } from '$lib/import.svelte';
@@ -78,7 +77,6 @@
 	const recorded = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 	/** A date as the group header shows it after a typed name: "Dec 11, 2026". */
 	const monthDate = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
-	const tagText = (t: Video['clips'][number]['tags'][number]) => (t.playerName ? `${t.actionLabel} · ${firstName(t.playerName)}` : t.actionLabel);
 </script>
 
 <svelte:head><title>Videos · clipper</title></svelte:head>
@@ -212,12 +210,10 @@
 							<li>
 								<a href={videoUrl(selected.fileName, c.id)} data-clip={c.id}>
 									<span class="n mono">{c.n}</span>
-									<span class="cname">{c.name}</span>
+									<span class="cname">{c.title}</span>
 									<span class="ctime mono faint">{formatClock(c.inS)} · {(c.outS - c.inS).toFixed(1)}s</span>
 								</a>
-								{#if c.tags.length}
-									<span class="ctags">{#each c.tags as t (t.id)}<span class="chip small">{tagText(t)}</span>{/each}</span>
-								{/if}
+								<span class="ctags">{#each c.chips as chip, i (i)}<span class="chip small">{chip}</span>{:else}<span class="faint">Untagged</span>{/each}</span>
 							</li>
 						{:else}
 							<li class="faint none">No clips yet. Open it in the editor and press I and O to mark one.</li>
@@ -324,7 +320,7 @@
 	.n { color: var(--clip); font-size: 12px; }
 	.cname { font-weight: 600; }
 	.ctime { font-size: 11px; }
-	.ctags { display: flex; flex-wrap: wrap; gap: 3px; padding-left: 30px; }
+	.ctags { display: flex; flex-wrap: wrap; gap: 3px; padding-left: 30px; font-size: 12px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
 	.none { padding: 8px 4px; }
 	.browse { justify-self: start; padding: 2px 4px; color: var(--accent); font-size: 12px; text-decoration: none; }

@@ -3,7 +3,7 @@
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { fade } from 'svelte/transition';
 	import { invalidateAll } from '$app/navigation';
-	import { clipName, clipNumbers, firstName, playerNames } from '$lib/clips';
+	import { chipLabel, clipName, clipNumbers, clipTitle, firstName, playerNames } from '$lib/clips';
 	import SessionName from '$lib/components/SessionName.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
@@ -11,7 +11,6 @@
 	import { ProxyWatch } from '$lib/jobs.svelte';
 	import { count } from '$lib/library';
 	import { dateName, videoUrl } from '$lib/sessions';
-	import { tagLabel } from '$lib/tags';
 	import { formatClock, formatTimecode, toFrame } from '$lib/timecode';
 
 	let { data, form } = $props();
@@ -21,6 +20,7 @@
 	const numbers = $derived(clipNumbers(data.clips));
 	const players = $derived(playerNames(data.clips.flatMap((c) => c.tags)));
 	const names = $derived(new Map(data.clips.map((c) => [c.id, clipName(c.tags, numbers.get(c.id)!, players)])));
+	const playerName = (p: { id: number; label: string }) => players.get(p.id) ?? firstName(p.label);
 
 	const watch = new ProxyWatch(() => session.videos);
 
@@ -113,7 +113,7 @@
 		</p>
 		{#if session.facts.players.length}
 			<ul class="tally" aria-label="Tagged players">
-				{#each session.facts.players as p (p.id)}<li class="chip">{firstName(p.label)} <span class="mono">{p.count}</span></li>{/each}
+				{#each session.facts.players as p (p.id)}<li class="chip">{playerName(p)} <span class="mono">{p.count}</span></li>{/each}
 				{#each session.facts.actions as a (a.id)}<li class="chip action">{a.label} <span class="mono">{a.count}</span></li>{/each}
 			</ul>
 		{/if}
@@ -158,7 +158,7 @@
 						</span>
 						{#if v.facts.players.length}
 							<span class="players">
-								{#each v.facts.players as p (p.id)}<span class="chip small">{firstName(p.label)} <span class="mono">{p.count}</span></span>{/each}
+								{#each v.facts.players as p (p.id)}<span class="chip small">{playerName(p)} <span class="mono">{p.count}</span></span>{/each}
 							</span>
 						{/if}
 					</span>
@@ -212,12 +212,12 @@
 				<li data-clip-row={clip.id}>
 					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select {names.get(clip.id)}" />
 					<span class="n mono">{numbers.get(clip.id)}</span>
-					<a class="name" href={videoUrl(v.fileName, clip.id)}>{names.get(clip.id)}</a>
+					<a class="name" href={videoUrl(v.fileName, clip.id)}>{clipTitle(clip.tags, numbers.get(clip.id)!, players)}</a>
+					<span class="chips">
+						{#each clip.tags as tag (tag.id)}<span class="chip">{chipLabel(tag, players)}</span>{:else}<span class="faint">Untagged</span>{/each}
+					</span>
 					<span class="faint mono"><a class="file-link" href={videoUrl(v.fileName, clip.id)}>{v.fileName}</a> {formatTimecode(toFrame(clip.inS, v.fps), v.fps)} → {formatTimecode(toFrame(clip.outS, v.fps), v.fps)}</span>
 					<span class="faint">{(clip.outS - clip.inS).toFixed(1)}s</span>
-					<span class="chips">
-						{#each clip.tags as tag (tag.id)}<span class="chip">{tagLabel(tag)}</span>{/each}
-					</span>
 					<span class="spacer"></span>
 					<span class="export" data-export-status={state?.status ?? (done ? 'done' : '')}>
 						{#if state && state.status !== 'done'}

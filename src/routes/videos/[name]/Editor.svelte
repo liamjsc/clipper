@@ -2,7 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { assignLanes, clipName, clipNumbers, playerNames } from '$lib/clips';
+	import { assignLanes, chipLabel, clipName, clipNumbers, clipTitle, playerNames } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
@@ -67,6 +67,7 @@
 	const numbers = $derived(clipNumbers(data.clips));
 	const shortNames = $derived(playerNames(data.clips.flatMap((c) => c.tags)));
 	const names = $derived(new Map(data.clips.map((c) => [c.id, clipName(c.tags, numbers.get(c.id)!, shortNames)])));
+	const titles = $derived(new Map(data.clips.map((c) => [c.id, clipTitle(c.tags, numbers.get(c.id)!, shortNames)])));
 	/** This video's clips, the only ones the panel and the timeline show. */
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
 	/** The selected clip, whose controls stay pinned under the clip list. */
@@ -761,18 +762,20 @@
 
 	<aside class="panel" bind:this={panel}>
 		<h2>Clips <span class="faint">{here.length}</span></h2>
-		<ol class="clips" data-testid="clip-list">
+		<ol class="clips" class:dim={focused !== undefined} data-testid="clip-list">
 			{#each here as clip (clip.id)}
 				{@const n = numberOf(clip.id)}
 				<li class="clip" class:selected={clip.id === selected} class:editing={clip.id === editing} data-clip-row={clip.id}>
 					<button class="play" aria-label="Play clip {n}" onmousedown={(e) => e.preventDefault()} onclick={() => loop(clip)}>▶</button>
 					<button class="pick" onmousedown={(e) => e.preventDefault()} onclick={() => (clip.id === selected ? deselect() : loop(clip))}>
-						<span class="name" data-testid="clip-name">{names.get(clip.id)}</span>
-						<span class="meta">
+						<span class="line">
 							<span class="n mono">{n}</span>
-							<span class="mono">{formatTimecode(toFrame(clip.inS, fps), fps)}</span>
-							<span>{(clip.outS - clip.inS).toFixed(1)}s</span>
+							<span class="name" data-testid="clip-name">{titles.get(clip.id)}</span>
 							{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
+						</span>
+						<span class="meta">
+							<span class="chips">{#each clip.tags as tag (tag.id)}<span class="chip small">{chipLabel(tag, shortNames)}</span>{:else}<span class="untagged">Untagged</span>{/each}</span>
+							<span class="when mono">{formatTimecode(toFrame(clip.inS, fps), fps)} · {(clip.outS - clip.inS).toFixed(1)}s</span>
 						</span>
 					</button>
 				</li>
@@ -785,7 +788,7 @@
 				{@const n = numberOf(focused.id)}
 				<div class="fhead" data-testid="focus" data-clip={focused.id}>
 					<span class="n mono">{n}</span>
-					<span class="name" data-testid="focus-name">{names.get(focused.id)}</span>
+					<span class="name" data-testid="focus-name">{titles.get(focused.id)}</span>
 				</div>
 				<div class="fmeta">
 					<span class="mono">{formatTimecode(toFrame(focused.inS, fps), fps)}</span>
@@ -800,7 +803,7 @@
 					<div class="chips">
 						{#each focused.tags as tag (tag.id)}
 							<span class="chip small">
-								{tagLabel(tag)}
+								{chipLabel(tag, shortNames)}
 								<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
 							</span>
 						{/each}
@@ -953,18 +956,26 @@
 		padding: 12px 12px 0;
 	}
 	h2 { flex: none; font-size: 14px; margin: 4px 0 8px; }
+	/*
+	 * A sheet over the list's bottom edge. It sits above the dimmed rows, which are their own
+	 * stacking contexts. The clip keeps its shadow off the player column beside it.
+	 */
 	.focus {
+		position: relative;
+		z-index: 1;
 		flex: none;
 		display: grid;
 		gap: 8px;
-		margin-bottom: 12px;
-		padding: 8px;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-sm);
-		background: var(--bg);
+		margin: 0 -12px;
+		padding: 14px;
+		border-top: 1px solid var(--line-strong);
+		background: var(--raised);
+		box-shadow: 0 -12px 32px rgb(0 0 0 / 55%);
+		clip-path: inset(-48px 0 0 0);
 	}
-	.focus.selected { border-color: var(--clip); border-left: 3px solid var(--clip); }
-	.focus.editing { border-color: var(--mark); }
+	.focus.selected { border-top-color: var(--clip); }
+	.focus.editing { border-top-color: var(--mark); }
+	.focus.selected .statusline { padding-top: 10px; border-top: 1px solid var(--line); }
 	.fhead { display: flex; align-items: baseline; gap: 8px; }
 	.fmeta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-faint); }
 	.fmeta .btn kbd { min-width: 0; padding: 0 3px; line-height: 14px; }
@@ -997,6 +1008,7 @@
 		background: var(--raised);
 	}
 	.clip.selected { border-color: var(--clip); border-left-color: var(--clip); background: var(--clip-soft); }
+	.dim .clip:not(.selected, :hover) { opacity: 0.55; }
 	.clip.editing { border-color: var(--mark); border-left-color: var(--mark); }
 	.play, .pick, .x {
 		border: none;
@@ -1006,9 +1018,13 @@
 	}
 	.play { width: 22px; height: 22px; flex: none; border-radius: 4px; color: var(--clip); }
 	.play:hover { background: var(--line); }
-	.pick { display: grid; gap: 1px; flex: 1; min-width: 0; text-align: left; }
+	.pick { display: grid; gap: 4px; flex: 1; min-width: 0; text-align: left; }
+	.line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 	.name { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-	.meta { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; color: var(--ink-faint); }
+	.line .name { flex: 1; min-width: 0; }
+	.meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 6px; font-size: 12px; }
+	.untagged { color: var(--ink-faint); line-height: 18px; }
+	.when { font-size: 11px; line-height: 18px; color: var(--ink-faint); white-space: nowrap; }
 	.n { color: var(--clip); font-weight: 700; }
 	.chips { display: flex; flex-wrap: wrap; gap: 3px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
