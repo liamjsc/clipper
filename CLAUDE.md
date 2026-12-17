@@ -441,9 +441,10 @@ first frame. Then:
 and when each goes on screen. Then it reports the last frame of the line ending, any frame past its
 out frame on screen, and how far the next line's first moving frame came from a perfect cut. It
 reads frames from `mediaTime`, because reading barcodes off the picture in each callback delayed
-the player's own animation frames. On 2026-12-16, headless and muted, Liam's 13-line July reel at
-29.97 fps ended every line on its last frame with none past it, and started the next within −0.5
-to +1.5 frames of a perfect cut, with a median of +0.5 frames (16.6 ms). The barcode test reel at 60 fps was within 0
+the player's own animation frames. On 2026-12-16, headless and muted, a 13-line reel of Liam's
+June 16, 2024 footage at 29.97 fps ended every line on its last frame with none past it, and over
+two runs started the next within −0.5 to +1.5 frames of a perfect cut, with a median of +0.5
+frames (16.6 ms). The barcode test reel at 60 fps was within 0
 to 1 frame. Measure in a real window to see the cuts with sound.
 
 **The strip** is `ReelTimeline.svelte`. Each line is a block as wide as its length, no narrower
