@@ -137,7 +137,7 @@
 	.chip { cursor: pointer; }
 	.chip:hover, .chip.on { border-color: var(--accent); color: var(--accent); }
 	.where { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
-	.where .btn { height: 30px; }
+	.where .btn { height: 36px; }
 	.where input { flex: 1; min-width: 0; }
 	.problem { margin: 8px 16px 0; color: var(--danger); font-size: 13px; }
 	.rows { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px; }
