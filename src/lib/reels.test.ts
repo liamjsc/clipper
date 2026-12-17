@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatLength } from './format.ts';
 import {
 	ALL_CLIPS,
+	clipPadding,
 	matchClips,
 	orderClips,
 	padSpan,
@@ -24,7 +25,13 @@ const NTSC = 30000 / 1001;
 const THURSDAY = '2026-07-09';
 const FRIDAY = '2026-12-11';
 
-const tag = (playerId: number | null, playerName: string | null, actionKey: string): ReelTag => ({ playerId, playerName, actionKey });
+const tag = (playerId: number | null, playerName: string | null, actionKey: string, padBeforeS: number | null = null, padAfterS: number | null = null): ReelTag => ({
+	playerId,
+	playerName,
+	actionKey,
+	padBeforeS,
+	padAfterS
+});
 
 function clip(id: number, sessionId: number, n: number, inS: number, outS: number, tags: ReelTag[] = []): ReelCandidate {
 	return {
@@ -100,6 +107,36 @@ describe('padSpan', () => {
 	});
 });
 
+describe('clipPadding', () => {
+	const reel = { padBeforeS: 1, padAfterS: 0.5 };
+	const freeThrow = (playerId: number | null, playerName: string | null) => tag(playerId, playerName, 'f', 0.5, 0.25);
+
+	it("takes the reel's padding when no tagged action has its own", () => {
+		expect(clipPadding([liam, tag(8, 'Ben', 'a')], reel)).toEqual({ padBeforeS: 1, padAfterS: 0.5 });
+		expect(clipPadding([], reel)).toEqual({ padBeforeS: 1, padAfterS: 0.5 });
+	});
+
+	it("takes a tagged action's own padding over the reel's, tighter or wider", () => {
+		expect(clipPadding([freeThrow(7, 'Liam')], reel)).toEqual({ padBeforeS: 0.5, padAfterS: 0.25 });
+		expect(clipPadding([liam, freeThrow(7, 'Liam')], reel)).toEqual({ padBeforeS: 0.5, padAfterS: 0.25 });
+		expect(clipPadding([tag(7, 'Liam', 'd', 3, 2)], reel)).toEqual({ padBeforeS: 3, padAfterS: 2 });
+	});
+
+	it('takes the smallest of the own paddings on each side', () => {
+		expect(clipPadding([tag(7, 'Liam', 'd', 3, 2), freeThrow(7, 'Liam')], reel)).toEqual({ padBeforeS: 0.5, padAfterS: 0.25 });
+		expect(clipPadding([tag(7, 'Liam', 'd', 0, 2), freeThrow(7, 'Liam')], reel)).toEqual({ padBeforeS: 0, padAfterS: 0.25 });
+	});
+
+	it("pads each side from the actions that set it, and the reel's padding fills a side none set", () => {
+		expect(clipPadding([tag(7, 'Liam', 'x', 0.2, null), tag(8, 'Ben', 'y', null, 3)], reel)).toEqual({ padBeforeS: 0.2, padAfterS: 3 });
+		expect(clipPadding([tag(7, 'Liam', 'x', 0.2, null)], reel)).toEqual({ padBeforeS: 0.2, padAfterS: 0.5 });
+	});
+
+	it('counts a tag with no player', () => {
+		expect(clipPadding([freeThrow(null, null)], reel)).toEqual({ padBeforeS: 0.5, padAfterS: 0.25 });
+	});
+});
+
 describe('orderClips', () => {
 	it('orders by session start, then clip number', () => {
 		expect(ids(orderClips(clips, 'time'))).toEqual([3, 4, 5, 8, 9, 10, 15]);
@@ -129,6 +166,17 @@ describe('reelLines', () => {
 			[5, 920.92, 928.928]
 		]);
 		expect(ids(removed)).toEqual([4]);
+	});
+
+	it("pads a clip by its tagged actions' own padding where they have one", () => {
+		const at = (id: number, inS: number, tags: ReelTag[]) => ({ ...clip(id, 1, id, inS, inS + 4, tags), sourceDurationS: 75, sourceFps: 60 });
+		const score = at(1, 10, [tag(7, 'Liam', 's')]);
+		const freeThrow = at(2, 30, [tag(null, null, 'f', 0.5, 0.25)]);
+		const { lines } = reelLines(DEFAULT_SPEC, [score, freeThrow]);
+		expect(lines.map((l) => [l.clip.id, l.inS, l.outS])).toEqual([
+			[1, 9, 14.5],
+			[2, 29.5, 34.25]
+		]);
 	});
 });
 

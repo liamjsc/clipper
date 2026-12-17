@@ -74,6 +74,7 @@
 	const busy = $derived(reels.some((r) => r.status === 'queued' || r.status === 'rendering' || r.upload?.status === 'queued' || r.upload?.status === 'uploading'));
 	const connected = $derived(data.youtube.kind === 'connected');
 	const reel = $derived(reels.find((r) => r.id === current) ?? null);
+	const ownPadding = $derived(data.actions.filter((a) => a.padBeforeS !== null || a.padAfterS !== null).map((a) => a.label));
 	const changed = $derived(reel !== null && (!sameSpec(spec, reelSpecOf(reel)) || (name.trim() || preview.name) !== reel.name));
 
 	async function poll() {
@@ -345,7 +346,10 @@
 						</span>
 					{/each}
 				</div>
-				<p class="help faint">Room before and after each clip, for the cut and the music.</p>
+				<p class="help faint">
+					Room before and after each clip, for the cut and the music.
+					{#if ownPadding.length}Actions with their own padding ({ownPadding.join(', ')}) keep it.{/if}
+				</p>
 			</div>
 			<div class="opt">
 				<span class="label">Audio</span>

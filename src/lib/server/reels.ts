@@ -16,13 +16,23 @@ export function known() {
 			.all()
 			.map((s) => ({ ...s, name: sessionName(s) })),
 		players: db().select({ id: players.id, name: players.name }).from(players).orderBy(asc(players.name)).all(),
-		actions: db().select({ key: actions.key, label: actions.label }).from(actions).orderBy(asc(actions.sort), asc(actions.id)).all()
+		actions: db()
+			.select({ key: actions.key, label: actions.label, padBeforeS: actions.padBeforeS, padAfterS: actions.padAfterS })
+			.from(actions)
+			.orderBy(asc(actions.sort), asc(actions.id))
+			.all()
 	} satisfies Known;
 }
 
 /** Every clip in the library as a reel candidate, with what the Highlights page shows beside it. */
 export async function reelCandidates() {
-	const keyOf = new Map(db().select({ id: actions.id, key: actions.key }).from(actions).all().map((a) => [a.id, a.key]));
+	const actionOf = new Map(
+		db()
+			.select({ id: actions.id, key: actions.key, padBeforeS: actions.padBeforeS, padAfterS: actions.padAfterS })
+			.from(actions)
+			.all()
+			.map((a) => [a.id, a])
+	);
 	return (await sessionOverview()).flatMap((s) =>
 		s.videos
 			.flatMap((v) => v.clips.map((c) => ({ v, c })))
@@ -40,7 +50,10 @@ export async function reelCandidates() {
 					sprite: v.sprite,
 					inS: c.inS,
 					outS: c.outS,
-					tags: c.tags.map((t) => ({ playerId: t.playerId, playerName: t.playerName, actionKey: keyOf.get(t.actionId) ?? '' }))
+					tags: c.tags.map((t) => {
+						const a = actionOf.get(t.actionId);
+						return { playerId: t.playerId, playerName: t.playerName, actionKey: a?.key ?? '', padBeforeS: a?.padBeforeS ?? null, padAfterS: a?.padAfterS ?? null };
+					})
 				})
 			)
 	);

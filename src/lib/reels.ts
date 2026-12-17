@@ -53,7 +53,14 @@ export const DEFAULT_SPEC: ReelSpec = {
 	originalGain: 1
 };
 
-export type ReelTag = { playerId: number | null; playerName: string | null; actionKey: string };
+/** A clip's tag, with its action's own padding: null on a side where the action takes the reel's. */
+export type ReelTag = {
+	playerId: number | null;
+	playerName: string | null;
+	actionKey: string;
+	padBeforeS: number | null;
+	padAfterS: number | null;
+};
 
 /** A clip a reel can take, with what matching, ordering, and padding need. */
 export type ReelCandidate = {
@@ -105,6 +112,22 @@ export function padSpan(clip: { inS: number; outS: number; sourceDurationS: numb
 	return { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
 }
 
+/**
+ * The padding a clip gets: the reel's, except on a side where one of the clip's tagged actions has
+ * its own. There the smallest of those actions' values wins, so a free throw stays tight even when
+ * the clip is also tagged with an action that pads it wider.
+ */
+export function clipPadding(tags: readonly ReelTag[], reel: { padBeforeS: number; padAfterS: number }) {
+	const side = (own: (number | null)[], reelS: number) => {
+		const set = own.filter((s) => s !== null);
+		return set.length ? Math.min(...set) : reelS;
+	};
+	return {
+		padBeforeS: side(tags.map((t) => t.padBeforeS), reel.padBeforeS),
+		padAfterS: side(tags.map((t) => t.padAfterS), reel.padAfterS)
+	};
+}
+
 const byTime = (a: ReelCandidate, b: ReelCandidate) => a.sessionDate.localeCompare(b.sessionDate) || a.sessionId - b.sessionId || a.order - b.order;
 
 /** A random number generator that gives the same sequence for the same seed (mulberry32). */
@@ -150,7 +173,10 @@ export function orderClips<C extends ReelCandidate>(clips: readonly C[], order: 
 	return out;
 }
 
-/** What a reel renders: its clips in order with padded spans, and the matched clips removed by hand. */
+/**
+ * What a reel renders: its clips in order, each padded by `clipPadding`, and the matched clips
+ * removed by hand.
+ */
 export function reelLines<C extends ReelCandidate>(spec: ReelSpec, candidates: readonly C[]): { lines: ReelLine<C>[]; removed: C[] } {
 	const matched = matchClips(spec.filter, candidates);
 	const out = new Set(spec.filter.excludeClipIds);
@@ -160,7 +186,10 @@ export function reelLines<C extends ReelCandidate>(spec: ReelSpec, candidates: r
 		spec.filter
 	);
 	return {
-		lines: kept.map((clip) => ({ clip, ...padSpan(clip, spec.padBeforeS, spec.padAfterS) })),
+		lines: kept.map((clip) => {
+			const pad = clipPadding(clip.tags, spec);
+			return { clip, ...padSpan(clip, pad.padBeforeS, pad.padAfterS) };
+		}),
 		removed: matched.filter((c) => out.has(c.id)).sort(byTime)
 	};
 }
