@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { applyAction, enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { fade } from 'svelte/transition';
 	import { invalidateAll } from '$app/navigation';
 	import { clipName, clipNumbers, firstName } from '$lib/clips';
 	import SessionName from '$lib/components/SessionName.svelte';
@@ -78,14 +80,31 @@
 	}
 
 	const submit = (e: Event) => (e.currentTarget as HTMLElement).closest('form')?.requestSubmit();
+
+	let said = $state<{ ok: true } | { ok: false; error: string } | null>(null);
+	let saidTimer: ReturnType<typeof setTimeout> | undefined;
+	/** enhance's update() without applyAction on success, which moves focus to the body and drops the rest of a typed date. */
+	const saveDetails: SubmitFunction = () => async ({ result }) => {
+		clearTimeout(saidTimer);
+		if (result.type === 'success') {
+			await invalidateAll();
+			said = { ok: true };
+			saidTimer = setTimeout(() => (said = null), 2000);
+		} else if (result.type === 'failure') {
+			said = { ok: false, error: String(result.data?.error ?? 'Not saved.') };
+		} else {
+			await applyAction(result);
+		}
+	};
 </script>
 
 <svelte:head><title>{session.name} · clipper</title></svelte:head>
 
 <main class="page">
+	{#if form?.error}<p class="banner">{form.error}</p>{/if}
 	<a class="back soft" href="/">‹ Videos</a>
 	<header class="head">
-		<p class="when">{session.name === dateName(session.date) ? 'Session' : dateName(session.date)}{session.gym ? ` · ${session.gym}` : ''}</p>
+		<p class="label">{session.name === dateName(session.date) ? 'Session' : dateName(session.date)}{session.gym ? ` · ${session.gym}` : ''}</p>
 		<h1><SessionName id={session.id} name={session.name} /></h1>
 		<p class="counts">
 			<span><b class="mono">{session.videos.length}</b> {session.videos.length === 1 ? 'video' : 'videos'}</span>
@@ -101,6 +120,26 @@
 			</ul>
 		{/if}
 	</header>
+
+	<section>
+		<h2>Details</h2>
+		<form method="POST" action="?/save" use:enhance={saveDetails} class="details">
+			<label class="stack">Date <input class="field" type="date" name="date" value={session.date} required onchange={submit} /></label>
+			<label class="stack">
+				Gym
+				<select class="field" name="gymId" value={session.gymId ? String(session.gymId) : ''} onchange={submit}>
+					<option value="">None</option>
+					{#each data.gyms as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
+				</select>
+			</label>
+			<label class="stack">Notes <input class="field" name="notes" value={session.notes ?? ''} placeholder="Who ran, the score, anything to remember" /></label>
+			<button class="btn">Save</button>
+			<span class="said" aria-live="polite">
+				{#if said?.ok === false}<span class="err">{said.error}</span>{:else if said}<span class="ok" out:fade={{ duration: 400 }}>Saved</span>{/if}
+			</span>
+			<a class="hint" href="/players">Add gyms on Players</a>
+		</form>
+	</section>
 
 	<section>
 		<h2>Videos <span class="faint">{session.videos.length}</span></h2>
@@ -145,7 +184,7 @@
 					</span>
 					<form method="POST" action="/?/moveSource" use:enhance class="move">
 						<input type="hidden" name="sourceId" value={v.id} />
-						<select class="field" name="sessionId" value={String(session.id)} onchange={submit} aria-label="Move to session">
+						<select class="field small" name="sessionId" value={String(session.id)} onchange={submit} aria-label="Move to session">
 							{#each data.sessions as g (g.id)}<option value={String(g.id)}>{g.id === session.id ? 'In this session' : `Move to ${g.name}`}</option>{/each}
 							<option value="new">Move to a new session</option>
 						</select>
@@ -154,25 +193,6 @@
 			{/each}
 		</ul>
 	</section>
-
-	<form method="POST" action="?/save" use:enhance={() => async ({ update }) => update({ reset: false })} class="details">
-		<label>
-			Date
-			<input class="field" type="date" name="date" value={session.date} required onchange={submit} />
-		</label>
-		<label>
-			Gym
-			<select class="field" name="gymId" value={session.gymId ? String(session.gymId) : ''} onchange={submit}>
-				<option value="">none</option>
-				{#each data.gyms as g (g.id)}<option value={String(g.id)}>{g.name}</option>{/each}
-			</select>
-		</label>
-		<label class="notes">Notes <input class="field" name="notes" value={session.notes ?? ''} placeholder="Who ran, the score, anything to remember" /></label>
-		<button class="btn">Save</button>
-		{#if form?.saved}<span class="ok">Saved</span>{/if}
-		{#if form?.error}<span class="err">{form.error}</span>{/if}
-		<a class="faint add-gym" href="/players">Gyms are added on the Players page</a>
-	</form>
 
 	<section>
 		<div class="clips-head">
@@ -223,7 +243,6 @@
 	.back { font-size: 13px; text-decoration: none; width: max-content; }
 	.back:hover { color: var(--ink); }
 	.head { display: grid; gap: 8px; }
-	.when { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
 	h1 { font-size: 28px; font-weight: 700; }
 	h2 { font-size: 15px; margin-bottom: 10px; }
 	.counts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-soft); }
@@ -263,16 +282,25 @@
 	.cue { color: var(--ink-soft); font-size: 13px; }
 	.video.ready:has(.filename:hover) .cue { color: var(--accent); }
 	.move { position: relative; flex: none; }
-	.move select { width: 170px; height: 26px; font-size: 12px; color: var(--ink-soft); }
+	.move select { width: 170px; color: var(--ink-soft); }
 	.bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 	.bar span { display: block; height: 100%; background: var(--accent); }
 	.err { color: var(--danger); }
 
-	.details { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
-	.details label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
-	.details label .field { color: var(--ink); font-size: 13px; }
-	.details .notes { flex: 1; min-width: 260px; }
-	.add-gym { font-size: 12px; align-self: center; margin-left: auto; }
+	.details {
+		display: grid;
+		grid-template-columns: 160px 200px minmax(0, 1fr) auto minmax(48px, max-content);
+		align-items: end;
+		gap: 6px 12px;
+		padding: 14px 16px;
+		border: 1px solid var(--line);
+		border-radius: var(--radius);
+		background: var(--surface);
+	}
+	.details .btn { height: 36px; }
+	.said { display: flex; align-items: center; height: 36px; font-size: 13px; white-space: nowrap; }
+	.hint { grid-column: 2; font-size: 12px; color: var(--ink-faint); text-decoration: none; }
+	.hint:hover { color: var(--ink-soft); text-decoration: underline; }
 	.ok { color: var(--ok); align-self: center; font-size: 13px; }
 
 	.clips, .clips li { display: grid; gap: 6px; }
