@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
+	import { clipsUrl } from '$lib/clipFilter';
 	import { RESERVED_KEYS } from '$lib/domain';
 	import { PAD_MAX_S } from '$lib/reels';
 
@@ -40,6 +41,7 @@
 						<input type="hidden" name="id" value={p.id} />
 						<input class="field name" name="name" value={p.name} required aria-label="Name" />
 						<button class="btn small">Save</button>
+						<a class="btn small" href={clipsUrl({ playerIds: [p.id] })} data-clips={p.id}>Clips</a>
 						<a class="btn small" href="/highlights?player={p.id}" data-highlights={p.id}>Highlights</a>
 						<button class="btn small danger" formaction="?/deletePlayer" formnovalidate>Delete</button>
 					</form>

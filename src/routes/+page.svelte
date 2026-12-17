@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { browse } from '$lib/browse.svelte';
+	import { clipsUrl } from '$lib/clipFilter';
 	import { firstName } from '$lib/clips';
 	import ImportZone from '$lib/components/ImportZone.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
@@ -140,7 +141,10 @@
 										</h2>
 										<span class="gcount">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
 										<span class="spacer"></span>
-										{#if s.facts.clips}<a class="btn small" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>{/if}
+										{#if s.facts.clips}
+											<a class="btn small" href={clipsUrl({ sessionIds: [s.id] })} data-clips={s.id}>Clips</a>
+											<a class="btn small" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>
+										{/if}
 									</div>
 								</td>
 							</tr>
@@ -219,6 +223,9 @@
 							<li class="faint none">No clips yet. Open it in the editor and press I and O to mark one.</li>
 						{/each}
 					</ol>
+					{#if selected.clips.length}
+						<a class="browse" href={clipsUrl({ videoIds: [selected.id] })} data-browse={selected.id}>Browse all clips from this video</a>
+					{/if}
 				{:else}
 					<p class="faint">Open a day to see its videos.</p>
 				{/if}
@@ -320,4 +327,6 @@
 	.ctags { display: flex; flex-wrap: wrap; gap: 3px; padding-left: 30px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
 	.none { padding: 8px 4px; }
+	.browse { justify-self: start; padding: 2px 4px; color: var(--accent); font-size: 12px; text-decoration: none; }
+	.browse:hover { text-decoration: underline; }
 </style>
