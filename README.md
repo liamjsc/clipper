@@ -144,7 +144,7 @@ In a file's editor:
 | [ ] | Move the mark nearest the playhead one frame |
 | Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. With no marks set and a clip selected, Enter is **Done · Esc** and deselects the clip. |
 | E | Edit the selected clip's in and out |
-| S, A, B, T, R, V, M | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move. Then type a name. See Tag a clip. |
+| S, A, B, T, R, V, M, F, W | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move, F free throw, W ball movement. Then type a name. See Tag a clip. These are the keys a new library starts with. The **Players** page lists yours. |
 | Esc | Cancel a tag that waits for its player, cancel an edit, or clear the marks and deselect the clip |
 | Delete | Delete the selected clip |
 | Cmd + Z | Undo the last change to a mark, a clip, a tag, or a player added while tagging. Ctrl + Z works too. In the name field, Cmd + Z undoes your typing, or with the field empty cancels the tag. |
@@ -194,10 +194,9 @@ In the name field:
 
 | Key | Does |
 |---|---|
-| Letters | Narrow the players. K, J, L, I, and O type here too, and the video stays where it is. |
+| Letters, digits | Narrow the players. K, J, L, I, and O type here too, and the video stays where it is. |
 | Enter, Space | Tag the highlighted player. With nothing typed, nothing is highlighted until you press an arrow, and Enter saves the tag with no player. When no player matches, Space types a space. |
 | ← → ↑ ↓ | Move the highlight |
-| 1 to 9, 0 | With nothing typed, the player with that hotkey |
 | Esc | Cancel the action. Nothing is saved. A second Esc deselects the clip. |
 
 To tag someone who isn't a player yet, type their name. When no player matches, the row offers
@@ -223,10 +222,9 @@ fails, the line says "Not saved" and why, in red. Whatever you were doing stays 
 the same key again to retry. A tag that fails goes back to its name field, empty, so type the name
 again.
 
-Actions, player hotkeys, and gyms live on the **Players** page. You can rename an action, give it
-another key, add one, or delete one that no tag uses. E, I, J, K, L, and O belong to the editor.
-More than ten players is fine. Players past the tenth have no digit, so you type their name
-instead.
+Players, actions, and gyms live on the **Players** page. You can rename an action, give it another
+key, add one, or delete one that no tag uses. E, I, J, K, L, and O belong to the editor. An action
+can also have its own padding for highlights. See Make a highlight.
 
 ## Edit a clip
 
@@ -266,6 +264,10 @@ on the Players page, opens it with that session or player already picked.
    moves to **Left out**, where a click puts it back.
 3. Under **Options**, set the padding. Each clip runs this long before and after your marks, 1
    second before and half a second after by default, which leaves room for the cut and the music.
+   An action with its own padding keeps it. **Free throw** starts with half a second before and a
+   quarter second after, so a free throw stays tight. To give an action its own padding, or take
+   it away, fill in or clear **Reel padding** on the **Players** page. When a clip's actions have
+   different paddings, each side takes the shortest.
    **Order** sorts by time, groups by player, or shuffles. A shuffle keeps its order until the
    clips change.
 4. The reel opens with its name over the first clip's first frame, held on a darkened picture for

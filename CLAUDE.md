@@ -100,8 +100,8 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `sources` | One video file, read in place: `session_id`, `path` (unique), `file_name` (unique whatever the case, and the video's key in URLs), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
 | `clips` | `source_id`, `session_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
 | `clip_tags` | `action_id`, `player_id` (null for a tag with no player), `points`, which only tags from before round 2 have (2 or 3). The app never sets it. |
-| `actions` | `key` (one letter, unique), `label`, `sort`. Seeded with Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. The Players page edits them. |
-| `players`, `gyms` | `players` has `name` and `hotkey`, a unique digit, and nothing about teams. When teams come back they belong to a session. |
+| `actions` | `key` (one letter, unique), `label`, `sort`, and the action's own reel padding in seconds, `pad_before_s` and `pad_after_s`, each null to use the reel's (see Reels). 0002 seeded Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. 0008 added Free throw (0.5 s before, 0.25 s after) and Ball movement (no padding of its own). The Players page edits them. |
+| `players`, `gyms` | `players` has `name` and nothing about teams. When teams come back they belong to a session. Players had digit hotkeys until 0009. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
 | `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at` |
 | `reel_clips` | A reel's snapshot: `reel_id`, `clip_id`, `position`, and the padded `in_s` and `out_s` it renders. Keyed on `(reel_id, position)`. |
@@ -173,6 +173,19 @@ one drizzle-kit wrote. `scripts/verify-migration.mjs` migrated a copy of Liam's 
 clips, 52 tags, and 34 reel snapshot rows before and after, every row identical, no broken
 references.
 
+`drizzle/0008_action_padding.sql` adds `pad_before_s` and `pad_after_s` to `actions` with drizzle-kit's
+`ALTER TABLE` statements, then inserts Free throw and Ball movement by hand. Each insert is skipped
+when an action has that name, whatever the case. Free throw takes F and Ball movement takes M, or
+the first free letter of F W G H N P Q U X Y Z when that one is taken. A new library has Move on M,
+so its Ball movement is W. Liam's library had deleted Move, so it got F and M.
+
+`drizzle/0009_drop_player_hotkeys.sql` is drizzle-kit's: `DROP INDEX` on the hotkey's unique index,
+then `ALTER TABLE players DROP COLUMN hotkey`. SQLite drops an unindexed column with no foreign key in
+place, so no table is rebuilt and every player keeps its id. `verify-migration.mjs` compares rows on
+the columns both sides have, lists the columns a migration adds or drops, and prints rows added
+after the old ones instead of counting them as changes. On a copy of Liam's library, 0008 and 0009
+kept 55 clips, 77 tags, 16 players, and 65 reel snapshot rows identical, with no broken references.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -190,9 +203,9 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`). `tags.ts` also ranks the players for a typed name (`rankPlayers`). |
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
 | `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipName`), sprite tile CSS |
-| `actions.ts` | Checks an action's key and name (`parseAction`) |
+| `actions.ts` | Checks an action's key, name, and reel padding (`parseAction`) |
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`), and `-progress` parsing |
-| `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
+| `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `clipPadding`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
@@ -270,7 +283,7 @@ The Highlights page has Filters on top, with Session, Player, and Play type chip
 text is `sessionLabel`). Under them are the clips the reel takes, with its count and length, then
 Options (Order, Padding, Audio, Title, and Music) ending in Name and Render, then the Reels list.
 A new reel pads each clip 1 s before and 0.5 s after (`DEFAULT_SPEC`). A saved reel keeps its own
-padding.
+padding. An action's own padding overrides the reel's (see Matching and padding).
 
 **Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
 spans. The job renders the snapshot, so a render that restarts after a library switch or a server
@@ -282,9 +295,13 @@ Delete removes the row first, then stops the render, then deletes the file, so t
 no row to requeue. Deleting a video deletes its clips' snapshot rows and keeps the reel's file.
 
 **Matching and padding.** A clip matches when one of its tags has a chosen player and a chosen
-action (empty lists match everything). `padSpan` widens a clip by the padding, rounds each end to a
-whole source frame, and clamps it to the source file, which is one chapter. Padded clips can
-overlap, and the overlap plays twice.
+action (empty lists match everything). `clipPadding` picks each clip's padding. It is the reel's,
+except on a side where one of the clip's tagged actions has its own padding. There the smallest of
+those actions' values wins, so a free throw stays tight on a clip that is also tagged with a wider
+action. Every tag counts, including tags with no player and tags the filter didn't match. Each
+`ReelTag` carries its action's padding. `padSpan` widens a clip by that padding, rounds each end to
+a whole source frame, and clamps it to the source file, which is one chapter. Padded clips can
+overlap, and the overlap plays twice. Liam asked on 2026-12-16 for free throws cut tighter.
 
 **Render pipeline** (`renderReel` in `src/lib/server/render.ts`):
 
@@ -412,7 +429,8 @@ for the scorer, so A, passer, scorer writes "Dan Assist 1 + Aaron Score 1" as tw
 that action instead. `scoreFlow` finds the Assist and Score actions by label, so renaming either one
 turns the scorer step off. When the selected clip changes, `cancelTag` drops a pending tag.
 
-Liam asked on 2026-12-13 to type names instead of pressing digits. While the step is `player` or
+Liam asked on 2026-12-13 to type names instead of pressing digits, and on 2026-12-16 to drop the
+digits. A digit in the name field is a typed character. While the step is `player` or
 `scorer`, the clip box shows a name field (`fieldKey` handles its keys), labeled with the action or
 "Scorer", and under it up to six players from `rankPlayers(query, players, recent)`. `recent` is
 `recentPlayerIds`, the players by their newest tag id. Tag ids only grow. A redo restores a tag
@@ -424,10 +442,9 @@ recency order and then by name.
   and the arrows never reach the transport while the field has focus.
 - With text typed, the first match is highlighted. Enter or Space picks the highlighted player, and
   the arrows move the highlight. With nothing typed, nothing is highlighted until an arrow is
-  pressed. Enter with nothing highlighted is no player, Space types nothing, and a digit picks by
-  hotkey.
-- When nothing matches, the row offers Add, Enter adds the player on the next free digit
-  (`addPlayer`) and tags them, and Space types a space, for a full name.
+  pressed. Enter with nothing highlighted is no player, and Space types nothing.
+- When nothing matches, the row offers Add, Enter adds the player (`addPlayer`) and tags them, and
+  Space types a space, for a full name.
 - Esc in the field cancels the step and the field closes. The next Esc reaches the window and
   deselects. The field also cancels the step on blur, unless the window itself lost focus
   (`document.hasFocus()`), so a click on the video or the timeline cancels it.
@@ -840,6 +857,10 @@ To test a failed write, run the production build
   drop the connection, and the client gets an empty reply. Read the body to the end instead, as
   `POST /api/music` does for a song it already has.
 - `npm run check` also runs `svelte-kit sync`, so it reloads open pages the way `vitest` does.
+- Svelte removes an input's `value` attribute once the page hydrates, so a form reset empties an
+  input written as `value={...}`. `use:enhance` resets the form after every successful action. A
+  form that edits a saved row passes `update({ reset: false })`, as `keep` does on the Players
+  page. Without it, Save left the row's fields empty.
 - A shell started by an Electron app may export `ELECTRON_RUN_AS_NODE=1`, and Electron then runs as
   plain Node. `npm run app` clears it. `open` passes the caller's environment to the app it opens,
   so `verify-app.mjs` clears it there too.
