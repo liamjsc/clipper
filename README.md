@@ -96,8 +96,8 @@ midnight stays together. A session is named after its date, such as "Thursday, J
 The camera's clock can be wrong, so you can fix a session on its page:
 
 - Click the name to rename it. Clear the name to go back to the date.
-- Change its **Date**, **Gym**, or **Notes** and press **Save**. A session you haven't named follows
-  its new date.
+- Change its **Date** or **Gym** under **Details**, and it saves. Type **Notes** and press Enter
+  or **Save**. A session you haven't named follows its new date.
 - To split off a second run on the same day, choose **Move to a new session** on a video. Move the
   rest of that run's videos into it from their own rows.
 
@@ -239,13 +239,15 @@ field, choosing another clip, or **Done · Esc** cancels it, as Esc does.
 
 An assist and its score take one run of keys. Press A, type the passer's name, and press Space or
 Enter. The field's label changes to **Scorer**, and the next name you pick gets a Score tag. So A,
-l, i, Space, b, r, Enter tags the clip "Linh Assist 1 + Brian Score 1" when Linh and Brian are the
-first matches for "li" and "br". To keep the assist alone, press Enter or Esc with the Scorer field
-empty, or click **Assist only**.
+l, i, Space, b, r, Enter gives the clip an assist for Linh and a score for Brian when they are the
+first matches for "li" and "br", and the clip reads "Linh → Brian". To keep the assist alone, press
+Enter or Esc with the Scorer field empty, or click **Assist only**.
 
-A clip is named after its tags. It is "Clip 4" until it has one, then "Linh Move 1 + Brian Score
-3". The number counts that player's tags of that action in the session, in clip order. A tag with no
-player is the action alone, like "Steal".
+A clip is named after its players, in the order you tagged them: "Linh → Brian" for an assist and
+its score, "Dan, Andrew" for other plays. It is "Clip 4" until one of its tags has a player. Its
+tags show as chips under the name in the clip list, like "Assist · Linh". Where a page has room for
+one line of text, the actions follow the name: "Linh → Brian · Assist, Score". When two players in a
+session share a first name, each name adds the next initial, like "Dan T".
 
 After every change, "✓ Saved" shows beside the status line and on the clip for two seconds. If a change
 fails, the line says "Not saved" and why, in red. Whatever you were doing stays as it was, so press
@@ -269,7 +271,8 @@ clip saves when you let go, and Cmd + Z undoes the whole drag.
 
 On a session's page, press **Export all**, or check some clips and press **Export selected**. Files
 go to `clips/<date>/` in your library, or `clips/<date>-<name>/` for a session you named, and are
-named like `03-04-23-score3-liam_assist-ben.mp4`.
+named like `03-10-52-liam-to-tony-assist-score.mp4`: the clip's place in the session, its time,
+its players, and its actions.
 
 - **Copy** is the default. It keeps the original quality and takes about a second per clip. It
   cuts at the camera's keyframes, so a clip can start up to 2 seconds before your in point.
@@ -281,8 +284,9 @@ Exporting a clip again replaces its earlier file.
 ## Make a highlight
 
 A highlight is one video made from a set of clips, such as Thursday's run or every play Andrew
-was tagged in. Open **Highlights** in the top bar. **Highlights** on a session, or next to a player
-on the Players page, opens it with that session or player already picked.
+was tagged in. Open **Highlights** in the top bar. **Highlights** on a session, next to a player
+on the Players page, or **Create highlight** in the editor opens it with that session or player
+already picked.
 
 1. Under **Filters**, pick a **Session**, a **Player**, or a **Play type**. A session chip shows
    its date and its gym, such as "Thu Jul 9 · Magnuson Rec Center". A group with nothing picked

@@ -110,11 +110,25 @@ A clip covers frames `[in, out)`. The out frame is the first frame left out, so 
 count is `out - in`. A clip never crosses a chapter boundary.
 
 A clip's number counts within its video (`clipNumbers` in `src/lib/clips.ts`), so a video's first
-clip is clip 1 wherever it shows. A clip's name is computed, never stored. `clipName` returns
-"Clip 4" until the clip has a tag, then "Linh Move 1 + Brian Score 3". Each tag is the player's
-first name, the action, and a count of that player's tags of that action across the whole
-session, in clip order. A tag with no player is the action alone. Export file names number clips
-across the session (`exportFileName`).
+clip is clip 1 wherever it shows. A clip's name is computed, never stored, by the functions in
+`src/lib/clips.ts`. Until 2026-12-16 a name counted each player's tags of an action across the
+session ("Linh Assist 1 + John Score 1"), and Liam found the count read like part of the name.
+
+- `clipTitle` is the clip's players in tag order, each once, joined with commas: "Dan, Andrew". A
+  clip's assist and score read passer → scorer, "Linh → John", whichever was tagged first, since 7
+  of Liam's clips had the score tagged before the assist. With no player it is "Clip 4", from the
+  clip's number.
+- `clipActions` is its actions, each once, in tag order: "Assist, Score".
+- `clipName` is the one-line form: "Linh → John · Assist, Score", "Clip 4 · Score", or "Clip 4".
+  Places that show only text use it: Highlights' lines and reel candidates, the Clips page's text
+  search, the timeline's tooltips, and the editor's status line.
+- `playerNames` says what titles and chips call each player: the first name, or with the next
+  word's initial ("Dan T") when another player has the same first name, or the whole name when
+  that still matches. Callers pass a whole session's tags, so one name is one player in a session.
+- `chipLabel` is a tag's chip with that name: "Score · Liam".
+
+Export file names number clips across the session and slug the players and actions with "to" for
+the arrow, such as `03-10-52-liam-to-tony-assist-score.mp4` (`exportFileName`).
 
 `parseAction` in `src/lib/actions.ts` refuses a key another action holds and the letters the
 editor uses (`RESERVED_KEYS` in `src/lib/domain.ts`: E, I, J, K, L, O). Deleting an action that
@@ -202,7 +216,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
 | `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`). `tags.ts` also ranks the players for a typed name (`rankPlayers`). |
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
-| `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipName`), sprite tile CSS in pixels (`spriteTile`) or in percentages for a box of any size (`fluidTile`) |
+| `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipTitle`, `clipActions`, `clipName`, `playerNames`, `chipLabel`), sprite tile CSS in pixels (`spriteTile`) or in percentages for a box of any size (`fluidTile`) |
 | `clipFilter.ts` | The Clips page: a clip as a card (`ClipCard`), the filter (`filterClips`, which uses `matchClips`), each chip's count (`chipCount`), the sorts (`sortClipsBy`), the page's URL (`readClipQuery`, `clipsUrl`), and Create highlight's link (`highlightsUrl`) |
 | `actions.ts` | Checks an action's key, name, and reel padding (`parseAction`) |
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`), and `-progress` parsing |
@@ -284,7 +298,8 @@ The Highlights page has Filters on top, with Session, Player, and Play type chip
 text is `sessionLabel`). Under them are the clips the reel takes, with its count and length, then
 Options (Order, Padding, Audio, Title, and Music) ending in Name and Render, then the Reels list.
 A new reel pads each clip 1 s before and 0.5 s after (`DEFAULT_SPEC`). A saved reel keeps its own
-padding. An action's own padding overrides the reel's (see Matching and padding).
+padding. An action's own padding overrides the reel's (see Matching and padding). The editor's header
+has Create highlight, which opens the page with the open video's session picked (`highlightsUrl`).
 
 **Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
 spans. The job renders the snapshot, so a render that restarts after a library switch or a server
@@ -425,7 +440,7 @@ The tag flow is `tagInput` in `src/lib/tags.ts`, a reducer over `TagStep`: `idle
 pending tag waits for its player), and `scorer`. An action opens a pending tag and writes nothing.
 The tag is written when it gets a player, or none (Enter on an empty name field). `cancel` (Esc)
 writes nothing. An assist that gets a player goes on to `scorer`, where a pending Score tag waits
-for the scorer, so A, passer, scorer writes "Dan Assist 1 + Aaron Score 1" as two tags. In
+for the scorer, so A, passer, scorer writes two tags and the clip reads "Dan → Aaron". In
 `scorer`, no player and `cancel` both skip the Score and keep the lone assist, and an action starts
 that action instead. `scoreFlow` finds the Assist and Score actions by label, so renaming either one
 turns the scorer step off. When the selected clip changes, `cancelTag` drops a pending tag.
@@ -456,17 +471,23 @@ action key pressed while a score saves opens a new field rather than typing into
 failed write puts back the step it came from, and the writes queued behind it are dropped
 (`failures`), because each one assumed the write before it worked.
 
-The clip panel is the clip list and, under it, the clip box (`.focus`). The list scrolls on its own
-and shows each clip's name, number, in time, and length. The box stays in place and holds the
-selected clip's name, tags (each with ×), Edit, and Done, then the status line and the palette. With
-no clip selected it holds the status line and the palette alone. Liam asked on 2026-12-12 for the
-selected clip's controls to stay in view while the list scrolls. The box sits under the list rather
-than above it, so the list starts right under its heading and the palette lines up with the
-timeline and the key legend. At 1440x900 a 7-clip video's rows all fit above it. Selecting a clip
-scrolls its row into view with `block: 'nearest'`, so clicking a row that shows leaves the list
-where it is. The palette's buttons feed the same inputs as the keys. They prevent default on
-mousedown, so they never take focus. Space and Enter keep working after a click, and a click on a
-suggestion or an action leaves the name field focused.
+The clip panel is the clip list and, under it, the clip box (`.focus`). The list scrolls on its own.
+Each row is the clip's number and title, then a chip per tag (or Untagged) with its in time and
+length at the right. The box stays in place and holds the selected clip's title, tags (each with ×),
+Edit, and Done, then a divider, the status line, and the palette. With no clip selected it holds the
+status line and the palette alone. Liam asked on 2026-12-16 for the box to stand apart from the
+list, so it is a sheet across the panel: `--raised`, a top border in the selection color, and a
+shadow up over the list. Its `clip-path` cuts the shadow's sides, which otherwise darkened the
+player column's right edge. While a clip is selected the list's other rows dim to 55%, and they stay
+clickable. The selected row stays bright, so the row and the sheet pair up.
+
+Liam asked on 2026-12-12 for the selected clip's controls to stay in view while the list scrolls.
+The box sits under the list rather than above it, so the list starts right under its heading and the
+palette lines up with the timeline and the key legend. At 1440x900 a 7-clip video's rows all fit
+above it. Selecting a clip scrolls its row into view with `block: 'nearest'`, so clicking a row that
+shows leaves the list where it is. The palette's buttons feed the same inputs as the keys. They
+prevent default on mousedown, so they never take focus. Space and Enter keep working after a click,
+and a click on a suggestion or an action leaves the name field focused.
 
 Nothing in the player column (the video, the readout, the timeline, the key legend) may change size
 or place. The key legend (`.keys`) is 132 px tall, the height the status line and palette had
@@ -488,18 +509,20 @@ that day's later videos. With none, it joins the first session dated that day, o
 deletes videos.
 
 The app trusts the camera and lets Liam fix the session afterward. On the session page he edits
-the name in place (`renameSession`), the date, gym, and notes (`save`), and moves a video to
-another session or a new one on the same date (`moveSource`), for a second run on one day. A
+the name in place (`renameSession`), the date, gym, and notes in the Details card (`save`), and
+moves a video to another session or a new one on the same date (`moveSource`), for a second run on
+one day. The date and gym save on change, and the notes on Enter or Save. "Saved" shows for two
+seconds. The card's `enhance` callback skips `applyAction` on success (see Known traps). A
 session's `name` is null until he types one, and `sessionName` shows the date written out,
 "Thursday, July 9, 2026", so an unnamed session follows its date. Typing an empty name, or the date
 written out, stores null again (`typedName`).
 
 `sessionOverview` in `src/lib/server/queries.ts` loads every session (or one) with its gym, videos
 and sprites, clips, and tags, and `groupSessions` in `src/lib/facts.ts` turns those rows into the
-Videos page's shape: sessions newest first, videos in recording order, each clip with its number
-and name, and facts for each video. A session's facts are the sum of its videos' (`sumFacts`): clips,
-untagged clips, marked seconds, tags per player and per action (most first), and how many videos
-are ready, queued, encoding, failed, or missing.
+Videos page's shape: sessions newest first, videos in recording order, each clip with its number,
+name, title, and chips, and facts for each video. A session's facts are the sum of its videos'
+(`sumFacts`): clips, untagged clips, marked seconds, tags per player and per action (most first),
+and how many videos are ready, queued, encoding, failed, or missing.
 
 ## Importing
 
@@ -588,6 +611,16 @@ list, a Clips page card) links to `videoUrl(fileName, clipId)`, `/videos/<file>?
 that clip selected and looping. Where the page shows the video's file name, the name is that link,
 styled by `.file-link` in `src/app.css`. The editor's clip list shows only the open video's clips,
 and `select` opens another video's editor for a clip that isn't in it.
+
+## Fields
+
+Every input and select carries `.field` from `src/app.css`, filled and rounded after lift's inputs:
+36 px tall, `--raised`, a `--line` border that turns `--line-strong` on hover, and an `--accent`
+border with a 3 px `--accent-soft` ring on focus. `select.field` draws its own chevron, and a date
+field is mono with a dark picker. `.field.small` is 28 px, for inline uses like a video's move
+select on the session page. A caption above a control is a `.label` span, or a `label.stack` around
+the control, in 11 px uppercase `--ink-soft`. Liam asked on 2026-12-16 for the session page's
+controls to look like lift's.
 
 ## Deleting a video
 
@@ -829,7 +862,10 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    stops each shuttle with K, which toggles, so a shuttle that has already stopped at either end of
    the file would start playing again. In headless Chrome its `play L 1x` check
    failed (no pictures) before and after the looping change, so read the 1x result in a real
-   window. In the clip box run it passed headless on both files.
+   window. In the clip box run it passed headless on both files. After the clip rows gained chips
+   and the box became a sheet (2026-12-16), a real file measured 59.8 playhead updates per second
+   while scrubbing with seeks at 4.7 to 4.8 ms (median), and every check passed headless on both
+   files.
 4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for
    pixel, from the top of the video to the bottom of the timeline, with and without a clip selected
    (`?clip=<id>`). Wait for the video to be ready and the sprite to decode before each shot. See
@@ -902,6 +938,14 @@ To test a failed write, run the production build
   drop the connection, and the client gets an empty reply. Read the body to the end instead, as
   `POST /api/music` does for a song it already has.
 - `npm run check` also runs `svelte-kit sync`, so it reloads open pages the way `vitest` does.
+- `applyAction` with a successful result calls SvelteKit's `reset_focus`, which moves focus to the
+  body. `use:enhance`'s `update()` calls it. A form that saves on change loses the keyboard after
+  each save, so typing a date stopped after its first segment. The session's Details card calls
+  `invalidateAll` itself on success and keeps `applyAction` for errors.
+- After a change elsewhere in the editor, Chrome can draw a few rounded corners in the player
+  column one to eight levels apart, with no edge moving. After the clip sheet, 13 corner pixels
+  differed, and the same 13 differed with the sheet's shadow, position, and clip turned off. Before
+  calling a pixel difference a change, look at where it is.
 - Svelte removes an input's `value` attribute once the page hydrates, so a form reset empties an
   input written as `value={...}`. `use:enhance` resets the form after every successful action. A
   form that edits a saved row passes `update({ reset: false })`, as `keep` does on the Players
