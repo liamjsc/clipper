@@ -2,6 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { highlightsUrl } from '$lib/clipFilter';
 	import { assignLanes, chipLabel, clipName, clipNumbers, clipTitle, playerNames } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
 	import { formatFps } from '$lib/format';
@@ -652,7 +653,10 @@
 			<a class="soft" href={sessionUrl(data.session.id)}>{data.session.name}</a>
 			<span class="faint">/</span>
 			<span class="mono">{source.fileName}</span>
-			<span class="faint">recording {source.chapterGroup} · chapter {source.chapterIndex} · {formatFps(fps)} fps</span>
+			<span class="faint about">recording {source.chapterGroup} · chapter {source.chapterIndex} · {formatFps(fps)} fps</span>
+			<a class="btn small create" href={highlightsUrl({ sessionIds: [data.session.id], playerIds: [], actionKeys: [] })} data-testid="create-highlight"
+				>Create highlight <span class="scope">this session</span></a
+			>
 			<span class="spacer"></span>
 			{#if prev}<a class="btn small" href={videoUrl(prev.fileName)}>‹ {prev.fileName}</a>{/if}
 			{#if next}<a class="btn small" href={videoUrl(next.fileName)}>{next.fileName} ›</a>{/if}
@@ -894,6 +898,12 @@
 		font-size: 13px;
 	}
 	.bar a { text-decoration: none; }
+	.bar > * { flex: none; white-space: nowrap; }
+	.bar > .about { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	/* Below this the recording line has room for a letter or two, so it goes. */
+	@media (max-width: 1079px) { .bar > .about { display: none; } }
+	.bar > .spacer { flex: 1; }
+	.create .scope { color: var(--ink-soft); font-size: 11px; }
 	.spacer { flex: 1; }
 	.stage {
 		position: relative;
