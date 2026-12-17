@@ -1,0 +1,219 @@
+<script lang="ts" module>
+	import type { SpriteIndex } from '$lib/ffmpeg';
+
+	/** What the strip shows of a line's clip. */
+	export type StripClip = { id: number; name: string; sourceId: number; sprite: SpriteIndex | null; sourceFps: number; sourceDurationS: number };
+</script>
+
+<script lang="ts">
+	import Thumb from '$lib/components/Thumb.svelte';
+	import type { DraftLines } from '$lib/draft.svelte';
+	import type { ReelPlayback } from '$lib/reelplayer.svelte';
+	import { REEL_FPS, titleFrames } from '$lib/reels';
+	import { lineLength, moveLine, reelTimeOf, stripSegments, timeOfX, trimLine, xOfTime, type Line } from '$lib/timeline';
+
+	let { draft, clips, titleS, playback, strip = $bindable() }: { draft: DraftLines; clips: ReadonlyMap<number, StripClip>; titleS: number; playback: ReelPlayback; strip?: HTMLElement } = $props();
+
+	/** The narrowest a line is drawn, so a 1 s free throw can still be grabbed. */
+	const MIN_W = 44;
+	/** How far a press moves before it is a reorder drag rather than a click. */
+	const SLOP = 4;
+
+	/**
+	 * A pointer on the strip. `press` is a button down on a line that hasn't moved yet. `move` drags
+	 * the line to a new place, `trim` drags one end of the selected line, and `scrub` moves the
+	 * playhead along the strip.
+	 */
+	type Drag =
+		| { kind: 'none' }
+		| { kind: 'press'; index: number; x0: number }
+		| { kind: 'move'; index: number; x0: number; dx: number }
+		| { kind: 'trim'; index: number; side: 'in' | 'out'; x0: number; pps: number; before: Line[] }
+		| { kind: 'scrub' };
+
+	let drag = $state.raw<Drag>({ kind: 'none' });
+	let width = $state(0);
+
+	const titleLen = $derived(titleFrames(titleS) / REEL_FPS);
+	const layout = $derived(stripSegments(draft.lines.map(lineLength), titleLen, width, MIN_W, drag.kind === 'trim' ? drag.pps : undefined));
+	const offset = $derived(titleLen > 0 ? 1 : 0);
+	const blocks = $derived(layout.segments.slice(offset));
+	const total = $derived(layout.segments.reduce((w, s) => Math.max(w, s.x + s.w), 0));
+	const playheadX = $derived(xOfTime(layout.segments, playback.t));
+
+	/** Where a dragged line would land: the lines whose middles it has passed. */
+	const target = $derived.by(() => {
+		const d = drag;
+		if (d.kind !== 'move') return -1;
+		const me = blocks[d.index];
+		const centre = me.x + me.w / 2 + d.dx;
+		return blocks.filter((b, i) => i !== d.index && b.x + b.w / 2 < centre).length;
+	});
+
+	/** How far a line slides to open the gap where the dragged line will land. */
+	function shift(i: number): number {
+		if (drag.kind !== 'move') return 0;
+		if (i === drag.index) return drag.dx;
+		const w = blocks[drag.index].w;
+		if (drag.index < i && i <= target) return -w;
+		if (target <= i && i < drag.index) return w;
+		return 0;
+	}
+
+	const sourceOf = (line: Line) => {
+		const c = clips.get(line.clipId);
+		return { durationS: c?.sourceDurationS ?? line.outS, fps: c?.sourceFps ?? 30 };
+	};
+	const playLine = (line: Line) => {
+		const c = clips.get(line.clipId);
+		return { ...line, sourceId: c?.sourceId ?? 0, fps: c?.sourceFps ?? 30 };
+	};
+	const localX = (e: PointerEvent) => e.clientX - strip!.getBoundingClientRect().left + strip!.scrollLeft;
+
+	function down(e: PointerEvent) {
+		if (e.button !== 0 || !strip) return;
+		const el = e.target as HTMLElement;
+		const edge = el.closest<HTMLElement>('[data-edge]');
+		const block = el.closest<HTMLElement>('[data-line]');
+		strip.setPointerCapture(e.pointerId);
+		if (edge && draft.editable) {
+			drag = { kind: 'trim', index: draft.index, side: edge.dataset.edge as 'in' | 'out', x0: e.clientX, pps: layout.pps, before: draft.lines };
+			e.preventDefault();
+		} else if (block) drag = { kind: 'press', index: Number(block.dataset.index), x0: e.clientX };
+		else {
+			drag = { kind: 'scrub' };
+			playback.seek(timeOfX(layout.segments, localX(e)));
+		}
+	}
+
+	function move(e: PointerEvent) {
+		if (drag.kind === 'press' && draft.editable && Math.abs(e.clientX - drag.x0) > SLOP) drag = { kind: 'move', index: drag.index, x0: drag.x0, dx: 0 };
+		if (drag.kind === 'move') drag = { ...drag, dx: e.clientX - drag.x0 };
+		else if (drag.kind === 'scrub') playback.seek(timeOfX(layout.segments, localX(e)));
+		else if (drag.kind === 'trim') {
+			const d = drag;
+			const was = d.before[d.index];
+			const from = d.side === 'in' ? was.inS : was.outS;
+			const line = trimLine(was, d.side, from + (e.clientX - d.x0) / d.pps, sourceOf(was));
+			draft.preview(draft.lines.map((l, i) => (i === d.index ? line : l)));
+			playback.show(playLine(line), d.side === 'in' ? line.inS : line.outS - 1 / sourceOf(line).fps);
+		}
+	}
+
+	function up(e: PointerEvent) {
+		const d = drag;
+		const to = target;
+		drag = { kind: 'none' };
+		if (d.kind === 'press') {
+			draft.selected = draft.lines[d.index].clipId;
+			playback.seek(timeOfX(layout.segments, localX(e)));
+		} else if (d.kind === 'move') {
+			draft.selected = draft.lines[d.index].clipId;
+			if (to !== d.index && to >= 0) draft.set('move a line', moveLine(draft.lines, d.index, to));
+		} else if (d.kind === 'trim') {
+			const line = draft.lines[d.index];
+			if (line.inS === d.before[d.index].inS && line.outS === d.before[d.index].outS) return;
+			draft.commit(`trim ${d.side === 'in' ? 'the start' : 'the end'}`, d.before);
+			const fps = sourceOf(line).fps;
+			playback.seek(reelTimeOf(draft.lines, d.index, d.side === 'in' ? line.inS : line.outS - 1 / fps, titleS));
+		}
+	}
+</script>
+
+<div
+	class="strip"
+	class:dragging={drag.kind === 'move'}
+	bind:this={strip}
+	bind:clientWidth={width}
+	tabindex="0"
+	role="listbox"
+	aria-label="Timeline"
+	aria-activedescendant={draft.selected === null ? undefined : `line-${draft.selected}`}
+	onpointerdown={down}
+	onpointermove={move}
+	onpointerup={up}
+	onpointercancel={() => (drag = { kind: 'none' })}
+	data-strip
+>
+	<div class="track" style:width="{total}px">
+		{#if titleLen > 0}
+			<div class="title" style:left="{layout.segments[0].x}px" style:width="{layout.segments[0].w}px" data-title-block>Title</div>
+		{/if}
+		{#each draft.lines as line, i (line.clipId)}
+			{@const b = blocks[i]}
+			{@const clip = clips.get(line.clipId)}
+			<div
+				id="line-{line.clipId}"
+				class="line"
+				class:selected={draft.selected === line.clipId}
+				class:lifted={drag.kind === 'move' && drag.index === i}
+				style:left="{b.x}px"
+				style:width="{b.w}px"
+				style:translate="{shift(i)}px 0"
+				role="option"
+				aria-selected={draft.selected === line.clipId}
+				data-line={line.clipId}
+				data-index={i}
+			>
+				<span class="body">
+					{#if clip}<Thumb id={clip.sourceId} sprite={clip.sprite} seconds={line.inS} height={36} />{/if}
+					<span class="text">
+						<span class="name">{clip?.name ?? 'Clip'}</span>
+						<span class="len mono">{lineLength(line).toFixed(1)} s</span>
+					</span>
+				</span>
+				{#if draft.selected === line.clipId && draft.editable}
+					<span class="edge in" data-edge="in" title="Drag to move the start"></span>
+					<span class="edge out" data-edge="out" title="Drag to move the end"></span>
+				{/if}
+			</div>
+		{/each}
+		<div class="playhead" style:translate="{playheadX}px 0" data-playhead></div>
+	</div>
+	{#if draft.lines.length === 0}
+		<p class="hint faint">Pick clips, then Fill timeline</p>
+	{/if}
+</div>
+
+<style>
+	.strip { position: relative; height: 72px; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunk); cursor: pointer; touch-action: none; user-select: none; }
+	.strip:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+	.track { position: relative; height: 100%; min-width: 100%; }
+	.title {
+		position: absolute;
+		top: 6px;
+		bottom: 6px;
+		display: grid;
+		place-items: center;
+		border: 1px dashed var(--line-strong);
+		border-radius: 4px;
+		color: var(--ink-faint);
+		font-size: 11px;
+	}
+	.line { position: absolute; top: 4px; bottom: 4px; padding: 0 1px; }
+	.body {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 100%;
+		padding: 0 6px 0 3px;
+		overflow: hidden;
+		border: 1px solid var(--line-strong);
+		border-radius: 4px;
+		background: var(--raised);
+	}
+	.line:hover .body { border-color: var(--ink-faint); }
+	.line.selected .body { border-color: var(--clip); background: var(--clip-soft); box-shadow: inset 0 0 0 1px var(--clip); }
+	.lifted { z-index: 2; opacity: 0.9; }
+	.lifted .body { box-shadow: 0 6px 18px rgb(0 0 0 / 45%); }
+	.dragging .line:not(.lifted) { transition: translate 0.12s; }
+	.text { display: grid; min-width: 0; gap: 2px; }
+	.name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.len { font-size: 11px; color: var(--ink-faint); }
+	.edge { position: absolute; top: -2px; bottom: -2px; width: 8px; border-radius: 3px; background: var(--clip); cursor: ew-resize; }
+	.edge.in { left: -3px; }
+	.edge.out { right: -3px; }
+	.playhead { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
+	.playhead::before { content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: var(--accent); }
+	.hint { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; }
+</style>

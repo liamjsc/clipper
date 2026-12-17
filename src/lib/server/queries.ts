@@ -89,7 +89,8 @@ export async function sessionOverview(sessionId?: number) {
 			actionId: clipTags.actionId,
 			actionLabel: actions.label,
 			playerId: clipTags.playerId,
-			playerName: players.name
+			playerName: players.name,
+			points: clipTags.points
 		})
 		.from(clipTags)
 		.innerJoin(actions, eq(actions.id, clipTags.actionId))

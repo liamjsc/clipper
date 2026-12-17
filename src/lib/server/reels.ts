@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
+import type { FlowTag } from '../tagflow.svelte.ts';
 import type { Line, LineSource } from '../timeline.ts';
 import { actions, clips, db, gyms, players, reelClips, reels, sessions, sources, type Db } from './db/index.ts';
 import { running, uploadStates } from './jobs.ts';
@@ -19,14 +20,14 @@ export function known() {
 			.map((s) => ({ ...s, name: sessionName(s) })),
 		players: db().select({ id: players.id, name: players.name }).from(players).orderBy(asc(players.name)).all(),
 		actions: db()
-			.select({ key: actions.key, label: actions.label, padBeforeS: actions.padBeforeS, padAfterS: actions.padAfterS })
+			.select({ id: actions.id, key: actions.key, label: actions.label, padBeforeS: actions.padBeforeS, padAfterS: actions.padAfterS })
 			.from(actions)
 			.orderBy(asc(actions.sort), asc(actions.id))
 			.all()
 	} satisfies Known;
 }
 
-/** Every clip in the library as a reel candidate, with what the Highlights page shows beside it. */
+/** Every clip in the library as a reel candidate, with what the Highlights page shows beside it, its tags as rows included. */
 export async function reelCandidates() {
 	const actionOf = new Map(
 		db()
@@ -39,7 +40,7 @@ export async function reelCandidates() {
 		s.videos
 			.flatMap((v) => v.clips.map((c) => ({ v, c })))
 			.map(
-				({ v, c }, order): ReelCandidate & { fileName: string; sprite: typeof v.sprite } => ({
+				({ v, c }, order): ReelCandidate & { fileName: string; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
 					id: c.id,
 					sessionId: s.id,
 					sessionDate: s.date,
@@ -55,7 +56,8 @@ export async function reelCandidates() {
 					tags: c.tags.map((t) => {
 						const a = actionOf.get(t.actionId);
 						return { playerId: t.playerId, playerName: t.playerName, actionKey: a?.key ?? '', padBeforeS: a?.padBeforeS ?? null, padAfterS: a?.padAfterS ?? null };
-					})
+					}),
+					tagRows: c.tags.map((t) => ({ ...t, points: t.points ?? null }))
 				})
 			)
 	);

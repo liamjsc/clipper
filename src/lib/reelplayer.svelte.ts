@@ -105,6 +105,20 @@ export class ReelPlayback {
 		this.#cueAt(this.t);
 	}
 
+	/** Steps the playhead by whole frames of the line it is in. */
+	step(frames: number): void {
+		const place = lineAt(this.#lines, this.t, this.#titleS);
+		const fps = place?.kind === 'line' ? this.#lines[place.index].fps : 30;
+		this.seek(this.t + frames / fps + Math.sign(frames) * 1e-4);
+	}
+
+	/** Shows one frame of a line's file without moving the playhead, as a trim handle drags. */
+	show(line: PlayLine, sourceS: number): void {
+		this.#stop();
+		const deck = this.#decks[this.active];
+		if (deck) deck.cued = this.#cue(deck, -1, sourceS, line);
+	}
+
 	/** Moves the playhead to `t` seconds of the reel. Playback carries on from there. */
 	seek(t: number): void {
 		const wasPlaying = this.playing;
@@ -132,10 +146,12 @@ export class ReelPlayback {
 		if (index + 1 < this.#lines.length) off.cued = this.#cue(off, index + 1, this.#lines[index + 1].inS);
 	}
 
-	/** Loads a line's proxy into a deck if needed and seeks it to the frame at `sourceS`. Resolves false if a later cue replaced it. */
-	async #cue(deck: Deck, index: number, sourceS: number): Promise<boolean> {
+	/**
+	 * Loads a line's proxy into a deck if needed and seeks it to the frame at `sourceS`. Resolves
+	 * false if a later cue replaced it. `line` is the line at `index`, or a line being trimmed.
+	 */
+	async #cue(deck: Deck, index: number, sourceS: number, line = this.#lines[index]): Promise<boolean> {
 		const token = ++deck.token;
-		const line = this.#lines[index];
 		const v = deck.video;
 		deck.line = index;
 		deck.ready = false;

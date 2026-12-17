@@ -111,3 +111,54 @@ export function parseLines(input: unknown, sourceOf: (clipId: number) => LineSou
 	}
 	return { lines, dropped };
 }
+
+/** A stretch of the strip: the title or one line, from `t` for `len` seconds, drawn from `x` for `w` px. */
+export type Segment = { t: number; len: number; x: number; w: number };
+
+/**
+ * Lays the strip out: the title (when `titleLen` is above 0) and then each line, each as wide as its
+ * length at `pps` pixels a second but no narrower than `minW`, so a 1 s free throw can still be
+ * grabbed. Without `pps`, the scale is the largest at which everything fits `width`. A drag passes
+ * the scale it started with, so the strip doesn't rescale under the pointer.
+ */
+export function stripSegments(lengths: readonly number[], titleLen: number, width: number, minW: number, pps?: number): { pps: number; segments: Segment[] } {
+	const lens = titleLen > 0 ? [titleLen, ...lengths] : [...lengths];
+	let scale = pps ?? 0;
+	if (pps === undefined) {
+		const total = lens.reduce((a, b) => a + b, 0);
+		scale = total > 0 ? width / total : 0;
+		for (let i = 0; i < lens.length; i++) {
+			const narrow = lengths.filter((l) => l * scale < minW);
+			const wide = lens.reduce((a, b) => a + b, 0) - narrow.reduce((a, b) => a + b, 0);
+			const room = width - narrow.length * minW;
+			const next = wide > 0 && room > 0 ? room / wide : scale;
+			if (Math.abs(next - scale) < 1e-9) break;
+			scale = next;
+		}
+	}
+	let t = 0;
+	let x = 0;
+	const segments = lens.map((len, i) => {
+		const isTitle = titleLen > 0 && i === 0;
+		const w = isTitle ? len * scale : Math.max(minW, len * scale);
+		const s = { t, len, x, w };
+		t += len;
+		x += w;
+		return s;
+	});
+	return { pps: scale, segments };
+}
+
+/** The x of reel time `t` on the strip. */
+export function xOfTime(segments: readonly Segment[], t: number): number {
+	const s = segments.findLast((s) => s.t <= t) ?? segments[0];
+	if (!s) return 0;
+	return s.x + (s.len > 0 ? Math.min(1, Math.max(0, (t - s.t) / s.len)) : 0) * s.w;
+}
+
+/** The reel time at `x` on the strip. */
+export function timeOfX(segments: readonly Segment[], x: number): number {
+	const s = segments.findLast((s) => s.x <= x) ?? segments[0];
+	if (!s) return 0;
+	return s.t + (s.w > 0 ? Math.min(1, Math.max(0, (x - s.x) / s.w)) : 0) * s.len;
+}

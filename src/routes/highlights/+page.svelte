@@ -1,17 +1,23 @@
 <script lang="ts">
-	import { replaceState } from '$app/navigation';
+	import { beforeNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import LinePanel from '$lib/components/LinePanel.svelte';
 	import ReelPlayer from '$lib/components/ReelPlayer.svelte';
+	import ReelTimeline from '$lib/components/ReelTimeline.svelte';
+	import { chipLabel, playerNames } from '$lib/clips';
+	import { DraftLines } from '$lib/draft.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import { REEL_AUDIO, REEL_ORDERS, YOUTUBE_PRIVACY, type ReelAudio, type ReelOrder, type YouTubePrivacy } from '$lib/domain';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
-	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
+	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, paddedSpan, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
 	import { ReelPlayback, type PlayLine } from '$lib/reelplayer.svelte';
 	import type { LiveReel, OpenReel } from '$lib/server/reels';
 	import { sessionLabel, shortDate, videoUrl } from '$lib/sessions';
-	import { formatTimecode, toFrame } from '$lib/timecode';
+	import { TagFlow, type Tone } from '$lib/tagflow.svelte';
+	import { formatTimecode, frameContaining, frameStart, toFrame } from '$lib/timecode';
+	import { lineAt, removeLine, timelineDuration, trimLine } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 
 	let { data } = $props();
@@ -20,8 +26,9 @@
 	let spec = $state<ReelSpec>(structuredClone(first.spec));
 	let name = $state(first.name);
 	let current = $state<number | null>(first.current);
-	/** The reel the player and timeline show, with its lines. */
+	/** The reel the player and timeline show, with its lines as last loaded, and its lines as the timeline edits them. */
 	let opened = $state.raw<OpenReel | null>(first.open);
+	let draft = $state.raw<DraftLines | null>(first.open ? new DraftLines(first.open) : null);
 	let preview = $state.raw(first.preview);
 	let reels = $state.raw<LiveReel[]>(first.reels);
 	let playing = $state<number | null>(null);
@@ -39,18 +46,25 @@
 	let toUpload = $state<{ reel: LiveReel; meta: VideoMeta } | null>(null);
 	let uploadError = $state('');
 
+	/** A load for the reel already open, as after a tag write, refreshes the lists and leaves the edits alone. */
 	$effect(() => {
 		const d = data;
 		untrack(() => {
+			reels = d.reels;
+			songs = d.songs;
+			if (d.current === current && d.open?.id === opened?.id) return;
 			spec = structuredClone(d.spec);
 			name = d.name;
 			current = d.current;
-			opened = d.open;
 			preview = d.preview;
-			reels = d.reels;
-			songs = d.songs;
+			show(d.open);
 		});
 	});
+
+	function show(reel: OpenReel | null) {
+		opened = reel;
+		if (reel?.id !== draft?.reelId) draft = reel ? new DraftLines(reel) : null;
+	}
 
 	const ORDER_LABELS: Record<ReelOrder, string> = { time: 'Time', player: 'Player', shuffle: 'Shuffle' };
 	const AUDIO_LABELS: Record<ReelAudio, string> = { original: 'Original', none: 'None' };
@@ -79,7 +93,7 @@
 	const clipsById = $derived(new Map(data.clips.map((c) => [c.id, c])));
 	const playback = new ReelPlayback();
 	const playLines = $derived(
-		(opened?.lines ?? []).flatMap((l): PlayLine[] => {
+		(draft?.settled ?? []).flatMap((l): PlayLine[] => {
 			const c = clipsById.get(l.clipId);
 			return c ? [{ ...l, sourceId: c.sourceId, fps: c.sourceFps }] : [];
 		})
@@ -88,16 +102,118 @@
 
 	async function openReel(id: number | null) {
 		if (id === null) {
-			opened = null;
+			show(null);
 			return;
 		}
 		const res = await fetch(`/api/reels/${id}`);
-		if (res.ok) opened = await res.json();
+		if (res.ok) show(await res.json());
+	}
+
+	beforeNavigate(() => void draft?.flush());
+
+	let strip = $state<HTMLElement>();
+	const titleS = $derived(opened?.titleS ?? 0);
+	const selectedLine = $derived(draft?.lines.find((l) => l.clipId === draft?.selected) ?? null);
+	const selectedClip = $derived(selectedLine ? clipsById.get(selectedLine.clipId) : undefined);
+	const names = $derived(playerNames(data.clips.flatMap((c) => c.tagRows)));
+
+	/** What the line panel's status line says: the tag step's prompt, or the last message. */
+	let lineNote = $state.raw<{ text: string; tone: Tone } | null>(null);
+	$effect(() => {
+		void draft?.selected;
+		lineNote = null;
+	});
+
+	const tagFlow = new TagFlow({
+		actions: () => data.actions,
+		players: () => data.players,
+		recent: () => data.recent,
+		target: () => (draft?.editable ? draft.selected : null),
+		tags: () => data.clips.flatMap((c) => c.tagRows),
+		refresh: invalidateAll,
+		commit: (label, server) => draft?.recordRequests(label, server, invalidateAll),
+		undo: () => void stepHistory('undo'),
+		clipLabel: (clipId) => clipsById.get(clipId)?.name ?? 'the clip',
+		say: (text, tone = 'info') => (lineNote = { text, tone }),
+		wrote: () => {},
+		failed: (e) => (lineNote = { text: `Not saved: ${e instanceof TypeError ? "can't reach clipper's server" : (e as Error).message}`, tone: 'error' }),
+		tagged: (clipId) => (lineNote = { text: `Tagged: ${clipsById.get(clipId)?.name}. Another action key adds a tag.`, tone: 'info' })
+	});
+
+	/** When a tag step ends, the keys go back to the timeline. */
+	let tagging = false;
+	$effect(() => {
+		const idle = tagFlow.step.kind === 'idle';
+		if (idle && tagging && document.activeElement === document.body) strip?.focus({ preventScroll: true });
+		tagging = !idle;
+	});
+
+	async function stepHistory(direction: 'undo' | 'redo') {
+		if (!draft) return;
+		if (direction === 'undo' && tagFlow.pendingAction) {
+			const { label } = tagFlow.pendingAction;
+			tagFlow.cancel();
+			lineNote = { text: `Cancelled ${label}. Nothing was saved.`, tone: 'info' };
+			return;
+		}
+		const text = await draft.step(direction);
+		lineNote = { text, tone: text.startsWith('Could not') ? 'error' : text.startsWith('Nothing') ? 'hint' : 'info' };
+	}
+
+	/** `[` and `]`: the selected line's start or end to the frame under the playhead, when the playhead is in that line. */
+	function endAtPlayhead(side: 'in' | 'out') {
+		if (!draft || !selectedLine || !selectedClip) return;
+		const lines = draft.lines;
+		const place = lineAt(lines, playback.t, titleS);
+		if (place?.kind !== 'line' || lines[place.index].clipId !== selectedLine.clipId) {
+			lineNote = { text: 'Move the playhead into the selected line first.', tone: 'hint' };
+			return;
+		}
+		const fps = selectedClip.sourceFps;
+		const frame = frameContaining(selectedLine.inS + place.offsetS, fps);
+		const next = trimLine(selectedLine, side, frameStart(side === 'in' ? frame : frame + 1, fps), { durationS: selectedClip.sourceDurationS, fps });
+		draft.set(`set the ${side === 'in' ? 'start' : 'end'} to the playhead`, lines.map((l) => (l.clipId === next.clipId ? next : l)));
+	}
+
+	const timelineKeys: Record<string, (e: KeyboardEvent) => void> = {
+		' ': (e) => e.repeat || playback.toggle(),
+		ArrowLeft: (e) => (e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
+		ArrowRight: (e) => (e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
+		'[': () => endAtPlayhead('in'),
+		']': () => endAtPlayhead('out'),
+		Delete: () => draft?.selected != null && draft.set('remove a line', removeLine(draft.lines, draft.index)),
+		Backspace: () => draft?.selected != null && draft.set('remove a line', removeLine(draft.lines, draft.index)),
+		Escape: () => draft && (draft.selected = null)
+	};
+
+	/**
+	 * Keys while the timeline or its panel has focus. With a line selected and no name field open,
+	 * an action key starts tagging its clip. The name field keeps its own keys.
+	 */
+	function timelineKey(e: KeyboardEvent) {
+		if (!draft || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			if (draft.editable) void stepHistory(e.shiftKey ? 'redo' : 'undo');
+			return;
+		}
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+		const action = draft.editable && draft.selected !== null ? data.actions.find((a) => a.key === key) : undefined;
+		if (action) {
+			e.preventDefault();
+			if (!e.repeat) tagFlow.feed({ kind: 'action', actionId: action.id });
+			return;
+		}
+		const run = timelineKeys[key];
+		if (!run || (!draft.editable && key !== ' ' && key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Escape')) return;
+		e.preventDefault();
+		run(e);
 	}
 
 	function onkeydown(e: KeyboardEvent) {
 		const el = e.target as HTMLElement;
-		if (el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.defaultPrevented || el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
 		if (e.key === ' ' && opened) {
 			e.preventDefault();
 			playback.toggle();
@@ -322,6 +438,36 @@
 	{#if opened}
 		<section class="preview" aria-label="Preview">
 			<ReelPlayer player={playback} name={opened.name || preview.name} muted={opened.audio === 'none'} note={opened.musicPath ? 'Music plays in the rendered reel' : ''} />
+		</section>
+	{/if}
+
+	{#if opened && draft}
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<section class="timeline" aria-label="Timeline" onkeydown={timelineKey} data-timeline>
+			<div class="tl-head">
+				<h2>Timeline</h2>
+				<span class="mono faint" data-length>{count(draft.lines.length, 'line')} · {formatLength(timelineDuration(draft.lines, titleS))}</span>
+				{#if draft.saving}<span class="saving" data-saving title="Saving the timeline">● Saving</span>{/if}
+				{#if !draft.editable}<span class="faint">Rendered, so it no longer changes</span>{/if}
+			</div>
+			{#if draft.lost}
+				<p class="lost" data-lost>{draft.lost === 1 ? 'A line left' : `${draft.lost} lines left`} this timeline because {draft.lost === 1 ? 'its clip was' : 'their clips were'} deleted.</p>
+			{/if}
+			{#if draft.error}<p class="err">{draft.error}</p>{/if}
+			<ReelTimeline {draft} clips={clipsById} {titleS} {playback} bind:strip />
+			{#if selectedLine && selectedClip}
+				<LinePanel
+					{draft}
+					line={selectedLine}
+					clip={{ name: selectedClip.name, sourceFps: selectedClip.sourceFps, sourceDurationS: selectedClip.sourceDurationS, tags: selectedClip.tagRows }}
+					padded={paddedSpan(selectedClip, opened)}
+					href={videoUrl(selectedClip.fileName, selectedClip.id)}
+					flow={tagFlow}
+					actions={data.actions}
+					chip={(tag) => chipLabel(tag, names)}
+					status={tagFlow.prompt ?? lineNote}
+				/>
+			{/if}
 		</section>
 	{/if}
 
@@ -613,6 +759,11 @@
 	.fchip.on .mono { color: var(--clip); }
 
 	.preview { max-width: 960px; }
+	.timeline { display: grid; gap: 8px; min-width: 0; }
+	.tl-head { display: flex; align-items: baseline; gap: 12px; }
+	.tl-head h2 { margin: 0; }
+	.saving { font-size: 12px; color: var(--accent); }
+	.lost { font-size: 13px; color: var(--accent); }
 	.result { display: grid; gap: 10px; min-width: 0; }
 	.summary { display: flex; align-items: baseline; gap: 14px; }
 	.total { font-size: 15px; color: var(--ink-soft); }

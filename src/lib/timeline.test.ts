@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineAt, lineLength, lineStarts, moveLine, parseLines, reelTimeOf, removeLine, timelineDuration, trimLine, type Line } from './timeline.ts';
+import { lineAt, lineLength, lineStarts, moveLine, parseLines, reelTimeOf, removeLine, stripSegments, timelineDuration, timeOfX, trimLine, xOfTime, type Line } from './timeline.ts';
 
 const NTSC = 30000 / 1001;
 const gopro = { durationS: 75, fps: 60 };
@@ -119,5 +119,49 @@ describe('parseLines', () => {
 		expect(parseLines([{ clipId: 1, inS: 70, outS: 75.5 }], of)).toHaveProperty('error');
 		expect(parseLines([{ clipId: 1, inS: -0.1, outS: 2 }], of)).toHaveProperty('error');
 		expect(parseLines([{ clipId: 1, inS: 74.99, outS: 75 }], of)).toEqual({ lines: [{ clipId: 1, inS: 74.983, outS: 75 }], dropped: 0 });
+	});
+});
+
+describe('stripSegments', () => {
+	it('draws each line as wide as its length when everything fits', () => {
+		const { pps, segments } = stripSegments([4, 6], 2, 1200, 40);
+		expect(pps).toBe(100);
+		expect(segments).toEqual([
+			{ t: 0, len: 2, x: 0, w: 200 },
+			{ t: 2, len: 4, x: 200, w: 400 },
+			{ t: 6, len: 6, x: 600, w: 600 }
+		]);
+	});
+
+	it('keeps a short line grabbable and fits the rest in the room left', () => {
+		const { pps, segments } = stripSegments([1, 49], 0, 500, 40);
+		expect(segments[0].w).toBe(40);
+		expect(pps).toBeCloseTo(460 / 49, 9);
+		expect(segments[1].x + segments[1].w).toBeCloseTo(500, 9);
+	});
+
+	it('holds the scale a drag started with', () => {
+		const { pps, segments } = stripSegments([4, 8], 0, 1200, 40, 100);
+		expect(pps).toBe(100);
+		expect(segments.map((s) => s.w)).toEqual([400, 800]);
+	});
+
+	it('has nothing to lay out with no lines and no title', () => {
+		expect(stripSegments([], 0, 800, 40).segments).toEqual([]);
+	});
+});
+
+describe('xOfTime and timeOfX', () => {
+	const { segments } = stripSegments([1, 49], 2, 1000, 40);
+
+	it('map reel time to the strip and back, inside short lines too', () => {
+		for (const t of [0, 1, 2, 2.5, 3, 20, 52]) expect(timeOfX(segments, xOfTime(segments, t))).toBeCloseTo(t, 9);
+		expect(xOfTime(segments, 2.5)).toBeCloseTo(segments[1].x + 20, 9);
+	});
+
+	it('hold times and places outside the strip at its ends', () => {
+		expect(xOfTime(segments, 99)).toBeCloseTo(1000, 9);
+		expect(timeOfX(segments, -5)).toBe(0);
+		expect(timeOfX(segments, 5000)).toBe(52);
 	});
 });

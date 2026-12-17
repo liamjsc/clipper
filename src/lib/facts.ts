@@ -16,7 +16,7 @@ export type Facts = {
 	actions: Tally[];
 };
 
-export type FactTag = NameTag & { id: number; clipId: number; actionId: number };
+export type FactTag = NameTag & { id: number; clipId: number; actionId: number; points?: number | null };
 export type FactClip = { inS: number; outS: number; tags: readonly FactTag[] };
 
 function sorted(counts: Map<number, Tally>): Tally[] {
