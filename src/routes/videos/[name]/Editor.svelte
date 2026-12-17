@@ -4,7 +4,6 @@
 	import { untrack } from 'svelte';
 	import { assignLanes, clipName, clipNumbers } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
-	import { PLAYER_HOTKEYS } from '$lib/domain';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
 	import { Player } from '$lib/scrubber/player.svelte';
@@ -49,7 +48,6 @@
 	const actionKeys = $derived(data.actions.map((a) => a.key.toUpperCase()).join(' '));
 	const selected = $derived(focus.kind === 'none' ? null : focus.id);
 	const editing = $derived(focus.kind === 'editing' ? focus.id : null);
-	const hotkeys = $derived(new Map(data.players.filter((p) => p.hotkey).map((p) => [p.hotkey!, p.id])));
 	const pending = $derived(tagStep.kind === 'idle' ? null : tagStep.pending);
 	/** Assist then Score: after an assist gets its passer, the next name is the scorer's. */
 	const flow = $derived(scoreFlow(data.actions));
@@ -60,7 +58,6 @@
 	const typed = $derived(query.trim());
 	/** The player Enter and Space pick. */
 	const chosen = $derived(highlight >= 0 ? suggestions[highlight] : undefined);
-	const freeHotkey = $derived(PLAYER_HOTKEYS.find((k) => !hotkeys.has(k)) ?? '');
 
 	const position = $derived(data.sources.findIndex((s) => s.id === source.id));
 	const prev = $derived(data.sources[position - 1]);
@@ -100,10 +97,10 @@
 			const scorer = tagStep.kind === 'scorer';
 			const esc = scorer ? 'Esc keeps the assist alone' : 'Esc cancels';
 			if (chosen) return { text: `${fieldLabel}: Enter or Space picks ${chosen.name}, arrows pick another, ${esc}.`, tone: 'info' };
-			if (typed) return { text: `${fieldLabel}: nobody is called ${typed}. Enter adds them${freeHotkey ? ` on ${freeHotkey}` : ''} and tags them.`, tone: 'info' };
+			if (typed) return { text: `${fieldLabel}: nobody is called ${typed}. Enter adds them and tags them.`, tone: 'info' };
 			return scorer
 				? { text: 'Scorer: type their name. Enter alone or Esc keeps the assist alone.', tone: 'info' }
-				: { text: `${fieldLabel}: type a name or a player's digit. Enter alone saves it with no player, Esc cancels.`, tone: 'info' };
+				: { text: `${fieldLabel}: type a name. Enter alone saves it with no player, Esc cancels.`, tone: 'info' };
 		}
 		if (editing !== null) return { text: `Editing clip ${numberOf(editing)}: I O [ ] adjust, Enter saves, Esc cancels.`, tone: 'info' };
 		if (isRange(marks)) return { text: 'In and out set. Enter saves a new clip, Esc clears.', tone: 'info' };
@@ -468,7 +465,7 @@
 		say(`Clip ${numberOf(clipId)} is now ${names.get(clipId)}. Another action key adds a tag, I and O start the next clip.`);
 	}
 
-	const playerBody = (p: PlayerRow) => ({ id: p.id, name: p.name, hotkey: p.hotkey });
+	const playerBody = (p: PlayerRow) => ({ id: p.id, name: p.name });
 
 	/** Writes a completed tag as one undo step. Undo also removes `added`, a player quick-added for it. */
 	async function saveTag(w: TagWrite, added?: PlayerRow) {
@@ -511,11 +508,11 @@
 		});
 	}
 
-	/** Enter on a name no player has: adds them on the next free digit, then tags them. */
+	/** Enter on a name no player has: adds them as a player, then tags them. */
 	async function addPlayer(name: string) {
 		let added: PlayerRow;
 		try {
-			added = await call('POST', '/api/players', { name, hotkey: freeHotkey });
+			added = await call('POST', '/api/players', { name });
 		} catch (e) {
 			failed(e);
 			return;
@@ -555,11 +552,7 @@
 			if (chosen) feed({ kind: 'player', playerId: chosen.id });
 		} else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') move(1);
 		else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') move(-1);
-		else if (/^[0-9]$/.test(e.key) && !typed) {
-			const playerId = hotkeys.get(e.key);
-			if (playerId === undefined) say(`No player on ${e.key}.`, 'hint');
-			else feed({ kind: 'player', playerId });
-		} else return;
+		else return;
 		e.preventDefault();
 	}
 
@@ -862,7 +855,7 @@
 							class:hi={i === highlight}
 							data-player={p.id}
 							onmousedown={(e) => e.preventDefault()}
-							onclick={() => feed({ kind: 'player', playerId: p.id })}>{p.name}{#if p.hotkey}<span class="digit">{p.hotkey}</span>{/if}</button
+							onclick={() => feed({ kind: 'player', playerId: p.id })}>{p.name}</button
 						>
 					{/each}
 					{#if tagStep.kind !== 'idle' && typed && !suggestions.length}
@@ -1068,6 +1061,4 @@
 	.pbtn.on, .pbtn.hi { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 	.pbtn.on kbd { background: none; border-color: var(--accent-ink); color: var(--accent-ink); }
 	.pbtn[data-player] { padding: 0 8px; }
-	.digit { font-size: 10px; color: var(--ink-faint); }
-	.pbtn.hi .digit { color: inherit; }
 </style>

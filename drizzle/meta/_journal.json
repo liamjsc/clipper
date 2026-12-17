@@ -64,6 +64,13 @@
       "when": 1797483829924,
       "tag": "0008_action_padding",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797484339750,
+      "tag": "0009_drop_player_hotkeys",
+      "breakpoints": true
     }
   ]
 }

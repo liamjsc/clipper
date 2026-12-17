@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { enhance } from '$app/forms';
-	import { PLAYER_HOTKEYS, RESERVED_KEYS } from '$lib/domain';
+	import { RESERVED_KEYS } from '$lib/domain';
 	import { PAD_MAX_S } from '$lib/reels';
 
 	let { data, form } = $props();
@@ -33,17 +33,12 @@
 
 	<section>
 		<h1>Players</h1>
-		<p class="soft">Hotkeys 1 to 9 and 0 pick the player after an action key in the scrubber. Giving a taken key to someone moves it.</p>
 		<ul class="rows">
 			{#each data.players as p (p.id)}
 				<li>
 					<form method="POST" action="?/savePlayer" use:enhance={keep} class="line">
 						<input type="hidden" name="id" value={p.id} />
 						<input class="field name" name="name" value={p.name} required aria-label="Name" />
-						<select class="field key" name="hotkey" value={p.hotkey ?? ''} aria-label="Hotkey">
-							<option value="">none</option>
-							{#each PLAYER_HOTKEYS as k (k)}<option value={k}>{k}</option>{/each}
-						</select>
 						<button class="btn small">Save</button>
 						<a class="btn small" href="/highlights?player={p.id}" data-highlights={p.id}>Highlights</a>
 						<button class="btn small danger" formaction="?/deletePlayer" formnovalidate>Delete</button>
@@ -53,10 +48,6 @@
 			<li>
 				<form method="POST" action="?/savePlayer" use:enhance class="line add">
 					<input class="field name" name="name" placeholder="New player" required aria-label="New player name" />
-					<select class="field key" name="hotkey" aria-label="Hotkey" value={PLAYER_HOTKEYS.find((k) => !data.players.some((p) => p.hotkey === k)) ?? ''}>
-						<option value="">none</option>
-						{#each PLAYER_HOTKEYS as k (k)}<option value={k}>{k}</option>{/each}
-					</select>
 					<button class="btn small primary">Add player</button>
 				</form>
 			</li>
@@ -123,9 +114,9 @@
 	h2 { font-size: 16px; }
 	section > p { margin: 4px 0 12px; }
 	.rows { display: grid; gap: 6px; }
+	:is(h1, h2) + .rows { margin-top: 12px; }
 	.line { display: flex; gap: 6px; align-items: center; }
 	.name { flex: 1; min-width: 160px; }
-	.key { width: 80px; }
 	.letter { width: 44px; text-align: center; text-transform: uppercase; }
 	.count { width: 56px; font-size: 12px; text-align: right; }
 	.pad { display: flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }

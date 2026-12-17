@@ -3,8 +3,9 @@
 //   node --experimental-strip-types scripts/verify-migration.mjs <library folder> [workdir]
 // It copies clipper.db with its -wal and -shm into workdir, opens the copy with openLibrary (which
 // backs up, migrates with foreign keys off, and checks references), then compares each table's
-// rows on the columns it had before. Rows a migration adds after the old ones are printed, not
-// counted as changes. The library itself is only read.
+// rows on the columns it has both before and after. Rows a migration adds after the old ones are
+// printed, not counted as changes, and so are columns it adds or drops. The library itself is only
+// read.
 import Database from 'better-sqlite3';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,11 +27,8 @@ const tables = (db) =>
 		.all()
 		.map((t) => t.name);
 const columns = (db, table) => db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table).map((c) => c.name);
-const rows = (db, table, cols) =>
-	db
-		.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM "${table}" ORDER BY rowid`)
-		.all()
-		.map((r) => JSON.stringify(r));
+const rows = (db, table, cols) => db.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(', ')} FROM "${table}" ORDER BY rowid`).all();
+const on = (cols) => (r) => JSON.stringify(Object.fromEntries(cols.map((c) => [c, r[c]])));
 
 const before = new Database(join(dir, 'clipper.db'), { readonly: true });
 const shape = Object.fromEntries(tables(before).map((t) => [t, columns(before, t)]));
@@ -44,12 +42,17 @@ lib.close();
 const after = new Database(join(dir, 'clipper.db'), { readonly: true });
 let changed = 0;
 for (const [table, cols] of Object.entries(shape)) {
-	const now = rows(after, table, cols);
-	const differ = now.length < old[table].length || old[table].some((r, i) => r !== now[i]);
+	const now = columns(after, table);
+	const kept = cols.filter((c) => now.includes(c));
+	const added = now.filter((c) => !cols.includes(c));
+	const dropped = cols.filter((c) => !now.includes(c));
+	const was = old[table].map(on(kept));
+	const is = rows(after, table, kept).map(on(kept));
+	const differ = is.length < was.length || was.some((r, i) => r !== is[i]);
 	if (differ) changed++;
-	const added = columns(after, table).filter((c) => !cols.includes(c));
-	console.log(`${table}: ${old[table].length} rows before, ${now.length} after${differ ? '  CHANGED' : ''}${added.length ? `  added ${added.join(', ')}` : ''}`);
-	if (!differ) for (const r of now.slice(old[table].length)) console.log(`  new row ${r}`);
+	const notes = [differ && 'CHANGED', added.length && `added ${added.join(', ')}`, dropped.length && `dropped ${dropped.join(', ')}`].filter(Boolean);
+	console.log(`${table}: ${was.length} rows before, ${is.length} after${notes.map((n) => `  ${n}`).join('')}`);
+	if (!differ) for (const r of is.slice(was.length)) console.log(`  new row ${r}`);
 }
 const broken = after.pragma('foreign_key_check').length;
 const ran = after.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get().n - migrations;

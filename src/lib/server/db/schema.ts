@@ -83,8 +83,7 @@ export const clips = sqliteTable('clips', {
 
 export const players = sqliteTable('players', {
 	id: id(),
-	name: text('name').notNull(),
-	hotkey: text('hotkey').unique()
+	name: text('name').notNull()
 });
 
 /**
