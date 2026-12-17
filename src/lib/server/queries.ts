@@ -116,6 +116,7 @@ export async function clipCards(): Promise<ClipCard[]> {
 				id: c.id,
 				n: c.n,
 				name: c.name,
+				title: c.title,
 				sessionId: s.id,
 				sessionDate: s.date,
 				order,

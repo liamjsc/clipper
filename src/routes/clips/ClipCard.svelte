@@ -60,7 +60,7 @@
 		{/if}
 	</button>
 	<div class="body">
-		<p class="title"><span class="n mono">{clip.n}</span> <span class="name" title={clip.name}>{clip.name}</span></p>
+		<p class="title"><span class="n mono">{clip.n}</span> <span class="name" title={clip.title}>{clip.title}</span></p>
 		<p class="actions">
 			{#each actions as a (a)}<span class="chip">{a}</span>{:else}<span class="faint">Untagged</span>{/each}
 		</p>

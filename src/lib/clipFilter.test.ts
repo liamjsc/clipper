@@ -11,14 +11,14 @@ const andrew = (key: string, label: string) => tag(ANDREW, 'Andrew Haviland', ke
 const linh = (key: string, label: string) => tag(LINH, 'Linh', key, label);
 
 function card(id: number, sessionId: number, sessionDate: string, order: number, inS: number, outS: number, name: string, tags: CardTag[] = [], sourceId = sessionId * 10): ClipCard {
-	return { id, n: order + 1, name, sessionId, sessionDate, order, sourceId, fileName: `GX0${sourceId}.MP4`, fps: 30, sourceDurationS: 600, inS, outS, sprite: null, state: 'ready', tags };
+	return { id, n: order + 1, name, title: name, sessionId, sessionDate, order, sourceId, fileName: `GX0${sourceId}.MP4`, fps: 30, sourceDurationS: 600, inS, outS, sprite: null, state: 'ready', tags };
 }
 
 const clips = [
-	card(1, 1, THURSDAY, 0, 10, 14, 'Andrew Steal 1', [andrew('t', 'Steal')]),
-	card(2, 1, THURSDAY, 1, 30, 38, 'Linh Assist 1 + Andrew Score 1', [linh('a', 'Assist'), andrew('s', 'Score')]),
-	card(3, 3, FRIDAY, 0, 5, 7, 'Free throw', [tag(null, null, 'f', 'Free throw')], 31),
-	card(4, 3, FRIDAY, 1, 50, 56, 'Linh Steal 1', [linh('t', 'Steal')], 32),
+	card(1, 1, THURSDAY, 0, 10, 14, 'Andrew · Steal', [andrew('t', 'Steal')]),
+	card(2, 1, THURSDAY, 1, 30, 38, 'Linh → Andrew · Assist, Score', [linh('a', 'Assist'), andrew('s', 'Score')]),
+	card(3, 3, FRIDAY, 0, 5, 7, 'Clip 1 · Free throw', [tag(null, null, 'f', 'Free throw')], 31),
+	card(4, 3, FRIDAY, 1, 50, 56, 'Linh · Steal', [linh('t', 'Steal')], 32),
 	card(5, 3, FRIDAY, 2, 80, 84, 'Clip 3', [], 32)
 ];
 const ids = (cs: readonly { id: number }[]) => cs.map((c) => c.id);

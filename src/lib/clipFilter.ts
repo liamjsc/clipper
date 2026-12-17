@@ -10,7 +10,10 @@ export type ClipCard = {
 	id: number;
 	/** Its number in its video (`clipNumbers`). */
 	n: number;
+	/** Its one-line name (`clipName`), which text search reads. */
 	name: string;
+	/** Its players, or "Clip <n>" (`clipTitle`). */
+	title: string;
 	sessionId: number;
 	/** The session's date, `YYYY-MM-DD`. */
 	sessionDate: string;
