@@ -19,6 +19,7 @@ decisions) live in isengard under `apps/clipper/`. Write no plans here.
 | `node --experimental-strip-types scripts/verify-reel-sync.mjs [dir] [encoder]` | Renders a reel from generated footage and measures audio against video at every join. See Reels. |
 | `node --experimental-strip-types scripts/verify-reel-music.mjs [dir]` | Mixes a generated song into a reel and measures it. `--reels <with song> <without> [gain]` measures two real reels instead. See Reels. |
 | `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
+| `node scripts/verify-timeline-joins.mjs <highlights url with ?reel=<id>>` | Plays a reel's timeline in Chrome and measures the cut at every join. See The Highlights timeline. |
 | `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
 | `npm run app` | Builds, fetches this Mac's ffmpeg and ffprobe into `electron/bin/`, and opens the Mac app on the build. Set `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to use a scratch library. See The Mac app. |
 | `npm run dist` | Builds `dist/clipper-<version>-universal.dmg`, one app for Apple silicon and Intel Macs. |
@@ -103,8 +104,8 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `actions` | `key` (one letter, unique), `label`, `sort`, and the action's own reel padding in seconds, `pad_before_s` and `pad_after_s`, each null to use the reel's (see Reels). 0002 seeded Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. 0008 added Free throw (0.5 s before, 0.25 s after) and Ball movement (no padding of its own). The Players page edits them. |
 | `players`, `gyms` | `players` has `name` and nothing about teams. When teams come back they belong to a session. Players had digit hotkeys until 0009. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
-| `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at` |
-| `reel_clips` | A reel's snapshot: `reel_id`, `clip_id`, `position`, and the padded `in_s` and `out_s` it renders. Keyed on `(reel_id, position)`. |
+| `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at`, `lost_lines` (lines a draft lost to deleted clips, until its lines are next saved). A reel's `filter`, `order`, and padding are its fill, what made its lines, and the rest are its render options. See Drafts and lines. |
+| `reel_clips` | A reel's lines: `reel_id`, `clip_id`, `position`, and the `in_s` and `out_s` of the clip's source that the line plays. Keyed on `(reel_id, position)`. A clip is on a reel once. |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
 count is `out - in`. A clip never crosses a chapter boundary.
@@ -200,6 +201,10 @@ the columns both sides have, lists the columns a migration adds or drops, and pr
 after the old ones instead of counting them as changes. On a copy of Liam's library, 0008 and 0009
 kept 55 clips, 77 tags, 16 players, and 65 reel snapshot rows identical, with no broken references.
 
+`drizzle/0010_draft_lost_lines.sql` is drizzle-kit's `ALTER TABLE reels ADD lost_lines`, which
+asked nothing. On a copy of Liam's library it kept 59 clips, 85 tags, 7 reels, and 78 reel line
+rows identical, with no broken references.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -215,12 +220,15 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `sources.ts` | Orders a session's chapters, and gives each source's offset on the session clock |
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
 | `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`). `tags.ts` also ranks the players for a typed name (`rankPlayers`). |
-| `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
+| `tagflow.svelte.ts` | `TagFlow`, the type-to-tag flow the editor and the Highlights timeline share, with the page's undo, status line, and reload passed in as a host. Also `call`, the JSON request both use |
+| `undo.ts` | The undo history of the editor and of the Highlights timeline: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
 | `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipTitle`, `clipActions`, `clipName`, `playerNames`, `chipLabel`), sprite tile CSS in pixels (`spriteTile`) or in percentages for a box of any size (`fluidTile`) |
 | `clipFilter.ts` | The Clips page: a clip as a card (`ClipCard`), the filter (`filterClips`, which uses `matchClips`), each chip's count (`chipCount`), the sorts (`sortClipsBy`), the page's URL (`readClipQuery`, `clipsUrl`), and Create highlight's link (`highlightsUrl`) |
 | `actions.ts` | Checks an action's key, name, and reel padding (`parseAction`) |
-| `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`), and `-progress` parsing |
-| `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `clipPadding`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
+| `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`, and `titleLayout` with each line's baseline, which the Highlights player draws too), and `-progress` parsing |
+| `reels.ts` | A reel's filter and spec, and the lines a fill makes: `matchClips`, `clipPadding`, `padSpan`, `paddedSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `fillSummary`, `copyName`, `reelDates`, `reelFileName`, and `parseReelSpec` |
+| `timeline.ts` | A reel's lines: `trimLine`, `moveLine`, `removeLine`, the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
+| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with undo and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
@@ -237,7 +245,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview`, every clip as a Clips page card (`clipCards`), and the players by most recent tag (`recentPlayerIds`) |
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | The session a new recording joins (`sessionFor`) and `dropEmptySessions`, the upload check against the open library, and the footage list |
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
-| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, saving and queueing a reel with its snapshot (`queueReel`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
+| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, drafts and their lines (`createDraft`, `fillDraft`, `saveLines`, `updateDraft`, `queueDraft`, `copyReel`, `noteLostLines`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
 | `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`). The songs in `music/` |
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
 | `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
@@ -252,8 +260,7 @@ a video, footage folders, library path) are posted to `/?/<action>` from any pag
 are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
-`Range` support, which seeking depends on. The reel endpoints are `GET /api/reels/preview`,
-`GET` and `POST /api/reels`, and `DELETE /api/reels/<id>`.
+`Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines.
 `DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
 the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in, and
 `/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
@@ -289,26 +296,51 @@ starts a second queue. If you change the shape of any of them, restart the dev s
 
 ## Reels
 
-A reel is a filter over every clip in the library, rendered as one video. The video is an opening
-title, then the padded clips joined with nothing drawn on them, with an optional song under them.
-The Highlights page previews it live (`GET /api/reels/preview`), and Render saves it with
-`queueReel`.
+A reel is a list of lines rendered as one video: an opening title, then each line's span of its
+clip's source, joined with nothing drawn on them, with an optional song under them. A filter over
+every clip in the library fills the lines, and the user edits them on the Highlights page before
+rendering. Liam asked on 2026-12-16 to preview a reel and adjust it before it renders.
 
-The Highlights page has Filters on top, with Session, Player, and Play type chips (a session chip's
-text is `sessionLabel`). Under them are the clips the reel takes, with its count and length, then
-Options (Order, Padding, Audio, Title, and Music) ending in Name and Render, then the Reels list.
-A new reel pads each clip 1 s before and 0.5 s after (`DEFAULT_SPEC`). A saved reel keeps its own
-padding. An action's own padding overrides the reel's (see Matching and padding). The editor's header
-has Create highlight, which opens the page with the open video's session picked (`highlightsUrl`).
+The Highlights page, top to bottom, is Fill, the player, the timeline (see The Highlights
+timeline), Options, Render, and the Reels list. Fill has the Session, Player, and Play type chips
+(a session chip's text is `sessionLabel`), Order, Padding, the count and length the chips match
+(`GET /api/reels/preview`), and Fill timeline. After a fill it folds to one line from
+`fillSummary`, "Thursday, July 9 · Liam · Score · 12 clips", which opens it again. Options are
+Title, Audio, Music, and Name. A new reel pads each clip 1 s before and 0.5 s after
+(`DEFAULT_SPEC`). A saved reel keeps its own padding. An action's own padding overrides the reel's
+(see Matching and padding).
 
-**Snapshot.** Queueing a reel writes `reel_clips`, the clips it matched in order with their padded
-spans. The job renders the snapshot, so a render that restarts after a library switch or a server
-restart cuts the same spans. A reel is never rendered again in place: Render always queues a new
-reel (`POST /api/reels`) with a fresh snapshot, and an opened reel's name carries over unless the
-user changes it, so names may repeat. `excludeClipIds` lives in the filter, so a clip removed by
-hand stays out of a reel made from an opened one.
-Delete removes the row first, then stops the render, then deletes the file, so the stopped job finds
-no row to requeue. Deleting a video deletes its clips' snapshot rows and keeps the reel's file.
+**Drafts and lines.** A reel starts as a draft (`status = 'draft'`), whose `reel_clips` rows are
+its lines. A line is `{ clipId, inS, outS }` on the clip's source, on whole frames, at least one
+frame long, anywhere in the file. A fill makes each line the clip's padded span (`reelLines`). From
+then on the line and its clip are separate. Changing the clip in the editor doesn't change the
+line, and Reset to clip goes back to the clip's padded span as it is now (`paddedSpan`).
+Deleting a clip deletes its lines through the foreign key. Before it does, `noteLostLines` counts
+them on each draft in `lost_lines`, and the timeline says so until the lines are next saved. The
+reel's `filter`, `order`, and padding are the fill that made the lines, and they change only when
+the user fills again. `excludeClipIds` lives in the filter, so a clip left out stays out of a refill.
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/reels` | Every reel, newest first, with live render and upload state (`liveReels`) |
+| `POST /api/reels` | Makes a draft from `{ name, ...spec }`, its lines filled from the clips the spec matches, and returns it. An empty name stays empty, and the reel takes `reelName` when it is queued. |
+| `GET /api/reels/<id>` | The reel with its lines (`reelWithLines`) |
+| `PATCH /api/reels/<id>` | A draft's name and render options. Fields left out keep their values. |
+| `PUT /api/reels/<id>/lines` | Replaces a draft's lines with the list in the body (`parseLines`). A line whose clip is gone is dropped and counted in the reply. |
+| `POST /api/reels/<id>/fill` | Fills a draft's lines again from `{ filter, order, padBeforeS, padAfterS }` and keeps those as its fill |
+| `POST /api/reels/<id>/render` | Queues a draft that has lines |
+| `POST /api/reels/<id>/copy` | A new draft with a queued or rendered reel's lines, fill, and options, named by `copyName`: "<name> 2", or the next free number |
+| `DELETE /api/reels/<id>` | Deletes a reel and its file, or discards a draft |
+| `GET /api/reels/preview` | What a spec would fill: its lines, the clips left out, the length, and the default name |
+
+Every change but DELETE refuses a reel that isn't a draft with a 400. A queued reel's lines are the
+snapshot the job renders, so a render that restarts after a library switch or a server restart cuts
+the same spans, and a reel never changes once queued. The page keeps it open read-only with Edit a
+copy. `?session=`, `?player=`, and `?action=<key>` (each repeatable, as `highlightsUrl` writes them)
+make a filled draft in the page's load and redirect to `?reel=<id>`, so Create highlight lands on a
+ready preview and a reload makes no second draft. With none of them and no `?reel=`, the page opens
+empty. Delete removes the row first, then stops the render, then deletes the file, so the stopped
+job finds no row to requeue. Deleting a video deletes its clips' lines and keeps the reel's file.
 
 **Matching and padding.** A clip matches when one of its tags has a chosen player and a chosen
 action (empty lists match everything). `clipPadding` picks each clip's padding. It is the reel's,
@@ -327,7 +359,10 @@ overlap, and the overlap plays twice. Liam asked on 2026-12-16 for free throws c
    line, or two past 28 characters). It fades in from black over 0.4 s, and the darkening and the
    name fade out over the last 0.5 s, so it opens onto clip 1's first frame. Its audio is PCM
    silence of the same length. The name and the font path go into `drawtext` escaped by
-   `filterValue`, with `expansion=none`, so any character in a name draws as itself.
+   `filterValue`, with `expansion=none`, so any character in a name draws as itself. The darkening
+   is `drawbox` at `black@0.62` on yuv420p, which drops the frame's color as well. Pure red comes
+   out as (30, 28, 24), so every title so far has been grey. The Highlights player draws it grey
+   too.
 2. Each clip is encoded as one part into a temp folder from `mkdtemp`. A part (`reelClipArgs`) is
    cut from the original. It seeks
    to the start of its in frame, truncated to the microsecond, and writes `partFrames` whole frames
@@ -374,6 +409,59 @@ A reel's length is the title's frames plus the sum of its padded spans, each cut
 frames (`reelDuration`). Liam's three July clips at 1.5 s padding span 23.957 s and render as 718
 frames, 23.933 s, or 778 frames and 25.933 s with a 2 s title. On that reel, every frame from 2.0 s
 on equals the same reel rendered with no title.
+
+## The Highlights timeline
+
+The page's player and timeline show the open reel's lines. `DraftLines` (`src/lib/draft.svelte.ts`)
+holds them as the page edits them. Every edit replaces `lines` and is one undo step, and
+`PUT /api/reels/<id>/lines` saves them 300 ms after the last edit, while the page shows Saving. A
+drag shows its lines live and records one step when it ends. `settled` is the lines without a drag
+in progress, which the player plays. Navigating away saves at once (`flush`). Options and the name
+save the same way through `PATCH`. A load for the reel already open, as after a tag write, refreshes
+the lists and keeps the edits.
+
+**The player** is `ReelPlayback` (`src/lib/reelplayer.svelte.ts`) on `ReelPlayer.svelte`. `t` is the
+playhead on the render's clock: the title's frames, then each line's `partFrames` at 30 fps. So the
+timeline's length is the rendered file's, to the frame, and `lineAt` and `reelTimeOf` convert
+between the clock and a line's source time. Two `<video>` elements take turns on
+`/media/proxy/<sourceId>`: the one on screen plays a line while the other waits on the next line's
+first frame. Then:
+
+- **The cut.** Each frame the playing deck presents (`requestVideoFrameCallback`) says when it
+  reaches the screen, which tells when the line's out frame would. The waiting deck goes on screen
+  in that display frame. A cut by `currentTime` alone showed the out frame about half the time,
+  because `currentTime` read a display frame behind the compositor.
+- **The start.** A video's frames start moving about 60 ms after `play()` in Chrome, which held the
+  first frame of every line that long. The player learns that lag from each start's first moving
+  frame and starts the waiting deck that much early.
+- **The title** is drawn from `titleLayout`, the render's own layout numbers, as an SVG over line
+  1's first frame. It fades in from black only while playing, so a paused stage at 0 shows the name.
+
+`scripts/verify-timeline-joins.mjs` measures every join. It records each frame both decks present
+and when each goes on screen. Then it reports the last frame of the line ending, any frame past its
+out frame on screen, and how far the next line's first moving frame came from a perfect cut. It
+reads frames from `mediaTime`, because reading barcodes off the picture in each callback delayed
+the player's own animation frames. On 2026-12-16, headless and muted, Liam's 13-line July reel at
+29.97 fps ended every line on its last frame with none past it, and started the next within −0.5
+to +1.5 frames of a perfect cut, with a median of +0.5 frames (16.6 ms). The barcode test reel at 60 fps was within 0
+to 1 frame. Measure in a real window to see the cuts with sound.
+
+**The strip** is `ReelTimeline.svelte`. Each line is a block as wide as its length, no narrower
+than 44 px, after a faint title block (`stripSegments`). A drag keeps the scale it started with, so
+the strip doesn't rescale under the pointer. One `Drag` union says what the pointer is doing:
+`press`, `move` (reorder, with the other blocks sliding to open a gap), `trim` (the selected
+block's edges, through `trimLine`, with the player showing the frame under the handle by `show`),
+or `scrub`. A click selects a line and seeks there. The selected line's panel, `LinePanel.svelte`,
+has its ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves, Reset to clip,
+Remove, Open video, and its clip's tags.
+
+**Keys** work while the timeline or its panel has focus: Space plays, the arrows step a frame (with
+Shift, a second), `[` and `]` set the selected line's ends to the playhead when the playhead is in
+it, Delete removes the line, Esc deselects, and Cmd+Z and Cmd+Shift+Z step the undo history. A
+rendered reel takes Space, the arrows, and Esc. With a line selected and no name field open, an
+action key starts tagging its clip through `TagFlow`, as in the editor, and the tag writes join the
+same undo history. When a tag step ends, focus goes back to the strip. Liam asked on 2026-12-16 for
+tagging on the timeline.
 
 ## The editor and frame math
 
@@ -436,7 +524,9 @@ panel lists only the open video's clips.
   clip's in and out frames (`goTo`).
 - The selected clip is the tag target.
 
-The tag flow is `tagInput` in `src/lib/tags.ts`, a reducer over `TagStep`: `idle`, `player` (a
+The tag flow is `TagFlow` in `src/lib/tagflow.svelte.ts`, which the Highlights timeline uses too,
+on `TagChips.svelte` and `TagPalette.svelte`. Its steps come from `tagInput` in `src/lib/tags.ts`,
+a reducer over `TagStep`: `idle`, `player` (a
 pending tag waits for its player), and `scorer`. An action opens a pending tag and writes nothing.
 The tag is written when it gets a player, or none (Enter on an empty name field). `cancel` (Esc)
 writes nothing. An assist that gets a player goes on to `scorer`, where a pending Score tag waits
@@ -632,8 +722,9 @@ order:
    Put Back works. Where `trash` is missing, it moves the file into `~/.Trash`. If the move fails,
    nothing is deleted. A missing file is skipped. `trash` on a symlink trashes the link, not its
    target.
-2. It deletes the source row. Foreign keys delete its clips and their tags, export rows, and reel
-   snapshot rows. Exported clip files and rendered reels stay.
+2. It counts the lines its clips hold on drafts (`noteLostLines`), then deletes the source row.
+   Foreign keys delete its clips and their tags, export rows, and reel lines. Exported clip files
+   and rendered reels stay.
 3. It deletes the session if no videos are left, stops a running proxy or export of the video
    (`stopVideoJobs`), and deletes its proxy and sprite.
 
@@ -877,13 +968,18 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    test footage session and read the barcodes. The first frame of each clip must be its padded in
    frame, and 60 fps footage steps by 2. In ffprobe, the reel's frames must equal the sum of each
    part's `partFrames` and the title's frames.
-7. For changes to the song mix, run `scripts/verify-reel-music.mjs`, and on a real reel, render it
+7. For changes to the Highlights player, run `scripts/verify-timeline-joins.mjs` on a reel of the
+   test footage and on a real reel. No line may show a frame past its out frame, and every cut
+   must land within two frames. For timeline edits, trim a line and read it back with
+   `GET /api/reels/<id>`: its ends must be whole frames. Render a draft you trimmed and reordered,
+   and read each part's first barcode in the file.
+8. For changes to the song mix, run `scripts/verify-reel-music.mjs`, and on a real reel, render it
    with and without a song made by `ffmpeg -f lavfi -i sine=frequency=440:duration=10` and run it
    with `--reels`. It checks that the audio is as long as the video, that the song holds steady,
    loops, and falls over the last 2 s, and that the clips' sound is under it at `original_gain`.
-8. For YouTube changes, run `npm test` (the mock tests) and then Connect and Upload against the mock
+9. For YouTube changes, run `npm test` (the mock tests) and then Connect and Upload against the mock
    (see YouTube). There is no real upload until a user connects.
-9. For changes to the Mac app or its packaging, run `npm run app` once, then
+10. For changes to the Mac app or its packaging, run `npm run app` once, then
    `scripts/verify-app.mjs .` on a scratch library. For packaging, also run `npm run dist` and the
    same script on the app copied out of the universal dmg. An Apple silicon Mac runs only the
    app's arm64 half. To check the x86_64 half, run the Release workflow by hand on your branch

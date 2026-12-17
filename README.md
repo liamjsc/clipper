@@ -138,7 +138,8 @@ editor at that clip. Above the cards is how many show and how long they run toge
 - **Watch.** Move the pointer across a thumbnail to flip through the clip. Click the thumbnail to
   play the clip in its card, over and over, and click it again to stop. One card plays at a time.
 - **Make a highlight.** **Create highlight** opens the Highlights page with the same sessions,
-  players, and play types picked. What you typed and the sort stay behind.
+  players, and play types picked and the timeline filled from them. What you typed and the sort
+  stay behind. With nothing picked, it opens Highlights with no picks, ready for you to fill.
 
 **Clips** on a day on the Videos page or next to a player on the Players page opens the Clips page
 with that session or player picked.
@@ -284,44 +285,86 @@ Exporting a clip again replaces its earlier file.
 ## Make a highlight
 
 A highlight is one video made from a set of clips, such as Thursday's run or every play Andrew
-was tagged in. Open **Highlights** in the top bar. **Highlights** on a session, next to a player
-on the Players page, or **Create highlight** in the editor opens it with that session or player
-already picked.
+was tagged in. Open **Highlights** in the top bar. **Highlights** on a session, **Create
+highlight** on the Clips tab, or **Create highlight** in the editor opens it with that session,
+those players, and those play types already picked and the timeline already filled.
 
-1. Under **Filters**, pick a **Session**, a **Player**, or a **Play type**. A session chip shows
+You make a highlight in three steps. Pick the clips, adjust the timeline, and render it.
+
+### Pick the clips
+
+1. Under **Fill**, pick a **Session**, a **Player**, or a **Play type**. A session chip shows
    its date and its gym, such as "Thu Jul 9 · Magnuson Rec Center". A group with nothing picked
    takes everything. A clip matches when one of its tags has a picked player and a picked play
-   type, so Andrew and Steal finds Andrew's steals.
-2. Under the filters, the page lists the matching clips in order with the reel's length. Each clip
-   shows its session's date and its video's file name, which opens the editor at that clip. Click a
-   thumbnail to play the clip as the reel will cut it. Press × to leave a clip out of this reel. It
-   moves to **Left out**, where a click puts it back.
-3. Under **Options**, set the padding. Each clip runs this long before and after your marks, 1
-   second before and half a second after by default, which leaves room for the cut and the music.
-   An action with its own padding keeps it. **Free throw** starts with half a second before and a
-   quarter second after, so a free throw stays tight. To give an action its own padding, or take
-   it away, fill in or clear **Reel padding** on the **Players** page. When a clip's actions have
-   different paddings, each side takes the shortest.
-   **Order** sorts by time, groups by player, or shuffles. A shuffle keeps its order until the
-   clips change.
-4. The reel opens with its name over the first clip's first frame, held on a darkened picture for
-   2 seconds, and then it fades into the clip. **Title** sets how long it holds: Off, 1.5, 2, or 3
-   seconds.
-5. Pick a song under **Music** if you want one.
-6. Give the reel a **Name**, or keep the suggested one, and press **Render**. The name also names
+   type, so Andrew and Steal finds Andrew's steals. The count and length beside **Fill timeline**
+   follow your picks.
+2. Set the padding. Each clip runs this long before and after your marks, 1 second before and
+   half a second after by default, which leaves room for the cut and the music. An action with its
+   own padding keeps it. **Free throw** starts with half a second before and a quarter second
+   after, so a free throw stays tight. To give an action its own padding, or take it away, fill in
+   or clear **Reel padding** on the **Players** page. When a clip's actions have different
+   paddings, each side takes the shortest. **Order** sorts by time, groups by player, or
+   shuffles. A shuffle keeps its order until the clips change.
+3. Press **Fill timeline**. The page saves a draft whose timeline holds the matching clips, and
+   **Fill** folds into one line, such as "Thursday, July 9 · Liam · Score · 12 clips". To change
+   the picks, click that line, then press **Fill timeline** again. If you changed the timeline by
+   hand, the page asks first, because filling again puts every line back to what the picks give.
+
+### Adjust the timeline
+
+The player plays the timeline from the proxies, opening title included. Press Space or click
+the picture to play or pause. The song plays only in the rendered reel.
+
+Under the player, the timeline shows each clip as a block as wide as it is long. A clip on the
+timeline is a line. Changing a line never changes its clip, and changing the clip in the editor
+later never changes the line. Click a line to select it.
+
+- Drag either end of the selected line to trim it. The player shows the frame under the handle.
+- Drag a line left or right to move it, or press ‹ or › in its panel.
+- The panel under the timeline shows the line's start and end with −0.5 s, −1 f, +1 f, and
+  +0.5 s buttons. **Reset to clip** puts the line back to the clip with its padding, **Remove**
+  takes it off the timeline, and **Open video** opens the editor at the clip.
+- The panel also shows the clip's tags. Tag the clip as you would in the editor. Press an action
+  key, type a name, and press Enter. The tags belong to the clip, so the editor shows them too.
+
+These keys work while the timeline has focus:
+
+| Key | Does |
+|---|---|
+| Space | Play or pause |
+| ← and → | Step one frame |
+| Shift+← and Shift+→ | Step one second |
+| [ and ] | Set the selected line's start or end to the playhead |
+| Delete | Remove the selected line |
+| S, A, F, and the other action keys | Tag the selected line's clip |
+| Esc | Deselect the line |
+| Cmd+Z and Cmd+Shift+Z | Undo and redo |
+
+The draft saves each change a moment after you make it, while "Saving" shows beside the timeline.
+If you delete a clip that is on a draft's timeline, its line goes with it, and the timeline says
+so.
+
+### Render it
+
+1. The reel opens with its name over the first line's first frame, held on a darkened picture for
+   2 seconds, and then it fades into the line. Under **Options**, **Title** sets how long it
+   holds: Off, 1.5, 2, or 3 seconds.
+2. Pick a song under **Music** if you want one.
+3. Give the reel a **Name**, or keep the suggested one, and press **Render**. The name also names
    the file and the YouTube video.
 
-The reel renders in the background, clip by clip, and plays on the page when it is ready. On an
-M1 Pro it renders about 4.5 times faster than it plays, so a 2-minute reel takes about 30 seconds.
-It is saved as `reels/<title>-<date>.mp4` in your library, 1080p at 30 frames a second. Apart from
-the opening title, nothing is drawn on the clips. Set **Audio** to **None** before you render to
-leave the clips' own sound out. Footage shot at 60 frames a second plays at 30 in a reel.
+The reel renders the timeline as you left it, in the background, line by line, and plays on the
+page when it is ready. On an M1 Pro it renders about 4.5 times faster than it plays, so a
+2-minute reel takes about 30 seconds. It is saved as `reels/<title>-<date>.mp4` in your library,
+1080p at 30 frames a second. Apart from the opening title, nothing is drawn on the clips. Set
+**Audio** to **None** before you render to leave the clips' own sound out. Footage shot at 60
+frames a second plays at 30 in a reel.
 
-A reel keeps the clips and spans it rendered. Opening a saved reel loads its picks, and **Render**
-makes another reel from what the page shows, so clips marked or tagged since then join it. The
-earlier reel and its file stay. The new reel keeps the name unless you change it. **New reel**
-clears the name to start fresh from the same picks. The **Reels** list opens, plays, reveals, uploads, and deletes
-past reels. Deleting a reel deletes its file too. A video already on YouTube stays there.
+A rendered reel never changes. **Edit a copy** makes a new draft from its timeline and options,
+named "<name> 2". **New reel** clears the page to start fresh. The **Reels** list shows drafts
+first, with **Open** and **Discard**, then each rendered reel with **Play**, **Edit a copy**,
+**Reveal**, **Upload to YouTube**, and **Delete**. Deleting a reel deletes its file too. A video
+already on YouTube stays there.
 
 ## Add a song
 
