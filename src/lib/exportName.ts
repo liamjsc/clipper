@@ -1,5 +1,5 @@
+import { clipActions, clipPlayers, playerNames, type NameTag, type PlayerNames } from './clips.ts';
 import { formatClock } from './timecode.ts';
-import type { TagLike } from './tags.ts';
 
 export function slug(text: string): string {
 	return text
@@ -16,15 +16,14 @@ export function exportFolder(session: { date: string; name: string | null }): st
 	return name ? `${session.date}-${name}` : session.date;
 }
 
-function tagSlug(t: TagLike): string {
-	const head = `${slug(t.actionLabel)}${t.points ?? ''}`;
-	return t.playerName ? `${head}-${slug(t.playerName)}` : head;
-}
-
-/** `<clip index>-<mm-ss>-<tags>.mp4`, with the index padded to the clip count and the time on the session clock. */
-export function exportFileName(index: number, total: number, sessionClockS: number, tags: readonly TagLike[]): string {
+/**
+ * `<clip index>-<mm-ss>-<players>-<actions>.mp4`, with the index padded to the clip count, the time
+ * on the session clock, and the clip's players and actions (`clipName` without its "Clip <n>")
+ * slugged, with "to" for the arrow: `03-04-23-linh-to-john-assist-score.mp4`.
+ */
+export function exportFileName(index: number, total: number, sessionClockS: number, tags: readonly NameTag[], names: PlayerNames = playerNames(tags)): string {
 	const n = String(index).padStart(Math.max(2, String(total).length), '0');
 	const clock = formatClock(sessionClockS).replaceAll(':', '-');
-	const tagPart = tags.map(tagSlug).join('_');
-	return `${[n, clock, tagPart].filter(Boolean).join('-')}.mp4`;
+	const text = slug(`${clipPlayers(tags, names).replaceAll('→', 'to')} ${clipActions(tags)}`);
+	return `${[n, clock, text].filter(Boolean).join('-')}.mp4`;
 }

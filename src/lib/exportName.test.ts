@@ -10,20 +10,25 @@ describe('exportFolder', () => {
 });
 
 describe('exportFileName', () => {
-	const score = { actionLabel: 'Score', points: 3, playerName: 'Liam' };
-	const assist = { actionLabel: 'Assist', points: null, playerName: 'Ben' };
+	const assist = { actionLabel: 'Assist', playerId: 1, playerName: 'Linh' };
+	const score = { actionLabel: 'Score', playerId: 2, playerName: 'John T' };
 
-	it('pads the index, uses the session clock, and lists the tags', () => {
-		expect(exportFileName(3, 12, 263.6, [score, assist])).toBe('03-04-23-score3-liam_assist-ben.mp4');
+	it('pads the index, uses the session clock, and slugs the players and actions with "to" for the arrow', () => {
+		expect(exportFileName(3, 12, 263.6, [assist, score])).toBe('03-04-23-linh-to-john-assist-score.mp4');
 	});
 
-	it('leaves out tags when there are none and pads to the clip count', () => {
+	it('leaves out the name when there are no tags and pads to the clip count', () => {
 		expect(exportFileName(7, 140, 3725, [])).toBe('007-1-02-05.mp4');
 	});
 
-	it('keeps an untagged player and an action with no player readable', () => {
-		expect(exportFileName(1, 1, 5, [{ actionLabel: 'Block', points: null, playerName: null }])).toBe('01-00-05-block.mp4');
-		expect(exportFileName(1, 1, 5, [{ actionLabel: 'Score', points: null, playerName: 'José Ñ' }])).toBe('01-00-05-score-jose-n.mp4');
+	it('keeps an action with no player and an accented name readable', () => {
+		expect(exportFileName(1, 1, 5, [{ actionLabel: 'Block', playerId: null, playerName: null }])).toBe('01-00-05-block.mp4');
+		expect(exportFileName(1, 1, 5, [{ actionLabel: 'Score', playerId: 3, playerName: 'José Ñ' }])).toBe('01-00-05-jose-score.mp4');
+	});
+
+	it('names players as the session does', () => {
+		const names = new Map([[2, 'John T']]);
+		expect(exportFileName(1, 1, 5, [score], names)).toBe('01-00-05-john-t-score.mp4');
 	});
 });
 

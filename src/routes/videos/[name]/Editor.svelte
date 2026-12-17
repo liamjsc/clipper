@@ -2,7 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { assignLanes, clipName, clipNumbers } from '$lib/clips';
+	import { assignLanes, clipName, clipNumbers, playerNames } from '$lib/clips';
 	import Timeline from '$lib/components/Timeline.svelte';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
@@ -63,12 +63,10 @@
 	const prev = $derived(data.sources[position - 1]);
 	const next = $derived(data.sources[position + 1]);
 
-	/** Clips are numbered within their video. Names count tags across the session (`clipName`). */
+	/** Clips are numbered within their video. Names call players as the whole session does (`playerNames`). */
 	const numbers = $derived(clipNumbers(data.clips));
-	const names = $derived.by(() => {
-		const tags = data.clips.flatMap((c) => c.tags);
-		return new Map(data.clips.map((c) => [c.id, clipName({ id: c.id, n: numbers.get(c.id)! }, tags)]));
-	});
+	const shortNames = $derived(playerNames(data.clips.flatMap((c) => c.tags)));
+	const names = $derived(new Map(data.clips.map((c) => [c.id, clipName(c.tags, numbers.get(c.id)!, shortNames)])));
 	/** This video's clips, the only ones the panel and the timeline show. */
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
 	/** The selected clip, whose controls stay pinned under the clip list. */

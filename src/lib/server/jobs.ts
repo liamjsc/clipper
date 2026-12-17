@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { playerNames } from '../clips.ts';
 import type { ExportMode, ExportState, YouTubePrivacy } from '../domain.ts';
 import { exportFileName, exportFolder } from '../exportName.ts';
 import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder } from '../ffmpeg.ts';
@@ -271,7 +272,7 @@ function exportTarget(lib: Library, clipId: number) {
 	const all = sessionClips(session.id, order.map((s) => s.id));
 	const index = all.findIndex((c) => c.id === clipId);
 	const clock = (sourceOffsets(order).get(source.id) ?? 0) + clip.inS;
-	const name = exportFileName(index + 1, all.length, clock, all[index].tags);
+	const name = exportFileName(index + 1, all.length, clock, all[index].tags, playerNames(all.flatMap((c) => c.tags)));
 	return { clip, source, output: join(lib.clips, exportFolder(session), name) };
 }
 

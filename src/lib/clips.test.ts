@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignLanes, clipName, clipNumbers, firstName, overlaps, sortClips, type NameTag } from './clips.ts';
+import { assignLanes, chipLabel, clipActions, clipName, clipNumbers, clipTitle, firstName, overlaps, playerNames, sortClips, type NameTag } from './clips.ts';
 
 const clip = (id: number, sourceId: number, inS: number, outS: number) => ({ id, sourceId, inS, outS });
 
@@ -42,48 +42,85 @@ describe('assignLanes', () => {
 	});
 });
 
-describe('clipName', () => {
-	const SCORE = 1;
-	const STEAL = 4;
-	const MOVE = 7;
-	const tag = (clipId: number, actionId: number, actionLabel: string, playerId: number | null, playerName: string | null): NameTag => ({
-		clipId,
-		actionId,
+describe('clip names', () => {
+	const tag = (actionLabel: string, player: [number, string] | null = null): NameTag => ({
 		actionLabel,
-		playerId,
-		playerName
+		playerId: player?.[0] ?? null,
+		playerName: player?.[1] ?? null
 	});
-	const session = [
-		tag(1, SCORE, 'Score', 4, 'dan thompson'),
-		tag(2, STEAL, 'Steal', 5, 'Andrew Haviland'),
-		tag(3, SCORE, 'Score', 4, 'dan thompson'),
-		tag(5, MOVE, 'Move', 7, 'Linh'),
-		tag(5, SCORE, 'Score', 6, 'Brian'),
-		tag(6, STEAL, 'Steal', null, null),
-		tag(6, SCORE, 'Score', 4, 'dan thompson')
-	];
+	const LINH: [number, string] = [1, 'Linh'];
+	const JOHN: [number, string] = [2, 'John T'];
+	const DAN: [number, string] = [3, 'dan thompson'];
+	const ANDREW: [number, string] = [4, 'Andrew Haviland'];
+	const ROB: [number, string] = [5, 'Rob'];
+	const LIAM: [number, string] = [6, 'Liam'];
 
-	it('is "Clip n" until the clip has a tag', () => {
-		expect(clipName({ id: 4, n: 4 }, session)).toBe('Clip 4');
+	it('titles a clip by its players in tag order, joined with commas', () => {
+		expect(clipTitle([tag('Dribble', DAN), tag('Steal', ANDREW)], 3)).toBe('Dan, Andrew');
 	});
 
-	it('counts that player\'s tags of that action in the session, in clip order', () => {
-		expect(clipName({ id: 1, n: 1 }, session)).toBe('Dan Score 1');
-		expect(clipName({ id: 2, n: 2 }, session)).toBe('Andrew Steal 1');
-		expect(clipName({ id: 3, n: 3 }, session)).toBe('Dan Score 2');
+	it('reads an assist and a score as passer → scorer, whichever was tagged first', () => {
+		expect(clipTitle([tag('Assist', LINH), tag('Score', JOHN)], 1)).toBe('Linh → John');
+		expect(clipTitle([tag('Score', LIAM), tag('Assist', ROB)], 1)).toBe('Rob → Liam');
+		expect(clipTitle([tag('Assist', LINH), tag('Score', JOHN), tag('Dribble', DAN)], 1)).toBe('Linh → John, Dan');
 	});
 
-	it('joins several tags with " + "', () => {
-		expect(clipName({ id: 5, n: 5 }, session)).toBe('Linh Move 1 + Brian Score 1');
+	it('names a player once, and leaves out tags with no player', () => {
+		expect(clipTitle([tag('Score', LIAM), tag('Free throw', LIAM)], 2)).toBe('Liam');
+		expect(clipTitle([tag('Score'), tag('Steal', ANDREW)], 2)).toBe('Andrew');
 	});
 
-	it('reads a tag with no player as the action alone', () => {
-		expect(clipName({ id: 6, n: 6 }, session)).toBe('Steal + Dan Score 3');
+	it('is "Clip n" when no tag has a player', () => {
+		expect(clipTitle([], 4)).toBe('Clip 4');
+		expect(clipTitle([tag('Score')], 4)).toBe('Clip 4');
 	});
 
-	it('counts players by id, so two players with one first name keep separate counts', () => {
-		const twoDans = [tag(1, SCORE, 'Score', 4, 'Dan Thompson'), tag(2, SCORE, 'Score', 9, 'Dan Ruiz')];
-		expect(clipName({ id: 2, n: 2 }, twoDans)).toBe('Dan Score 1');
+	it('lists each action once, in tag order', () => {
+		expect(clipActions([tag('Assist', LINH), tag('Score', JOHN)])).toBe('Assist, Score');
+		expect(clipActions([tag('Score', LIAM), tag('Score', ROB), tag('Free throw')])).toBe('Score, Free throw');
+		expect(clipActions([])).toBe('');
+	});
+
+	it('writes the one-line name as title · actions', () => {
+		expect(clipName([tag('Assist', LINH), tag('Score', JOHN)], 1)).toBe('Linh → John · Assist, Score');
+		expect(clipName([tag('Score')], 4)).toBe('Clip 4 · Score');
+		expect(clipName([], 4)).toBe('Clip 4');
+	});
+
+	it('uses the names it is given, so a session tells its players apart everywhere', () => {
+		const session = [tag('Score', [7, 'Dan Ruiz']), tag('Assist', DAN), tag('Score', LINH)];
+		const names = playerNames(session);
+		expect(clipTitle(session.slice(1), 2, names)).toBe('Dan T → Linh');
+		expect(chipLabel(session[1], names)).toBe('Assist · Dan T');
+	});
+});
+
+describe('playerNames', () => {
+	const names = (...people: [number, string][]) => {
+		const named = playerNames(people.map(([id, name]) => ({ actionLabel: 'Score', playerId: id, playerName: name })));
+		return people.map(([id]) => named.get(id));
+	};
+
+	it('calls each player by first name', () => {
+		expect(names([1, 'Linh'], [2, 'andrew haviland'])).toEqual(['Linh', 'Andrew']);
+	});
+
+	it('adds the next initial when two players share a first name', () => {
+		expect(names([1, 'Dan Thompson'], [2, 'dan ruiz'], [3, 'Daniel'])).toEqual(['Dan T', 'Dan R', 'Daniel']);
+		expect(names([1, 'Dan'], [2, 'Dan Thompson'])).toEqual(['Dan', 'Dan T']);
+	});
+
+	it('falls back to the whole name when the initial is shared too', () => {
+		expect(names([1, 'Dan Thompson'], [2, 'Dan Taylor'])).toEqual(['Dan Thompson', 'Dan Taylor']);
+	});
+});
+
+describe('chipLabel', () => {
+	it('is the action and the player as titles call them', () => {
+		const names = new Map([[4, 'Andrew']]);
+		expect(chipLabel({ actionLabel: 'Steal', playerId: 4, playerName: 'Andrew Haviland' }, names)).toBe('Steal · Andrew');
+		expect(chipLabel({ actionLabel: 'Block', playerId: null, playerName: null }, names)).toBe('Block');
+		expect(chipLabel({ actionLabel: 'Score', points: 3, playerId: 4, playerName: 'Andrew Haviland' }, names)).toBe('Score 3 · Andrew');
 	});
 });
 

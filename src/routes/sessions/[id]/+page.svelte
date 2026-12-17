@@ -3,7 +3,7 @@
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { fade } from 'svelte/transition';
 	import { invalidateAll } from '$app/navigation';
-	import { clipName, clipNumbers, firstName } from '$lib/clips';
+	import { clipName, clipNumbers, firstName, playerNames } from '$lib/clips';
 	import SessionName from '$lib/components/SessionName.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
@@ -19,10 +19,8 @@
 	const session = $derived(data.session);
 	const videoOf = (id: number) => session.videos.find((v) => v.id === id)!;
 	const numbers = $derived(clipNumbers(data.clips));
-	const names = $derived.by(() => {
-		const tags = data.clips.flatMap((c) => c.tags);
-		return new Map(data.clips.map((c) => [c.id, clipName({ id: c.id, n: numbers.get(c.id)! }, tags)]));
-	});
+	const players = $derived(playerNames(data.clips.flatMap((c) => c.tags)));
+	const names = $derived(new Map(data.clips.map((c) => [c.id, clipName(c.tags, numbers.get(c.id)!, players)])));
 
 	const watch = new ProxyWatch(() => session.videos);
 

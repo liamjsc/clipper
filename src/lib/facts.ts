@@ -1,4 +1,4 @@
-import { clipName, clipNumbers, sortClips, type NameTag } from './clips.ts';
+import { chipLabel, clipName, clipNumbers, clipTitle, playerNames, sortClips, type NameTag } from './clips.ts';
 import type { Missing, ProxyStatus } from './domain.ts';
 import { orderSources, type SourceLike } from './sources.ts';
 
@@ -16,7 +16,7 @@ export type Facts = {
 	actions: Tally[];
 };
 
-export type FactTag = NameTag & { id: number };
+export type FactTag = NameTag & { id: number; clipId: number; actionId: number };
 export type FactClip = { inS: number; outS: number; tags: readonly FactTag[] };
 
 function sorted(counts: Map<number, Tally>): Tally[] {
@@ -77,8 +77,11 @@ export function videoState(s: { missing: Missing | null; proxyStatus: ProxyStatu
 	return s.missing ? 'missing' : BY_PROXY[s.proxyStatus];
 }
 
-/** A clip as the Library lists it. `n` is its number in its video, `name` its computed name. */
-export type ClipLine = { id: number; n: number; name: string; sourceId: number; inS: number; outS: number; tags: FactTag[] };
+/**
+ * A clip as the Library lists it. `n` is its number in its video. `name` is its one-line name,
+ * `title` its players or "Clip <n>", and `chips` a label per tag (`clipName`, `clipTitle`, `chipLabel`).
+ */
+export type ClipLine = { id: number; n: number; name: string; title: string; chips: string[]; sourceId: number; inS: number; outS: number; tags: FactTag[] };
 
 export type VideoSource = SourceLike & { sessionId: number; missing: Missing | null; proxyStatus: ProxyStatus };
 export type Video<S extends VideoSource> = S & { state: VideoState; facts: Facts; clips: ClipLine[] };
@@ -112,17 +115,14 @@ export function groupSessions<R extends { id: number; date: string }, S extends 
 				clips.filter((c) => c.sessionId === session.id),
 				ordered.map((s) => s.id)
 			);
-			const sessionTags = inOrder.flatMap((c) => tagsOf.get(c.id) ?? []);
+			const names = playerNames(inOrder.flatMap((c) => tagsOf.get(c.id) ?? []));
 			const numbers = clipNumbers(inOrder);
-			const lines: ClipLine[] = inOrder.map((c) => ({
-				id: c.id,
-				n: numbers.get(c.id)!,
-				name: clipName({ id: c.id, n: numbers.get(c.id)! }, sessionTags),
-				sourceId: c.sourceId,
-				inS: c.inS,
-				outS: c.outS,
-				tags: tagsOf.get(c.id) ?? []
-			}));
+			const lines: ClipLine[] = inOrder.map((c) => {
+				const n = numbers.get(c.id)!;
+				const tags = tagsOf.get(c.id) ?? [];
+				const chips = tags.map((t) => chipLabel(t, names));
+				return { id: c.id, n, name: clipName(tags, n, names), title: clipTitle(tags, n, names), chips, sourceId: c.sourceId, inS: c.inS, outS: c.outS, tags };
+			});
 			const videos = ordered.map((s) => {
 				const own = lines.filter((c) => c.sourceId === s.id);
 				return { ...s, state: videoState(s), facts: clipFacts(own), clips: own };
