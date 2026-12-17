@@ -10,7 +10,10 @@
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { sessionUrl, videoUrl } from '$lib/sessions';
 	import { formatTimecode, frameCount, frameStart, toFrame } from '$lib/timecode';
-	import { IDLE, rankPlayers, scoreFlow, tagInput, tagLabel, type TagInput, type TagStep, type TagWrite } from '$lib/tags';
+	import TagChips from '$lib/components/TagChips.svelte';
+	import TagPalette from '$lib/components/TagPalette.svelte';
+	import { call, TagFlow } from '$lib/tagflow.svelte';
+	import type { TagStep } from '$lib/tags';
 	import { transportLabel } from '$lib/transport';
 	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
 	import { deleteVideo } from '$lib/videos';
@@ -35,30 +38,14 @@
 	let marks = $state.raw<Marks>(NO_MARKS);
 	let focus = $state.raw<Focus>(NO_FOCUS);
 	let flash = $state<number | null>(null);
-	let tagStep = $state.raw<TagStep>(IDLE);
-	/** The name field's text while a tag waits for its player, and the suggestion Enter and Space pick (-1 for none). */
-	let query = $state('');
-	let highlight = $state(-1);
 	/** The clip playing over and over: the clip `loop` last started, until it is no longer the selected clip. */
 	let looping = $state<number | null>(null);
 
 	type ClipRow = (typeof data.clips)[number];
-	type PlayerRow = (typeof data.players)[number];
 	const actionByKey = $derived(new Map(data.actions.map((a) => [a.key, a])));
-	const actionById = $derived(new Map(data.actions.map((a) => [a.id, a])));
 	const actionKeys = $derived(data.actions.map((a) => a.key.toUpperCase()).join(' '));
 	const selected = $derived(focus.kind === 'none' ? null : focus.id);
 	const editing = $derived(focus.kind === 'editing' ? focus.id : null);
-	const pending = $derived(tagStep.kind === 'idle' ? null : tagStep.pending);
-	/** Assist then Score: after an assist gets its passer, the next name is the scorer's. */
-	const flow = $derived(scoreFlow(data.actions));
-	const pendingAction = $derived(pending && actionById.get(pending.actionId));
-	const fieldLabel = $derived(tagStep.kind === 'scorer' ? 'Scorer' : (pendingAction?.label ?? ''));
-	/** Up to six players for the typed name, best match first, recently tagged first (`rankPlayers`). */
-	const suggestions = $derived(rankPlayers(query, data.players, data.recent).slice(0, 6));
-	const typed = $derived(query.trim());
-	/** The player Enter and Space pick. */
-	const chosen = $derived(highlight >= 0 ? suggestions[highlight] : undefined);
 
 	const position = $derived(data.sources.findIndex((s) => s.id === source.id));
 	const prev = $derived(data.sources[position - 1]);
@@ -92,16 +79,8 @@
 	/** A message about the last event. It shows until the marks, the focus, or the tag step change, then the status line describes them again. */
 	let note = $state.raw<(Status & { marks: Marks; focus: Focus; step: TagStep }) | null>(null);
 	const status = $derived.by((): Status => {
-		if (note && note.marks === marks && note.focus === focus && note.step === tagStep) return note;
-		if (tagStep.kind !== 'idle') {
-			const scorer = tagStep.kind === 'scorer';
-			const esc = scorer ? 'Esc keeps the assist alone' : 'Esc cancels';
-			if (chosen) return { text: `${fieldLabel}: Enter or Space picks ${chosen.name}, arrows pick another, ${esc}.`, tone: 'info' };
-			if (typed) return { text: `${fieldLabel}: nobody is called ${typed}. Enter adds them and tags them.`, tone: 'info' };
-			return scorer
-				? { text: 'Scorer: type their name. Enter alone or Esc keeps the assist alone.', tone: 'info' }
-				: { text: `${fieldLabel}: type a name. Enter alone saves it with no player, Esc cancels.`, tone: 'info' };
-		}
+		if (note && note.marks === marks && note.focus === focus && note.step === tagFlow.step) return note;
+		if (tagFlow.prompt) return tagFlow.prompt;
 		if (editing !== null) return { text: `Editing clip ${numberOf(editing)}: I O [ ] adjust, Enter saves, Esc cancels.`, tone: 'info' };
 		if (isRange(marks)) return { text: 'In and out set. Enter saves a new clip, Esc clears.', tone: 'info' };
 		if (marks.in !== null) return { text: `In set at ${formatTimecode(marks.in, fps)}. Press O for out.`, tone: 'info' };
@@ -169,17 +148,7 @@
 	});
 
 	function say(text: string, tone: Status['tone'] = 'info') {
-		note = { text, tone, marks, focus, step: tagStep };
-	}
-
-	async function call(method: string, url: string, body?: unknown) {
-		const res = await fetch(url, {
-			method,
-			headers: body ? { 'content-type': 'application/json' } : undefined,
-			body: body ? JSON.stringify(body) : undefined
-		});
-		if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? `HTTP ${res.status}`);
-		return res.status === 204 ? {} : res.json();
+		note = { text, tone, marks, focus, step: tagFlow.step };
 	}
 
 	/** The last write that worked. "✓ Saved" shows in the status line, and on its clip's row, for two seconds. */
@@ -252,9 +221,9 @@
 	}
 
 	function step(direction: 'undo' | 'redo') {
-		if (direction === 'undo' && pendingAction) {
-			const { label } = pendingAction;
-			cancelTag();
+		if (direction === 'undo' && tagFlow.pendingAction) {
+			const { label } = tagFlow.pendingAction;
+			tagFlow.cancel();
 			say(`Cancelled ${label}. Nothing was saved.`);
 			return;
 		}
@@ -277,7 +246,6 @@
 	}
 
 	type TagRow = ClipRow['tags'][number];
-	const findTag = (id: number) => data.clips.flatMap((c) => c.tags).find((t) => t.id === id);
 	const tagBody = (t: Pick<TagRow, 'id' | 'actionId' | 'points' | 'playerId'>) => ({
 		id: t.id,
 		actionId: t.actionId,
@@ -297,7 +265,7 @@
 			? await api('PATCH', `/api/clips/${old.id}`, span)
 			: await api('POST', '/api/clips', { sourceId: source.id, ...span });
 		if (!clip) return;
-		cancelTag();
+		tagFlow.cancel();
 		focus = { kind: 'selected', id: clip.id };
 		marks = NO_MARKS;
 		if (!old) flash = clip.id;
@@ -325,7 +293,7 @@
 			goto(`${clipUrl(clip)}${then}`);
 			return;
 		}
-		if (clip.id !== selected) cancelTag();
+		if (clip.id !== selected) tagFlow.cancel();
 		if (editing !== null) marks = NO_MARKS;
 		focus = { kind: 'selected', id: clip.id };
 		player.seek(toFrame(clip.inS, fps));
@@ -338,7 +306,7 @@
 			say('Select a clip first, then press E to change its in and out.', 'error');
 			return;
 		}
-		cancelTag();
+		tagFlow.cancel();
 		focus = { kind: 'editing', id: clip.id };
 		marks = { in: toFrame(clip.inS, fps), out: toFrame(clip.outS, fps) };
 		player.seek(marks.in!);
@@ -371,14 +339,14 @@
 	}
 
 	function deselect() {
-		cancelTag();
+		tagFlow.cancel();
 		if (editing !== null) marks = NO_MARKS;
 		focus = NO_FOCUS;
 	}
 
 	function clear() {
 		if (focus.kind === 'none' && marks.in === null && marks.out === null) return;
-		cancelTag();
+		tagFlow.cancel();
 		const before = view();
 		marks = NO_MARKS;
 		focus = NO_FOCUS;
@@ -392,7 +360,7 @@
 		if (!confirm(`Delete clip ${n}?`)) return;
 		const before = view();
 		if (!(await api('DELETE', `/api/clips/${clip.id}`))) return;
-		cancelTag();
+		tagFlow.cancel();
 		focus = NO_FOCUS;
 		const views = { before, after: view() };
 		await invalidateAll();
@@ -415,151 +383,21 @@
 		}
 	}
 
-	let tagging = Promise.resolve();
-	/** Counts failed tag writes. A write queued behind a failed one assumed it worked, so it is dropped. */
-	let failures = 0;
-
-	/**
-	 * Moves the tag flow at once and queues the write, so a key pressed while a tag saves already sees
-	 * the next step. Writes run one at a time. A failed write puts its step back, so the pick can be
-	 * made again. `added` is a player just added for this pick, whom undo removes with the tag.
-	 */
-	function feed(input: TagInput, added?: PlayerRow) {
-		if (input.kind === 'action' && tagStep.kind === 'idle' && selected === null) {
-			say('Save or select a clip first, then tag it.', 'error');
-			return;
-		}
-		if (input.kind === 'player' && tagStep.kind === 'idle') {
-			say('Pick an action first, then the player.', 'hint');
-			return;
-		}
-		const before = tagStep;
-		const { next, write } = tagInput(before, input, selected, flow);
-		tagStep = next;
-		if (next.kind !== before.kind) {
-			query = '';
-			highlight = -1;
-		}
-		if (!write) return;
-		const queued = failures;
-		tagging = tagging.then(async () => {
-			if (queued !== failures) return;
-			try {
-				await saveTag(write, added);
-			} catch (e) {
-				failures++;
-				if (added) await keepPlayer(added).catch(() => {});
-				tagStep = before;
-				failed(e);
-				return;
-			}
-			if (tagStep === IDLE) tagged(write.clipId);
-		});
-	}
-
-	function cancelTag() {
-		feed({ kind: 'cancel' });
-	}
-
-	function tagged(clipId: number) {
-		say(`Clip ${numberOf(clipId)} is now ${names.get(clipId)}. Another action key adds a tag, I and O start the next clip.`);
-	}
-
-	const playerBody = (p: PlayerRow) => ({ id: p.id, name: p.name });
-
-	/** Writes a completed tag as one undo step. Undo also removes `added`, a player quick-added for it. */
-	async function saveTag(w: TagWrite, added?: PlayerRow) {
-		const tag = await call('POST', `/api/clips/${w.clipId}/tags`, { actionId: w.actionId, playerId: w.playerId });
-		await invalidateAll();
-		wrote(w.clipId);
-		const label = tagLabel(findTag(tag.id) ?? { actionLabel: actionById.get(w.actionId)?.label ?? '', points: null, playerName: null });
-		const body = tagBody(tag);
-		commit(`${added ? `add ${added.name} and ` : ''}tag ${label} on clip ${numberOf(w.clipId)}`, null, {
-			undo: async () => {
-				await call('DELETE', `/api/tags/${tag.id}`);
-				if (added) await call('DELETE', `/api/players/${added.id}`);
-			},
-			redo: async () => {
-				if (added) await call('POST', '/api/players', playerBody(added));
-				await call('POST', `/api/clips/${w.clipId}/tags`, body);
-			}
-		});
-	}
-
-	async function removeTag(tagId: number) {
-		const tag = findTag(tagId);
-		if (!tag) return;
-		if (!(await api('DELETE', `/api/tags/${tagId}`))) return;
-		await invalidateAll();
-		wrote(tag.clipId);
-		commit(`remove ${tagLabel(tag)} from clip ${numberOf(tag.clipId)}`, null, {
-			undo: () => call('POST', `/api/clips/${tag.clipId}/tags`, tagBody(tag)),
-			redo: () => call('DELETE', `/api/tags/${tagId}`)
-		});
-	}
-
-	/** A player added for a tag that then failed to save: the player stays, as their own undo step. */
-	async function keepPlayer(added: PlayerRow) {
-		await invalidateAll();
-		wrote(null);
-		commit(`add player ${added.name}`, null, {
-			undo: () => call('DELETE', `/api/players/${added.id}`),
-			redo: () => call('POST', '/api/players', playerBody(added))
-		});
-	}
-
-	/** Enter on a name no player has: adds them as a player, then tags them. */
-	async function addPlayer(name: string) {
-		let added: PlayerRow;
-		try {
-			added = await call('POST', '/api/players', { name });
-		} catch (e) {
-			failed(e);
-			return;
-		}
-		if (tagStep.kind === 'idle') await keepPlayer(added);
-		else feed({ kind: 'player', playerId: added.id }, added);
-	}
-
-	const autofocus = (el: HTMLElement) => el.focus();
-
-	/** Moves the highlight through the suggestions, wrapping at either end. */
-	function move(by: number) {
-		const n = suggestions.length;
-		if (n) highlight = highlight < 0 ? (by > 0 ? 0 : n - 1) : (highlight + by + n) % n;
-	}
-
-	/**
-	 * Keys in the name field. Letters type, and the window's handler ignores text fields, so no
-	 * letter reaches the transport keys. Space picks only a match: with none, it types, for a new
-	 * player's full name.
-	 */
-	function fieldKey(e: KeyboardEvent) {
-		if (e.altKey) return;
-		if (e.metaKey || e.ctrlKey) {
-			if (e.key.toLowerCase() === 'z' && !e.shiftKey && !query) {
-				e.preventDefault();
-				step('undo');
-			}
-			return;
-		}
-		if (e.key === 'Escape') feed({ kind: 'cancel' });
-		else if (e.key === 'Enter') {
-			if (chosen) feed({ kind: 'player', playerId: chosen.id });
-			else if (typed) void addPlayer(typed);
-			else feed({ kind: 'player', playerId: null });
-		} else if (e.key === ' ' && (chosen || !typed)) {
-			if (chosen) feed({ kind: 'player', playerId: chosen.id });
-		} else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') move(1);
-		else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') move(-1);
-		else return;
-		e.preventDefault();
-	}
-
-	/** Leaving the name field ends the step as Esc does, unless the whole window lost focus. */
-	function fieldBlur() {
-		if (document.hasFocus()) cancelTag();
-	}
+	const tagFlow = new TagFlow({
+		actions: () => data.actions,
+		players: () => data.players,
+		recent: () => data.recent,
+		target: () => selected,
+		tags: () => data.clips.flatMap((c) => c.tags),
+		refresh: invalidateAll,
+		commit: (label, server) => commit(label, null, server),
+		undo: () => step('undo'),
+		clipLabel: (clipId) => `clip ${numberOf(clipId)}`,
+		say,
+		wrote,
+		failed,
+		tagged: (clipId) => say(`Clip ${numberOf(clipId)} is now ${names.get(clipId)}. Another action key adds a tag, I and O start the next clip.`)
+	});
 
 	/** Shift+I and Shift+O: the playhead to the in or out mark, or with no marks, to the selected clip's. */
 	function goTo(which: 'in' | 'out') {
@@ -606,7 +444,7 @@
 		},
 		e: () => edit(),
 		Escape: () => {
-			if (tagStep.kind !== 'idle') cancelTag();
+			if (tagFlow.step.kind !== 'idle') tagFlow.cancel();
 			else if (editing !== null) cancelEdit();
 			else clear();
 		},
@@ -630,7 +468,7 @@
 		const action = actionByKey.get(key);
 		if (action) {
 			e.preventDefault();
-			if (!e.repeat) feed({ kind: 'action', actionId: action.id });
+			if (!e.repeat) tagFlow.feed({ kind: 'action', actionId: action.id });
 			return;
 		}
 		if (e.shiftKey && (key === 'i' || key === 'o')) {
@@ -803,75 +641,13 @@
 						<button class="btn small done" data-testid="done" onmousedown={(e) => e.preventDefault()} onclick={deselect}>Done · <kbd>Esc</kbd></button>
 					{/if}
 				</div>
-				{#if focused.tags.length || pending?.clipId === focused.id}
-					<div class="chips">
-						{#each focused.tags as tag (tag.id)}
-							<span class="chip small">
-								{chipLabel(tag, shortNames)}
-								<button class="x" aria-label="Remove tag" onclick={() => removeTag(tag.id)}>×</button>
-							</span>
-						{/each}
-						{#if pending?.clipId === focused.id}
-							<span class="chip small pending" title="Not saved until you pick a player, or press Enter for none">{pendingAction?.label} ·&nbsp;?</span>
-						{/if}
-					</div>
-				{/if}
+				<TagChips flow={tagFlow} clipId={focused.id} tags={focused.tags} label={(tag) => chipLabel(tag, shortNames)} />
 			{/if}
 			<div class="statusline">
 				<p class="status {status.tone}" data-testid="status">{status.text}</p>
 				{#if saved}<span class="saved" data-testid="saved">✓ Saved</span>{/if}
 			</div>
-			<div class="palette" data-testid="palette">
-				<div class="prow" class:live={tagStep.kind === 'idle' && selected !== null} data-row="actions">
-					<span class="plabel">Tag</span>
-					{#each data.actions as a (a.id)}
-						<button
-							class="pbtn"
-							class:on={pending?.actionId === a.id}
-							data-action={a.key}
-							onmousedown={(e) => e.preventDefault()}
-							onclick={() => feed({ kind: 'action', actionId: a.id })}><kbd>{a.key.toUpperCase()}</kbd>{a.label}</button
-						>
-					{/each}
-				</div>
-				<div class="prow" class:live={tagStep.kind !== 'idle'} data-row="players">
-					{#if tagStep.kind === 'idle'}
-						<span class="plabel" data-testid="player-label">Player</span>
-						<input class="field name" disabled placeholder="An action key, then a name" aria-label="Player name" />
-					{:else}
-						<label class="plabel ask" for="tag-name" data-testid="player-label">{fieldLabel}</label>
-						<input
-							id="tag-name"
-							class="field name"
-							data-testid="tag-name"
-							bind:value={query}
-							use:autofocus
-							oninput={(e) => (highlight = e.currentTarget.value.trim() ? 0 : -1)}
-							onkeydown={fieldKey}
-							onblur={fieldBlur}
-							placeholder="Type a name"
-							autocomplete="off"
-							spellcheck="false"
-						/>
-					{/if}
-					{#each suggestions as p, i (p.id)}
-						<button
-							class="pbtn"
-							class:hi={i === highlight}
-							data-player={p.id}
-							onmousedown={(e) => e.preventDefault()}
-							onclick={() => feed({ kind: 'player', playerId: p.id })}>{p.name}</button
-						>
-					{/each}
-					{#if tagStep.kind !== 'idle' && typed && !suggestions.length}
-						<button class="pbtn hi" data-add onmousedown={(e) => e.preventDefault()} onclick={() => void addPlayer(typed)}>Add '{typed}'</button>
-					{:else if tagStep.kind !== 'idle' && !typed}
-						<button class="pbtn" data-none onmousedown={(e) => e.preventDefault()} onclick={() => feed({ kind: 'player', playerId: null })}
-							><kbd>↵</kbd>{tagStep.kind === 'scorer' ? 'Assist only' : 'No player'}</button
-						>
-					{/if}
-				</div>
-			</div>
+			<TagPalette flow={tagFlow} actions={data.actions} live={tagFlow.step.kind === 'idle' && selected !== null} />
 		</div>
 	</aside>
 </div>
@@ -1020,7 +796,7 @@
 	.clip.selected { border-color: var(--clip); border-left-color: var(--clip); background: var(--clip-soft); }
 	.dim .clip:not(.selected, :hover) { opacity: 0.55; }
 	.clip.editing { border-color: var(--mark); border-left-color: var(--mark); }
-	.play, .pick, .x {
+	.play, .pick {
 		border: none;
 		background: none;
 		padding: 0;
@@ -1038,51 +814,5 @@
 	.n { color: var(--clip); font-weight: 700; }
 	.chips { display: flex; flex-wrap: wrap; gap: 3px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
-	.chip.pending { border-style: dashed; color: var(--ink-soft); }
-	.x { color: var(--ink-faint); font-size: 13px; line-height: 1; }
-	.x:hover { color: var(--danger); }
 	.empty { font-size: 13px; padding: 8px 0; }
-	.palette {
-		display: grid;
-		gap: 4px;
-	}
-	.prow {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px;
-		padding: 4px;
-		border: 1px solid transparent;
-		border-radius: var(--radius-sm);
-		opacity: 0.6;
-	}
-	.prow.live {
-		border-color: var(--accent);
-		background: var(--accent-soft);
-		opacity: 1;
-	}
-	.plabel {
-		width: 100%;
-		font-size: 11px;
-		color: var(--ink-soft);
-	}
-	.plabel.ask { color: var(--accent); font-weight: 600; }
-	.prow .name { width: 100%; height: 28px; }
-	.pbtn {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		height: 26px;
-		padding: 0 8px 0 4px;
-		border: 1px solid var(--line-strong);
-		border-radius: var(--radius-sm);
-		background: var(--raised);
-		font-size: 13px;
-		cursor: pointer;
-		white-space: nowrap;
-	}
-	.pbtn:hover { border-color: var(--ink-faint); }
-	.pbtn.on, .pbtn.hi { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-	.pbtn.on kbd { background: none; border-color: var(--accent-ink); color: var(--accent-ink); }
-	.pbtn[data-player] { padding: 0 8px; }
 </style>
