@@ -150,11 +150,12 @@
 	async function render() {
 		error = '';
 		sending = true;
-		const res = await fetch('/api/reels', {
+		const made = await fetch('/api/reels', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ name, ...spec })
 		});
+		const res = made.ok ? await fetch(`/api/reels/${(await made.clone().json()).id}/render`, { method: 'POST' }) : made;
 		sending = false;
 		if (!res.ok) {
 			error = (await res.json().catch(() => null))?.message ?? `Render failed (${res.status})`;

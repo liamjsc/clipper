@@ -147,12 +147,15 @@ export const reels = sqliteTable('reels', {
 	youtubeId: text('youtube_id'),
 	/** What the next upload asks for. After an upload, what YouTube set. */
 	youtubePrivacy: text('youtube_privacy', { enum: YOUTUBE_PRIVACY }).notNull().default('unlisted'),
-	youtubeUploadedAt: text('youtube_uploaded_at')
+	youtubeUploadedAt: text('youtube_uploaded_at'),
+	/** Lines a draft lost because their clips were deleted, until its lines are next saved. */
+	lostLines: integer('lost_lines').notNull().default(0)
 });
 
 /**
- * The clips a reel renders, in order, with the padded span each one uses. A snapshot taken when
- * the reel is queued, so a render that restarts cuts the same spans.
+ * A reel's lines: the clips it renders, in order, with the span of its source each one uses. A
+ * draft's lines change until it is queued. Then they are the snapshot, so a render that restarts
+ * cuts the same spans.
  */
 export const reelClips = sqliteTable(
 	'reel_clips',

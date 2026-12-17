@@ -71,6 +71,13 @@
       "when": 1797484339750,
       "tag": "0009_drop_player_hotkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797488555462,
+      "tag": "0010_draft_lost_lines",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { clips, sessions, sources } from './db/index.ts';
 import { stopVideoJobs } from './jobs.ts';
 import { library } from './library.ts';
+import { noteLostLines } from './reels.ts';
 import { dropEmptySessions } from './sessions.ts';
 
 const run = promisify(execFile);
@@ -47,6 +48,7 @@ export async function deleteVideo(sourceId: number): Promise<{ fileName: string;
 	if (existsSync(source.path)) await moveToTrash(source.path);
 	const clipIds = lib.db.select({ id: clips.id }).from(clips).where(eq(clips.sourceId, sourceId)).all().map((c) => c.id);
 	const session = lib.db.transaction((tx) => {
+		noteLostLines(tx, clipIds);
 		tx.delete(sources).where(eq(sources.id, sourceId)).run();
 		dropEmptySessions(tx);
 		return tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, source.sessionId)).get()?.id ?? null;

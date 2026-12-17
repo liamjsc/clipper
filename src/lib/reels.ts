@@ -186,12 +186,15 @@ export function reelLines<C extends ReelCandidate>(spec: ReelSpec, candidates: r
 		spec.filter
 	);
 	return {
-		lines: kept.map((clip) => {
-			const pad = clipPadding(clip.tags, spec);
-			return { clip, ...padSpan(clip, pad.padBeforeS, pad.padAfterS) };
-		}),
+		lines: kept.map((clip) => ({ clip, ...paddedSpan(clip, spec) })),
 		removed: matched.filter((c) => out.has(c.id)).sort(byTime)
 	};
+}
+
+/** The span a reel cuts from a clip: padded by `clipPadding` with the reel's padding. */
+export function paddedSpan(clip: ReelCandidate, reel: { padBeforeS: number; padAfterS: number }): { inS: number; outS: number } {
+	const pad = clipPadding(clip.tags, reel);
+	return padSpan(clip, pad.padBeforeS, pad.padAfterS);
 }
 
 /** Output frames for a span of the source: the reel runs at REEL_FPS. */
@@ -261,6 +264,12 @@ export function reelDates(dates: readonly string[]): string {
 	const head = fmt(first, first.slice(0, 4) === last.slice(0, 4) ? { month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' });
 	const tail = fmt(last, { month: 'long', day: 'numeric', year: 'numeric' });
 	return `${head} ${days.length === 2 ? 'and' : 'to'} ${tail}`;
+}
+
+/** A copy's name: "<name> 2", or the next number no reel has. */
+export function copyName(name: string, taken: readonly string[]): string {
+	const names = new Set(taken);
+	for (let n = 2; ; n++) if (!names.has(`${name} ${n}`)) return `${name} ${n}`;
 }
 
 /** "Andrew · Steals" is "andrew-steals". */

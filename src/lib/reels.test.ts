@@ -3,6 +3,7 @@ import { formatLength } from './format.ts';
 import {
 	ALL_CLIPS,
 	clipPadding,
+	copyName,
 	matchClips,
 	orderClips,
 	padSpan,
@@ -326,5 +327,13 @@ describe('formatLength', () => {
 		expect(formatLength(26.43)).toBe('0:26');
 		expect(formatLength(112)).toBe('1:52');
 		expect(formatLength(3723)).toBe('1:02:03');
+	});
+});
+
+describe('copyName', () => {
+	it('numbers a copy from 2, past names in use', () => {
+		expect(copyName('Highlights', [])).toBe('Highlights 2');
+		expect(copyName('Highlights', ['Highlights', 'Highlights 2', 'Highlights 3'])).toBe('Highlights 4');
+		expect(copyName('Game 7', ['Game 7'])).toBe('Game 7 2');
 	});
 });

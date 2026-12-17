@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { readJson, parseSpan } from '$lib/server/body';
 import { clips, db, sources } from '$lib/server/db/index';
+import { noteLostLines } from '$lib/server/reels';
 import type { RequestHandler } from './$types';
 
 function find(id: string) {
@@ -25,6 +26,9 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 
 export const DELETE: RequestHandler = ({ params }) => {
 	const { clip } = find(params.id);
-	db().delete(clips).where(eq(clips.id, clip.id)).run();
+	db().transaction((tx) => {
+		noteLostLines(tx, [clip.id]);
+		tx.delete(clips).where(eq(clips.id, clip.id)).run();
+	});
 	return new Response(null, { status: 204 });
 };

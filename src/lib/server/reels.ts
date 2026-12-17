@@ -1,7 +1,9 @@
-import { asc, count, desc, eq } from 'drizzle-orm';
-import { reelDates, reelDuration, reelLines, reelName, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
+import { error } from '@sveltejs/kit';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
-import { actions, db, gyms, players, reelClips, reels, sessions } from './db/index.ts';
+import type { Line, LineSource } from '../timeline.ts';
+import { actions, clips, db, gyms, players, reelClips, reels, sessions, sources, type Db } from './db/index.ts';
 import { running, uploadStates } from './jobs.ts';
 import { sessionOverview } from './queries.ts';
 
@@ -71,12 +73,9 @@ export async function previewReel(spec: ReelSpec) {
 	};
 }
 
-/** Saves a new reel with `spec`, snapshots the clips and padded spans it renders, and queues it. */
-export async function queueReel(name: string, spec: ReelSpec): Promise<{ id: number } | { error: string; status: number }> {
-	const { lines } = reelLines(spec, await reelCandidates());
-	if (lines.length === 0) return { error: 'No clips match this filter.', status: 400 };
-	const values = {
-		name: name.trim() || reelName(spec.filter, known()),
+/** A reel's columns that come from its spec: the fill that made its lines, and the render options. */
+function specColumns(spec: ReelSpec) {
+	return {
 		filter: spec.filter,
 		padBeforeS: spec.padBeforeS,
 		padAfterS: spec.padAfterS,
@@ -85,18 +84,131 @@ export async function queueReel(name: string, spec: ReelSpec): Promise<{ id: num
 		titleS: spec.titleS,
 		musicPath: spec.musicPath,
 		musicGain: spec.musicGain,
-		originalGain: spec.originalGain,
-		status: 'queued' as const,
-		progress: 0,
-		error: null
+		originalGain: spec.originalGain
 	};
+}
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** Replaces a reel's lines in order, and clears the count of lines it lost. */
+function writeLines(tx: Tx, reelId: number, lines: readonly Line[]) {
+	tx.delete(reelClips).where(eq(reelClips.reelId, reelId)).run();
+	if (lines.length) tx.insert(reelClips).values(lines.map((l, position) => ({ reelId, clipId: l.clipId, position, inS: l.inS, outS: l.outS }))).run();
+	tx.update(reels).set({ lostLines: 0 }).where(eq(reels.id, reelId)).run();
+}
+
+/** The lines `spec` fills a timeline with: the matching clips in order, each padded. */
+async function fillLines(spec: ReelSpec): Promise<Line[]> {
+	return reelLines(spec, await reelCandidates()).lines.map((l) => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS }));
+}
+
+/** A reel's lines in order. */
+export function linesOf(reelId: number): Line[] {
+	return db()
+		.select({ clipId: reelClips.clipId, inS: reelClips.inS, outS: reelClips.outS })
+		.from(reelClips)
+		.where(eq(reelClips.reelId, reelId))
+		.orderBy(asc(reelClips.position))
+		.all();
+}
+
+/** A reel with its lines, as the Highlights page opens it. */
+export function reelWithLines(reelId: number) {
+	const reel = db().select().from(reels).where(eq(reels.id, reelId)).get();
+	return reel ? { ...reel, lines: linesOf(reelId) } : null;
+}
+
+export type OpenReel = NonNullable<ReturnType<typeof reelWithLines>>;
+
+/** The reel a route's `[id]` names, with its lines. With `draft`, only a draft will do. */
+export function findReel(id: string, draft = false): OpenReel {
+	const reel = reelWithLines(Number(id));
+	if (!reel) error(404, 'No such reel');
+	if (draft && reel.status !== 'draft') error(400, 'Only a draft can change. Edit a copy instead.');
+	return reel;
+}
+
+/**
+ * Saves a draft reel with `spec`, its lines filled from the clips the spec matches. An empty
+ * `name` stays empty, and the reel takes its default name from its filter when it is queued.
+ */
+export async function createDraft(name: string, spec: ReelSpec): Promise<number> {
+	const lines = await fillLines(spec);
 	return db().transaction((tx) => {
-		const reelId = tx.insert(reels).values(values).returning({ id: reels.id }).get().id;
-		tx.insert(reelClips)
-			.values(lines.map((l, position) => ({ reelId, clipId: l.clip.id, position, inS: l.inS, outS: l.outS })))
-			.run();
-		return { id: reelId };
+		const id = tx.insert(reels).values({ name: name.trim(), ...specColumns(spec), status: 'draft' }).returning({ id: reels.id }).get().id;
+		writeLines(tx, id, lines);
+		return id;
 	});
+}
+
+/** Fills a draft's lines again from `spec`, and saves its filter, order, and padding as the fill. */
+export async function fillDraft(reelId: number, spec: ReelSpec): Promise<void> {
+	const lines = await fillLines(spec);
+	db().transaction((tx) => {
+		tx.update(reels).set({ filter: spec.filter, order: spec.order, padBeforeS: spec.padBeforeS, padAfterS: spec.padAfterS }).where(eq(reels.id, reelId)).run();
+		writeLines(tx, reelId, lines);
+	});
+}
+
+/** Replaces a draft's lines. */
+export function saveLines(reelId: number, lines: readonly Line[]): void {
+	db().transaction((tx) => writeLines(tx, reelId, lines));
+}
+
+/** Each line's clip's source, which bounds the line. A deleted clip has none. */
+export function lineSources(clipIds: readonly number[]): Map<number, LineSource> {
+	if (clipIds.length === 0) return new Map();
+	return new Map(
+		db()
+			.select({ clipId: clips.id, durationS: sources.durationS, fps: sources.fps })
+			.from(clips)
+			.innerJoin(sources, eq(sources.id, clips.sourceId))
+			.where(inArray(clips.id, [...clipIds]))
+			.all()
+			.map((r) => [r.clipId, { durationS: r.durationS, fps: r.fps }])
+	);
+}
+
+/** Saves a draft's name and render options. */
+export function updateDraft(reelId: number, name: string, spec: ReelSpec): void {
+	const { audio, titleS, musicPath, musicGain, originalGain } = specColumns(spec);
+	db().update(reels).set({ name: name.trim(), audio, titleS, musicPath, musicGain, originalGain }).where(eq(reels.id, reelId)).run();
+}
+
+/** Queues a draft's render. Its lines are the snapshot it renders, and an empty name becomes the default from its filter. */
+export function queueDraft(reel: OpenReel): void {
+	db()
+		.update(reels)
+		.set({ status: 'queued', name: reel.name || reelName(reel.filter, known()), progress: 0, error: null })
+		.where(eq(reels.id, reel.id))
+		.run();
+}
+
+/** A new draft with a reel's lines, fill, and options, named "<name> 2" or the next free number. */
+export function copyReel(reel: OpenReel): number {
+	const taken = db().select({ name: reels.name }).from(reels).all().map((r) => r.name);
+	return db().transaction((tx) => {
+		const id = tx
+			.insert(reels)
+			.values({ name: copyName(reel.name, taken), ...specColumns(reelSpecOf(reel)), status: 'draft' })
+			.returning({ id: reels.id })
+			.get().id;
+		writeLines(tx, id, reel.lines);
+		return id;
+	});
+}
+
+/**
+ * Counts, on each draft that has these clips as lines, the lines their deletion takes with it, so
+ * the draft's timeline can say so. Call it before deleting clips or their video.
+ */
+export function noteLostLines(tx: Tx | Db, clipIds: readonly number[]): void {
+	if (clipIds.length === 0) return;
+	const lost = sql`(SELECT count(*) FROM ${reelClips} WHERE ${reelClips.reelId} = ${reels.id} AND ${inArray(reelClips.clipId, [...clipIds])})`;
+	tx.update(reels)
+		.set({ lostLines: sql`${reels.lostLines} + ${lost}` })
+		.where(and(eq(reels.status, 'draft'), sql`${lost} > 0`))
+		.run();
 }
 
 /** Every reel, newest first, with how many clips its snapshot holds. */
