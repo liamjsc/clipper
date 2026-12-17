@@ -1,5 +1,6 @@
 import { asc, desc, eq, inArray, isNotNull, max } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
+import type { ClipCard } from '../clipFilter.ts';
 import { sortClips } from '../clips.ts';
 import type { SpriteIndex } from '../ffmpeg.ts';
 import { groupSessions, type FactTag } from '../facts.ts';
@@ -97,6 +98,38 @@ export async function sessionOverview(sessionId?: number) {
 		.where(inArray(clips.sessionId, ids))
 		.all();
 	return groupSessions(rows, withSprites, allClips, tags);
+}
+
+/** Every clip in the library as the Clips page's card, newest session first and each session in clip order. */
+export async function clipCards(): Promise<ClipCard[]> {
+	const keyOf = new Map(
+		db()
+			.select({ id: actions.id, key: actions.key })
+			.from(actions)
+			.all()
+			.map((a) => [a.id, a.key])
+	);
+	return (await sessionOverview()).flatMap((s) =>
+		s.videos
+			.flatMap((v) => v.clips.map((c) => ({ v, c })))
+			.map(({ v, c }, order) => ({
+				id: c.id,
+				n: c.n,
+				name: c.name,
+				sessionId: s.id,
+				sessionDate: s.date,
+				order,
+				sourceId: v.id,
+				fileName: v.fileName,
+				fps: v.fps,
+				sourceDurationS: v.durationS,
+				inS: c.inS,
+				outS: c.outS,
+				sprite: v.sprite,
+				state: v.state,
+				tags: c.tags.map((t) => ({ playerId: t.playerId, playerName: t.playerName, actionKey: keyOf.get(t.actionId) ?? '', actionLabel: t.actionLabel }))
+			}))
+	);
 }
 
 export type SessionOverview = Awaited<ReturnType<typeof sessionOverview>>[number];

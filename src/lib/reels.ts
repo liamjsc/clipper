@@ -85,9 +85,13 @@ export type ReelLine<C extends ReelCandidate = ReelCandidate> = { clip: C; inS: 
 /**
  * The clips a filter keeps, ignoring hand removals. With players or actions chosen, a clip stays
  * when one of its tags has a chosen player (if any are chosen) and a chosen action (if any are
- * chosen), so "Andrew, Steal" keeps Andrew's steals and not a clip where someone else stole.
+ * chosen), so "Andrew, Steal" keeps Andrew's steals and not a clip where someone else stole. The
+ * Clips page filters with the same rule.
  */
-export function matchClips<C extends ReelCandidate>(filter: ReelFilter, clips: readonly C[]): C[] {
+export function matchClips<C extends Pick<ReelCandidate, 'sessionId'> & { tags: readonly Pick<ReelTag, 'playerId' | 'actionKey'>[] }>(
+	filter: Pick<ReelFilter, 'sessionIds' | 'playerIds' | 'actionKeys'>,
+	clips: readonly C[]
+): C[] {
 	const sessions = new Set(filter.sessionIds);
 	const players = new Set(filter.playerIds);
 	const actions = new Set(filter.actionKeys);

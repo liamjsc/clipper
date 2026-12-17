@@ -7,6 +7,7 @@
 
 	const nav = [
 		{ href: '/', label: 'Videos' },
+		{ href: '/clips', label: 'Clips' },
 		{ href: '/highlights', label: 'Highlights' },
 		{ href: '/players', label: 'Players' },
 		{ href: '/settings', label: 'Settings' }
