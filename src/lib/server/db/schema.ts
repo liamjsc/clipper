@@ -87,12 +87,17 @@ export const players = sqliteTable('players', {
 	hotkey: text('hotkey').unique()
 });
 
-/** What a tag says happened. `key` is the one letter that tags it in the editor. */
+/**
+ * What a tag says happened. `key` is the one letter that tags it in the editor. The padding, when
+ * set, replaces a reel's padding on that side for clips tagged with the action (`clipPadding`).
+ */
 export const actions = sqliteTable('actions', {
 	id: id(),
 	key: text('key').notNull().unique(),
 	label: text('label').notNull(),
-	sort: integer('sort').notNull()
+	sort: integer('sort').notNull(),
+	padBeforeS: real('pad_before_s'),
+	padAfterS: real('pad_after_s')
 });
 
 export const clipTags = sqliteTable('clip_tags', {

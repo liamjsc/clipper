@@ -8,7 +8,24 @@ const others = [
 
 describe('parseAction', () => {
 	it('lowercases the key and trims the name', () => {
-		expect(parseAction({ key: ' D ', label: ' Dunk ' }, others)).toEqual({ key: 'd', label: 'Dunk' });
+		expect(parseAction({ key: ' D ', label: ' Dunk ' }, others)).toEqual({ key: 'd', label: 'Dunk', padBeforeS: null, padAfterS: null });
+	});
+
+	it("reads reel padding in seconds, blank for the reel's", () => {
+		expect(parseAction({ key: 'f', label: 'Free throw', padBeforeS: '0.5', padAfterS: ' 0.25 ' }, others)).toEqual({
+			key: 'f',
+			label: 'Free throw',
+			padBeforeS: 0.5,
+			padAfterS: 0.25
+		});
+		expect(parseAction({ key: 'f', label: 'Free throw', padBeforeS: '0', padAfterS: '' }, others)).toMatchObject({ padBeforeS: 0, padAfterS: null });
+	});
+
+	it('refuses reel padding outside 0 to 10 seconds', () => {
+		const error = "Reel padding is 0 to 10 seconds, or blank for the reel's.";
+		expect(parseAction({ key: 'f', label: 'Free throw', padBeforeS: '-1' }, others)).toEqual({ error });
+		expect(parseAction({ key: 'f', label: 'Free throw', padAfterS: '10.5' }, others)).toEqual({ error });
+		expect(parseAction({ key: 'f', label: 'Free throw', padAfterS: 'tight' }, others)).toEqual({ error });
 	});
 
 	it('refuses a key another action holds', () => {

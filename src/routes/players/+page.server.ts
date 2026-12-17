@@ -8,7 +8,14 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = () => ({
 	players: db().select().from(players).orderBy(asc(players.name)).all(),
 	actions: db()
-		.select({ id: actionsTable.id, key: actionsTable.key, label: actionsTable.label, tags: count(clipTags.id) })
+		.select({
+			id: actionsTable.id,
+			key: actionsTable.key,
+			label: actionsTable.label,
+			padBeforeS: actionsTable.padBeforeS,
+			padAfterS: actionsTable.padAfterS,
+			tags: count(clipTags.id)
+		})
 		.from(actionsTable)
 		.leftJoin(clipTags, eq(clipTags.actionId, actionsTable.id))
 		.groupBy(actionsTable.id)
