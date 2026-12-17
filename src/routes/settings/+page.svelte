@@ -145,8 +145,8 @@
 				<li>Paste its client ID and client secret here, press Save, then Connect.</li>
 			</ol>
 			<form class="client" onsubmit={saveClient}>
-				<label>Client ID <input class="field mono" bind:value={clientId} autocomplete="off" spellcheck="false" required /></label>
-				<label>Client secret <input class="field mono" type="password" bind:value={clientSecret} autocomplete="off" required /></label>
+				<label class="stack">Client ID <input class="field mono" bind:value={clientId} autocomplete="off" spellcheck="false" required /></label>
+				<label class="stack">Client secret <input class="field mono" type="password" bind:value={clientSecret} autocomplete="off" required /></label>
 				<div class="path-row">
 					<button class="btn primary small" disabled={working}>Save</button>
 					{#if replacing}<button type="button" class="btn small" onclick={() => (replacing = false)}>Cancel</button>{/if}
@@ -224,8 +224,6 @@
 	.steps { display: grid; gap: 6px; padding-left: 20px; list-style: decimal; font-size: 14px; }
 	.steps a { color: var(--accent); }
 	.client { display: grid; gap: 8px; }
-	.client label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-soft); }
-	.client .field { font-size: 13px; color: var(--ink); }
 	.ok { color: var(--ok); font-size: 13px; }
 	.err { color: var(--danger); font-size: 13px; }
 	.link { color: var(--accent); }

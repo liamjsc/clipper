@@ -109,18 +109,19 @@
 </main>
 
 <style>
-	.page { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 28px; }
+	.page { max-width: 680px; margin: 0 auto; padding: 24px 16px 64px; display: grid; gap: 28px; }
 	h1 { font-size: 20px; }
 	h2 { font-size: 16px; }
 	section > p { margin: 4px 0 12px; }
 	.rows { display: grid; gap: 6px; }
 	:is(h1, h2) + .rows { margin-top: 12px; }
 	.line { display: flex; gap: 6px; align-items: center; }
-	.name { flex: 1; min-width: 160px; }
-	.letter { width: 44px; text-align: center; text-transform: uppercase; }
+	/* A set width keeps the input's own width out of the row's minimum, so an Actions row fits. */
+	.name { flex: 1; width: 120px; min-width: 120px; }
+	.letter { width: 44px; padding: 0; text-align: center; text-transform: uppercase; }
 	.count { width: 56px; font-size: 12px; text-align: right; }
 	.pad { display: flex; gap: 4px; align-items: center; font-size: 12px; white-space: nowrap; }
-	.secs { width: 64px; text-align: right; appearance: textfield; }
+	.secs { width: 76px; padding: 0 10px; text-align: right; appearance: textfield; }
 	.secs::-webkit-inner-spin-button { display: none; }
-	.add .field { border-style: dashed; }
+	.add .field { border-style: dashed; border-color: var(--line-strong); }
 </style>

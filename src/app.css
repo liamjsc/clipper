@@ -84,15 +84,49 @@ body {
 .btn.danger { color: var(--danger); }
 .btn.small { height: 24px; padding: 0 8px; font-size: 12px; }
 
+/* Every input and select. Filled and rounded after lift's inputs, in clipper's palette. */
 .field {
-	height: 30px;
-	padding: 0 8px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	background: var(--sunk);
+	height: 36px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background-color: var(--raised);
+	color: var(--ink);
+	font-size: 14px;
+	letter-spacing: normal;
+	text-transform: none;
+	transition: border-color 120ms, box-shadow 120ms;
 }
-.field:focus { outline: 1px solid var(--accent); outline-offset: 0; }
-textarea.field { height: auto; padding: 6px 8px; }
+.field::placeholder { color: var(--ink-faint); }
+.field:hover { border-color: var(--line-strong); }
+.field:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.field:disabled { opacity: 0.5; cursor: default; }
+.field:disabled:hover { border-color: var(--line); }
+.field.small { height: 28px; padding: 0 8px; font-size: 13px; }
+textarea.field { height: auto; padding: 8px 12px; }
+
+select.field {
+	appearance: none;
+	padding-right: 34px;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239ba2ac' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 12px center;
+	color-scheme: dark;
+	cursor: pointer;
+}
+select.field.small { padding-right: 26px; background-position: right 8px center; }
+
+input[type='date'].field { color-scheme: dark; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* The dark scheme draws the calendar glyph near white. This takes it to about --ink-soft. */
+input[type='date'].field::-webkit-calendar-picker-indicator { filter: brightness(0) invert(0.65); opacity: 0.4; cursor: pointer; }
+input[type='date'].field:is(:hover, :focus)::-webkit-calendar-picker-indicator { opacity: 1; }
+input[type='date'].field::-webkit-datetime-edit-month-field:focus,
+input[type='date'].field::-webkit-datetime-edit-day-field:focus,
+input[type='date'].field::-webkit-datetime-edit-year-field:focus { background: var(--accent-soft); color: var(--ink); border-radius: 3px; }
+
+/* A caption above a control: a .label span, or a label.stack around the control. */
+.label, label.stack { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-soft); }
+label.stack { display: grid; gap: 6px; align-content: start; }
 
 kbd {
 	display: inline-block;
