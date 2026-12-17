@@ -113,13 +113,43 @@ its file name, such as `http://127.0.0.1:5173/videos/GX010092.MP4`.
 
 **Videos**, the first page, lists every video by day, newest first, like folders. Each day is
 headed by its date, then its gym if you set one on the session's page, its video and clip counts,
-and **Highlights**. The date opens the session's page. Press the arrow beside a date to fold its
+**Clips**, and **Highlights**. The date opens the session's page. Press the arrow beside a date to fold its
 videos away. The page remembers which days you folded, in this browser.
 
 Each video's row shows its thumbnail, file name, the time it was recorded, its length, its clips,
 how many are untagged, and its proxy. Click a row, or press ↑ and ↓, and the panel on the right
-shows that video and lists its clips. Click a clip there to open the video at that clip. Press
-Enter or double-click a row to open the video in the editor.
+shows that video and lists its clips. Click a clip there to open the video at that clip, or press
+**Browse all clips from this video** under the list to see them on the Clips page. Press Enter or
+double-click a row to open the video in the editor.
+
+## Browse your clips
+
+**Clips**, in the top bar, shows every clip in the library as a card, newest first. A card shows the
+frame at the clip's in point, the clip's number in its video, its players, its play types, and a
+line with the session's date, the video's file name, and the clip's length. The file name opens the
+editor at that clip. Above the cards is how many show and how long they run together.
+
+- **Filter.** Pick a **Session**, a **Player**, or a **Play type**, the same chips as on the
+  Highlights page. They match the same way, so Andrew and Steal finds Andrew's steals. Type in **Find a
+  clip** to match a player's full name, a play type, or the clip's name. Every word you type has to
+  match. Each chip shows how many clips you would see if it were the only one picked in its group.
+  **Sort** puts the newest, oldest, longest, or shortest clips first. The page's address carries
+  the filter, so you can bookmark it. **Clear filter** shows every clip again.
+- **Watch.** Move the pointer across a thumbnail to flip through the clip. Click the thumbnail to
+  play the clip in its card, over and over, and click it again to stop. One card plays at a time.
+- **Make a highlight.** **Create highlight** opens the Highlights page with the same sessions,
+  players, and play types picked. What you typed and the sort stay behind.
+
+**Clips** on a day on the Videos page or next to a player on the Players page opens the Clips page
+with that session or player picked.
+
+| Key | Does |
+|---|---|
+| / | Goes to **Find a clip** |
+| Esc | Clears **Find a clip**, then leaves it. Elsewhere, stops the card that is playing. |
+| ← → ↑ ↓ | Moves between cards |
+| Enter | Plays or stops the card you are on |
+| E | Opens the card's clip in the editor |
 
 ## Delete a video
 

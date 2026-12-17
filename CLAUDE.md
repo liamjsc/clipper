@@ -202,7 +202,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `timecode.ts` | Frame math and `mm:ss.ff` formatting |
 | `marks.ts`, `transport.ts`, `tags.ts` | Reducers for I/O marks, J/K/L shuttle (K and Space toggle play), and the tag flow (`tagInput`). `tags.ts` also ranks the players for a typed name (`rankPlayers`). |
 | `undo.ts` | The editor's undo history: entries with `undo` and `redo` thunks, capped at 100. A new action drops the redo branch. |
-| `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipName`), sprite tile CSS |
+| `clips.ts`, `sprite.ts` | Clip order, clip numbers within a video (`clipNumbers`), timeline lanes, and clip names (`clipName`), sprite tile CSS in pixels (`spriteTile`) or in percentages for a box of any size (`fluidTile`) |
+| `clipFilter.ts` | The Clips page: a clip as a card (`ClipCard`), the filter (`filterClips`, which uses `matchClips`), each chip's count (`chipCount`), the sorts (`sortClipsBy`), the page's URL (`readClipQuery`, `clipsUrl`), and Create highlight's link (`highlightsUrl`) |
 | `actions.ts` | Checks an action's key, name, and reel padding (`parseAction`) |
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`), and `-progress` parsing |
 | `reels.ts` | A reel's filter and spec, and what it renders: `matchClips`, `clipPadding`, `padSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `reelDates`, `reelFileName`, `parseReelSpec`, and `sameSpec` |
@@ -219,7 +220,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `scrubber/player.svelte.ts` | The `Player` class that drives the `<video>` |
 | `server/jobs.ts`, `server/ffmpeg-runner.ts` | The job queue and the ffmpeg child process |
 | `server/library.ts`, `server/switch.ts` | Open the library and hold it, and switch libraries while the server runs |
-| `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview` and the players by most recent tag (`recentPlayerIds`) |
+| `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview`, every clip as a Clips page card (`clipCards`), and the players by most recent tag (`recentPlayerIds`) |
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | The session a new recording joins (`sessionFor`) and `dropEmptySessions`, the upload check against the open library, and the footage list |
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
 | `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, saving and queueing a reel with its snapshot (`queueReel`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
@@ -227,7 +228,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
 | `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
 
-Routes: `/` is the Videos page, `/sessions/[id]` is the session page with its videos and
+Routes: `/` is the Videos page, `/clips` lists every clip, `/sessions/[id]` is the session page with its videos and
 export, `/videos/[name]` is the editor for the video with that file name (any case), `/import` is
 the import page, `/highlights` builds and lists reels, `/players` manages players, actions, and
 gyms, and `/settings` shows where the library keeps things. `/sessions/[id]/sources/[sid]`, the
@@ -528,7 +529,7 @@ file took about 2.1 s through Chrome and 1.1 s through curl with no encode runni
 
 The Videos page (`src/routes/+page.svelte`) is a folder view, one table grouped by session, newest
 first. Each session's header row is its date in large type (`dateName`), its gym when it has one,
-its typed name when it has one, its video and clip counts, and Highlights. The date links to the
+its typed name when it has one, its video and clip counts, Clips, and Highlights. The date links to the
 session's page. A session's rows share one of five tints, `--day-0` to `--day-4` in `src/app.css`,
 picked by the session's place in date order (`sessionTints`). A tint keyed on the date alone put
 all three of Liam's sessions on one color, because their dates were multiples of five days apart.
@@ -537,13 +538,53 @@ A session's rows collapse under its header. The page keeps the collapsed session
 browser's `localStorage` under `clipper:collapsed-sessions`, read once the page mounts, so a reload
 keeps them collapsed. ↑ and ↓ move through the videos that show, and Enter or a double-click opens
 one. The panel on the right shows the selected video and lists its clips, each a link to the editor
-at that clip. The page has no filters and no sort. Liam asked for a simpler page on 2026-12-12, and
-the Highlights page filters clips.
+at that clip, then "Browse all clips from this video" (`/clips?video=<id>`). The page has no filters
+and no sort. Liam asked for a simpler page on 2026-12-12, and the Clips page filters clips.
+
+## The Clips page
+
+`/clips` (`src/routes/clips/`) shows every clip in the library as a card. Liam asked on 2026-12-16
+for a place to browse and filter clips and watch them without opening the editor. The load is
+`clipCards`, every clip with its title, tags (player ids and action keys), video, session date,
+span, sprite, and video state, and the chips' sessions, players, and actions from `known`. The page
+filters and sorts on the client.
+
+- **Filter.** The chips are Highlights' (Session, Player, Play type) and match by the same rule:
+  `filterClips` calls `matchClips`, so a clip stays when one of its tags has a chosen player and a
+  chosen action. A video filter (`video`) shows as its own chip. Find a clip matches every typed
+  word, whatever the case, against the clip's one-line name, its players' full names, and its
+  action labels. A chip's count is what the page would show with that chip alone picked in its
+  group and the rest of the filter as it is (`chipCount`).
+- **URL.** `?session=&player=&action=&video=` (each repeatable), `&q=&sort=` carry the filter, so a
+  filter can be linked. The page keeps the filter in its own state and writes the address with
+  `replaceState` on each change. After a navigation it reads `location.search`, not `page.url`
+  (see Known traps). The Videos page's session headers, its side panel, and the Players page link
+  here with `clipsUrl`.
+- **Sorts.** Newest is the latest session first, each session's clips last first. Oldest is the
+  reverse. Longest and shortest order by span, newest first among equal spans.
+- **Create highlight** links to `/highlights` with the picked sessions, players, and actions
+  (`highlightsUrl`). The video, the text, and the sort stay behind. With no chip picked it reads
+  "Create highlight from all clips".
+- **Cards.** The thumbnail is the sprite tile at the in point, drawn by `fluidTile` so it fills the
+  card at any width. Hovering scrubs the tile across the clip's span. A click plays the clip in the
+  card with a `<video>` on the proxy (`#t=<in>`) driven by the editor's `Player`, which loops the
+  span the way the editor loops a selected clip. One card plays at a time, and a card the filter
+  hides stops. The grid is `repeat(auto-fill, minmax(280px, 1fr))`, 4 across at 1440 and 3 at 1024.
+- **Keys.** `/` focuses Find a clip, and Esc there clears it, then leaves it. Arrows move focus
+  between the cards' thumbnail buttons, so Enter and Space play and stop the focused card natively.
+  Up and Down stay put at the grid's edge, except that Down onto a shorter last row lands on its last
+  card. E opens the focused clip in the editor, and Esc elsewhere stops the playing card.
+
+On 2026-12-16, over three loops of a 7.2 s clip of Liam's 29.97 fps footage in headless Chrome, the
+card's `currentTime` stayed inside [in, out] and the out frame never showed. On the 60 fps test
+footage, `currentTime` stayed inside [in, out], and the out frame showed once in six loops. The
+editor's own loop showed it once in six loops on the same clip, so the cause is `Player`'s
+`requestAnimationFrame` wrap, not the card.
 
 ## Clip links
 
 Every clip shown outside the editor (the Videos page's panel, the Highlights list, a session's clip
-list) links to `videoUrl(fileName, clipId)`, `/videos/<file>?clip=<id>`, which opens the editor with
+list, a Clips page card) links to `videoUrl(fileName, clipId)`, `/videos/<file>?clip=<id>`, which opens the editor with
 that clip selected and looping. Where the page shows the video's file name, the name is that link,
 styled by `.file-link` in `src/app.css`. The editor's clip list shows only the open video's clips,
 and `select` opens another video's editor for a clip that isn't in it.
@@ -831,6 +872,10 @@ To test a failed write, run the production build
   30-frame GOP with no B-frames. Chrome plays both originals, and the editor still uses proxies.
 - In ffmpeg 6.1, a `tile` output in the same pass as the proxy stops `-progress` until the end.
   That is why the sprite is a second pass.
+- SvelteKit's `replaceState` writes the address but leaves `page.url` at the address the page
+  loaded with, and it stores that old address in the history entry. Back to the entry then navigates
+  with the old `page.url` while the address bar shows the new one. The Clips page reads
+  `location.search` after a navigation for this reason.
 - `vitest` runs `svelte-kit sync`, which makes the dev server reload open pages. Browser checks
   that run during a test run can lose their page.
 - drizzle-kit 0.31 leaves `ON DELETE` off a foreign key that it adds with `ALTER TABLE ... ADD` in
