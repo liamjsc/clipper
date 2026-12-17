@@ -107,3 +107,13 @@ export function clipsUrl(query: Partial<ClipQuery>, sort: ClipSort = 'newest'): 
 	const search = params.toString();
 	return search ? `/clips?${search}` : '/clips';
 }
+
+/** Highlights with a query's sessions, players, and actions picked. Videos, text, and sort stay here. */
+export function highlightsUrl(query: Pick<ClipQuery, 'sessionIds' | 'playerIds' | 'actionKeys'>): string {
+	const params = new URLSearchParams();
+	for (const id of query.sessionIds) params.append('session', String(id));
+	for (const id of query.playerIds) params.append('player', String(id));
+	for (const key of query.actionKeys) params.append('action', key);
+	const search = params.toString();
+	return search ? `/highlights?${search}` : '/highlights';
+}

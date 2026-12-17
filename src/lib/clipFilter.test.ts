@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chipCount, clipsUrl, filterClips, NO_QUERY, readClipQuery, sortClipsBy, type CardTag, type ClipCard, type ClipQuery } from './clipFilter.ts';
+import { chipCount, clipsUrl, filterClips, highlightsUrl, NO_QUERY, readClipQuery, sortClipsBy, type CardTag, type ClipCard, type ClipQuery } from './clipFilter.ts';
 
 const THURSDAY = '2026-07-09';
 const FRIDAY = '2026-12-11';
@@ -94,5 +94,13 @@ describe('the Clips page URL', () => {
 	it('drops ids that are not ids and a sort it does not know', () => {
 		const read = readClipQuery(new URLSearchParams('session=x&session=2.5&player=-1&player=7&video=&sort=random'));
 		expect(read).toEqual({ query: q({ playerIds: [7] }), sort: 'newest' });
+	});
+});
+
+describe('highlightsUrl', () => {
+	it('carries sessions, players, and actions, and leaves the video, text, and sort behind', () => {
+		const query = q({ sessionIds: [3], playerIds: [LINH, ANDREW], actionKeys: ['s'], videoIds: [32], text: 'steal' });
+		expect(highlightsUrl(query)).toBe('/highlights?session=3&player=14&player=11&action=s');
+		expect(highlightsUrl(q({ videoIds: [32], text: 'steal' }))).toBe('/highlights');
 	});
 });
