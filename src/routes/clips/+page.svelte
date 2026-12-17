@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { afterNavigate, replaceState } from '$app/navigation';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { chipCount, CLIP_SORTS, clipsUrl, filterClips, highlightsUrl, NO_QUERY, readClipQuery, sortClipsBy, type ClipQuery, type ClipSort } from '$lib/clipFilter';
 	import { formatLength } from '$lib/format';
 	import { count } from '$lib/library';
-	import { sessionLabel } from '$lib/sessions';
+	import { sessionLabel, videoUrl } from '$lib/sessions';
 	import ClipCard from './ClipCard.svelte';
 
 	let { data } = $props();
@@ -37,10 +37,67 @@
 	const picked = $derived(query.sessionIds.length + query.playerIds.length + query.actionKeys.length > 0);
 	const videoName = (id: number) => data.videos.find((v) => v.id === id)?.fileName ?? `Video ${id}`;
 
+	let playing = $state<number | null>(null);
+	/** The card playing in place. A card the filter hides stops, and doesn't start again when it comes back. */
+	$effect(() => {
+		if (playing !== null && !shown.some((c) => c.id === playing)) playing = null;
+	});
+
+	let find = $state<HTMLInputElement>();
+	let grid = $state<HTMLOListElement>();
+
+	/**
+	 * Moves the focus ring one card to the side, or one row up or down. Up and Down stay put at the
+	 * grid's edge, except that Down onto a shorter last row lands on its last card.
+	 */
+	function move(key: string) {
+		const thumbs = [...(grid?.querySelectorAll<HTMLElement>('[data-thumb]') ?? [])];
+		if (!thumbs.length || !grid) return;
+		const at = thumbs.findIndex((t) => t.parentElement?.contains(document.activeElement));
+		const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+		const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[key] ?? 0;
+		const last = thumbs.length - 1;
+		let next = at + step;
+		if (at === -1) next = 0;
+		else if (Math.abs(step) === 1) next = Math.max(0, Math.min(last, next));
+		else if (next < 0) next = at;
+		else if (next > last) next = Math.floor(at / columns) < Math.floor(last / columns) ? last : at;
+		thumbs[next].focus({ preventScroll: true });
+		thumbs[next].scrollIntoView({ block: 'nearest' });
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return;
+		if (e.key === '/') {
+			e.preventDefault();
+			find?.focus();
+			find?.select();
+		} else if (e.key === 'Escape') {
+			playing = null;
+		} else if (e.key.startsWith('Arrow')) {
+			e.preventDefault();
+			move(e.key);
+		} else if (e.key === 'e' || e.key === 'E') {
+			const id = Number((document.activeElement?.closest('[data-card]') as HTMLElement | null)?.dataset.card);
+			const clip = shown.find((c) => c.id === id);
+			if (clip) goto(videoUrl(clip.fileName, clip.id));
+		}
+	}
+
+	function findKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+		if (e.key !== 'Escape') return;
+		e.preventDefault();
+		if (query.text) update({ text: '' });
+		else e.currentTarget.blur();
+	}
+
 	const SORT_LABELS: Record<ClipSort, string> = { newest: 'Newest', oldest: 'Oldest', longest: 'Longest', shortest: 'Shortest' };
 </script>
 
 <svelte:head><title>Clips · clipper</title></svelte:head>
+
+<svelte:window {onkeydown} />
 
 <main class="page">
 	<h1>Clips</h1>
@@ -52,7 +109,16 @@
 			<div class="bar">
 				<label class="find">
 					<span class="sr">Find a clip</span>
-					<input class="field" type="search" placeholder="Find a clip" value={query.text} oninput={(e) => update({ text: e.currentTarget.value })} data-find />
+					<input
+						class="field"
+						type="search"
+						placeholder="Find a clip"
+						value={query.text}
+						oninput={(e) => update({ text: e.currentTarget.value })}
+						onkeydown={findKey}
+						bind:this={find}
+						data-find
+					/>
 					<kbd aria-hidden="true">/</kbd>
 				</label>
 				<label class="sort">
@@ -114,14 +180,16 @@
 		<div class="summary">
 			<p class="total" data-total><b class="mono">{shown.length}</b> {shown.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(totalS)}</b></p>
 			{#if filtered}<button class="btn small" onclick={() => update(NO_QUERY)}>Clear filter</button>{/if}
+			<span class="spacer"></span>
+			<p class="keys faint"><kbd>/</kbd> find · arrows move · <kbd>Enter</kbd> plays · <kbd>E</kbd> opens the editor</p>
 		</div>
 
 		{#if shown.length === 0}
 			<p class="empty soft">No clips match. <button class="link" onclick={() => update(NO_QUERY)}>Clear the filter.</button></p>
 		{:else}
-			<ol class="grid">
+			<ol class="grid" bind:this={grid}>
 				{#each shown as c (c.id)}
-					<li><ClipCard clip={c} /></li>
+					<li><ClipCard clip={c} playing={playing === c.id} onplay={() => (playing = playing === c.id ? null : c.id)} /></li>
 				{/each}
 			</ol>
 		{/if}
@@ -171,6 +239,7 @@
 	.total { font-size: 15px; color: var(--ink-soft); }
 	.total b { font-size: 22px; color: var(--ink); }
 	.total b:first-child { color: var(--clip); }
+	.keys { font-size: 12px; }
 	.empty { padding: 32px 0; font-size: 15px; }
 	.empty a { color: var(--accent); }
 	.link { padding: 0; border: none; background: none; color: var(--accent); cursor: pointer; }
