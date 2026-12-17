@@ -2,36 +2,49 @@
 	import { beforeNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
+	import { chipLabel, playerNames } from '$lib/clips';
 	import LinePanel from '$lib/components/LinePanel.svelte';
 	import ReelPlayer from '$lib/components/ReelPlayer.svelte';
 	import ReelTimeline from '$lib/components/ReelTimeline.svelte';
-	import { chipLabel, playerNames } from '$lib/clips';
-	import { DraftLines } from '$lib/draft.svelte';
-	import Thumb from '$lib/components/Thumb.svelte';
 	import { REEL_AUDIO, REEL_ORDERS, YOUTUBE_PRIVACY, type ReelAudio, type ReelOrder, type YouTubePrivacy } from '$lib/domain';
+	import { DraftLines } from '$lib/draft.svelte';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
-	import { ORIGINAL_UNDER_MUSIC, PAD_MAX_S, PAD_STEP_S, paddedSpan, reelSpecOf, sameSpec, TITLE_LENGTHS, type ReelFilter, type ReelSpec } from '$lib/reels';
 	import { ReelPlayback, type PlayLine } from '$lib/reelplayer.svelte';
+	import {
+		DEFAULT_SPEC,
+		fillSummary,
+		ORIGINAL_UNDER_MUSIC,
+		PAD_MAX_S,
+		PAD_STEP_S,
+		paddedSpan,
+		reelLines,
+		reelName,
+		reelSpecOf,
+		TITLE_LENGTHS,
+		type ReelFilter,
+		type ReelSpec
+	} from '$lib/reels';
 	import type { LiveReel, OpenReel } from '$lib/server/reels';
-	import { sessionLabel, shortDate, videoUrl } from '$lib/sessions';
-	import { TagFlow, type Tone } from '$lib/tagflow.svelte';
-	import { formatTimecode, frameContaining, frameStart, toFrame } from '$lib/timecode';
-	import { lineAt, removeLine, timelineDuration, trimLine } from '$lib/timeline';
+	import { sessionLabel, videoUrl } from '$lib/sessions';
+	import { call, TagFlow, type Tone } from '$lib/tagflow.svelte';
+	import { frameContaining, frameStart } from '$lib/timecode';
+	import { lineAt, removeLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 
 	let { data } = $props();
 
 	const first = untrack(() => data);
+	/** The chips, order, and padding a fill uses, and the render options. A draft's options save as they change. */
 	let spec = $state<ReelSpec>(structuredClone(first.spec));
-	let name = $state(first.name);
-	let current = $state<number | null>(first.current);
-	/** The reel the player and timeline show, with its lines as last loaded, and its lines as the timeline edits them. */
+	let name = $state(first.open?.name ?? '');
+	/** The reel the player and timeline show, as last loaded, and its lines as the timeline edits them. */
 	let opened = $state.raw<OpenReel | null>(first.open);
 	let draft = $state.raw<DraftLines | null>(first.open ? new DraftLines(first.open) : null);
-	let preview = $state.raw(first.preview);
+	let fillOpen = $state(!first.open);
+	/** What the chips match right now, before Fill timeline. */
+	let matching = $state.raw(first.preview);
 	let reels = $state.raw<LiveReel[]>(first.reels);
-	let playing = $state<number | null>(null);
 	let autoplay = $state(false);
 	let error = $state('');
 	let sending = $state(false);
@@ -39,7 +52,7 @@
 	let songNote = $state('');
 	let adding = $state(false);
 	let listening = $state(false);
-	let player = $state<HTMLAudioElement>();
+	let songPlayer = $state<HTMLAudioElement>();
 	let songInput = $state<HTMLInputElement>();
 	let dialog = $state<HTMLDialogElement>();
 	/** The reel the Upload dialog is for, and what it will ask YouTube for. */
@@ -52,18 +65,19 @@
 		untrack(() => {
 			reels = d.reels;
 			songs = d.songs;
-			if (d.current === current && d.open?.id === opened?.id) return;
+			if (d.open?.id === opened?.id) return;
 			spec = structuredClone(d.spec);
-			name = d.name;
-			current = d.current;
-			preview = d.preview;
+			name = d.open?.name ?? '';
+			matching = d.preview;
+			fillOpen = !d.open;
 			show(d.open);
 		});
 	});
 
+	/** Opens a reel on the player and timeline. Its lines get a new editor when it is another reel, or no longer a draft. */
 	function show(reel: OpenReel | null) {
 		opened = reel;
-		if (reel?.id !== draft?.reelId) draft = reel ? new DraftLines(reel) : null;
+		if (reel?.id !== draft?.reelId || (reel !== null && (reel.status === 'draft') !== draft?.editable)) draft = reel ? new DraftLines(reel) : null;
 	}
 
 	const ORDER_LABELS: Record<ReelOrder, string> = { time: 'Time', player: 'Player', shuffle: 'Shuffle' };
@@ -85,146 +99,32 @@
 		const n = ++asked;
 		const timer = setTimeout(async () => {
 			const res = await fetch(`/api/reels/preview?${q}`);
-			if (n === asked && res.ok) preview = await res.json();
+			if (n === asked && res.ok) matching = await res.json();
 		}, 120);
 		return () => clearTimeout(timer);
 	});
 
+	const known = $derived({ sessions: data.sessions, players: data.players, actions: data.actions });
+	const editable = $derived(draft?.editable ?? true);
+	/** The name a reel takes when none is typed, from the chips it was filled with. */
+	const defaultName = $derived(reelName(opened?.filter ?? spec.filter, known));
+	const busy = $derived(reels.some((r) => r.status === 'queued' || r.status === 'rendering' || r.upload?.status === 'queued' || r.upload?.status === 'uploading'));
+	const connected = $derived(data.youtube.kind === 'connected');
+	const live = $derived(reels.find((r) => r.id === opened?.id) ?? null);
+	const ownPadding = $derived(data.actions.filter((a) => a.padBeforeS !== null || a.padAfterS !== null).map((a) => a.label));
+	const listed = $derived([...reels.filter((r) => r.status === 'draft'), ...reels.filter((r) => r.status !== 'draft')]);
+	const titleOf = (r: { name: string; filter: ReelFilter }) => r.name || reelName(r.filter, known);
+
 	const clipsById = $derived(new Map(data.clips.map((c) => [c.id, c])));
 	const playback = new ReelPlayback();
+	const titleS = $derived(opened ? spec.titleS : 0);
 	const playLines = $derived(
 		(draft?.settled ?? []).flatMap((l): PlayLine[] => {
 			const c = clipsById.get(l.clipId);
 			return c ? [{ ...l, sourceId: c.sourceId, fps: c.sourceFps }] : [];
 		})
 	);
-	$effect(() => playback.load(playLines, opened?.titleS ?? 0));
-
-	async function openReel(id: number | null) {
-		if (id === null) {
-			show(null);
-			return;
-		}
-		const res = await fetch(`/api/reels/${id}`);
-		if (res.ok) show(await res.json());
-	}
-
-	beforeNavigate(() => void draft?.flush());
-
-	let strip = $state<HTMLElement>();
-	const titleS = $derived(opened?.titleS ?? 0);
-	const selectedLine = $derived(draft?.lines.find((l) => l.clipId === draft?.selected) ?? null);
-	const selectedClip = $derived(selectedLine ? clipsById.get(selectedLine.clipId) : undefined);
-	const names = $derived(playerNames(data.clips.flatMap((c) => c.tagRows)));
-
-	/** What the line panel's status line says: the tag step's prompt, or the last message. */
-	let lineNote = $state.raw<{ text: string; tone: Tone } | null>(null);
-	$effect(() => {
-		void draft?.selected;
-		lineNote = null;
-	});
-
-	const tagFlow = new TagFlow({
-		actions: () => data.actions,
-		players: () => data.players,
-		recent: () => data.recent,
-		target: () => (draft?.editable ? draft.selected : null),
-		tags: () => data.clips.flatMap((c) => c.tagRows),
-		refresh: invalidateAll,
-		commit: (label, server) => draft?.recordRequests(label, server, invalidateAll),
-		undo: () => void stepHistory('undo'),
-		clipLabel: (clipId) => clipsById.get(clipId)?.name ?? 'the clip',
-		say: (text, tone = 'info') => (lineNote = { text, tone }),
-		wrote: () => {},
-		failed: (e) => (lineNote = { text: `Not saved: ${e instanceof TypeError ? "can't reach clipper's server" : (e as Error).message}`, tone: 'error' }),
-		tagged: (clipId) => (lineNote = { text: `Tagged: ${clipsById.get(clipId)?.name}. Another action key adds a tag.`, tone: 'info' })
-	});
-
-	/** When a tag step ends, the keys go back to the timeline. */
-	let tagging = false;
-	$effect(() => {
-		const idle = tagFlow.step.kind === 'idle';
-		if (idle && tagging && document.activeElement === document.body) strip?.focus({ preventScroll: true });
-		tagging = !idle;
-	});
-
-	async function stepHistory(direction: 'undo' | 'redo') {
-		if (!draft) return;
-		if (direction === 'undo' && tagFlow.pendingAction) {
-			const { label } = tagFlow.pendingAction;
-			tagFlow.cancel();
-			lineNote = { text: `Cancelled ${label}. Nothing was saved.`, tone: 'info' };
-			return;
-		}
-		const text = await draft.step(direction);
-		lineNote = { text, tone: text.startsWith('Could not') ? 'error' : text.startsWith('Nothing') ? 'hint' : 'info' };
-	}
-
-	/** `[` and `]`: the selected line's start or end to the frame under the playhead, when the playhead is in that line. */
-	function endAtPlayhead(side: 'in' | 'out') {
-		if (!draft || !selectedLine || !selectedClip) return;
-		const lines = draft.lines;
-		const place = lineAt(lines, playback.t, titleS);
-		if (place?.kind !== 'line' || lines[place.index].clipId !== selectedLine.clipId) {
-			lineNote = { text: 'Move the playhead into the selected line first.', tone: 'hint' };
-			return;
-		}
-		const fps = selectedClip.sourceFps;
-		const frame = frameContaining(selectedLine.inS + place.offsetS, fps);
-		const next = trimLine(selectedLine, side, frameStart(side === 'in' ? frame : frame + 1, fps), { durationS: selectedClip.sourceDurationS, fps });
-		draft.set(`set the ${side === 'in' ? 'start' : 'end'} to the playhead`, lines.map((l) => (l.clipId === next.clipId ? next : l)));
-	}
-
-	const timelineKeys: Record<string, (e: KeyboardEvent) => void> = {
-		' ': (e) => e.repeat || playback.toggle(),
-		ArrowLeft: (e) => (e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
-		ArrowRight: (e) => (e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
-		'[': () => endAtPlayhead('in'),
-		']': () => endAtPlayhead('out'),
-		Delete: () => draft?.selected != null && draft.set('remove a line', removeLine(draft.lines, draft.index)),
-		Backspace: () => draft?.selected != null && draft.set('remove a line', removeLine(draft.lines, draft.index)),
-		Escape: () => draft && (draft.selected = null)
-	};
-
-	/**
-	 * Keys while the timeline or its panel has focus. With a line selected and no name field open,
-	 * an action key starts tagging its clip. The name field keeps its own keys.
-	 */
-	function timelineKey(e: KeyboardEvent) {
-		if (!draft || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
-		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
-			e.preventDefault();
-			if (draft.editable) void stepHistory(e.shiftKey ? 'redo' : 'undo');
-			return;
-		}
-		if (e.metaKey || e.ctrlKey || e.altKey) return;
-		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-		const action = draft.editable && draft.selected !== null ? data.actions.find((a) => a.key === key) : undefined;
-		if (action) {
-			e.preventDefault();
-			if (!e.repeat) tagFlow.feed({ kind: 'action', actionId: action.id });
-			return;
-		}
-		const run = timelineKeys[key];
-		if (!run || (!draft.editable && key !== ' ' && key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Escape')) return;
-		e.preventDefault();
-		run(e);
-	}
-
-	function onkeydown(e: KeyboardEvent) {
-		const el = e.target as HTMLElement;
-		if (e.defaultPrevented || el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
-		if (e.key === ' ' && opened) {
-			e.preventDefault();
-			playback.toggle();
-		}
-	}
-
-	const busy = $derived(reels.some((r) => r.status === 'queued' || r.status === 'rendering' || r.upload?.status === 'queued' || r.upload?.status === 'uploading'));
-	const connected = $derived(data.youtube.kind === 'connected');
-	const reel = $derived(reels.find((r) => r.id === current) ?? null);
-	const ownPadding = $derived(data.actions.filter((a) => a.padBeforeS !== null || a.padAfterS !== null).map((a) => a.label));
-	const changed = $derived(reel !== null && (!sameSpec(spec, reelSpecOf(reel)) || (name.trim() || preview.name) !== reel.name));
+	$effect(() => playback.load(playLines, titleS));
 
 	async function poll() {
 		const res = await fetch('/api/reels');
@@ -241,6 +141,79 @@
 		return () => clearInterval(timer);
 	});
 
+	beforeNavigate(() => void draft?.flush());
+
+	function setUrl(id: number | null) {
+		const url = new URL(page.url);
+		url.search = id === null ? '' : `?reel=${id}`;
+		replaceState(url, {});
+	}
+
+	const failure = (e: unknown) => (e instanceof TypeError ? "Can't reach clipper's server." : (e as Error).message);
+
+	/** Opens a reel: its fill, lines, and options, with the player at 0. */
+	async function openReel(id: number, play = false) {
+		await draft?.flush();
+		const reel: OpenReel | null = await call('GET', `/api/reels/${id}`).catch(() => null);
+		if (!reel) return;
+		spec = reelSpecOf(reel);
+		name = reel.name;
+		fillOpen = false;
+		autoplay = play;
+		error = '';
+		show(reel);
+		playback.seek(0);
+		setUrl(reel.id);
+		window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	async function startNew() {
+		await draft?.flush();
+		show(null);
+		spec = structuredClone(DEFAULT_SPEC);
+		name = '';
+		fillOpen = true;
+		error = '';
+		setUrl(null);
+		playback.seek(0);
+	}
+
+	const lineOf = (l: { clip: { id: number }; inS: number; outS: number }): Line => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS });
+	const same = (a: readonly Line[], b: readonly Line[]) => a.length === b.length && a.every((l, i) => l.clipId === b[i].clipId && l.inS === b[i].inS && l.outS === b[i].outS);
+	/** True when the timeline is no longer what its fill made, so filling again would lose hand edits. */
+	const handEdited = $derived(!!opened && !!draft && !same(draft.lines, reelLines(reelSpecOf(opened), data.clips).lines.map(lineOf)));
+
+	/** Writes the chips' clips as the timeline's lines: a new draft, or the open draft filled again. */
+	async function fill() {
+		error = '';
+		sending = true;
+		try {
+			if (opened && draft?.editable) {
+				if (handEdited && !confirm('Fill the timeline again? The lines you changed by hand go back to what the chips pick.')) return;
+				await draft.flush();
+				const filled: OpenReel = await call('POST', `/api/reels/${opened.id}/fill`, {
+					filter: spec.filter,
+					order: spec.order,
+					padBeforeS: spec.padBeforeS,
+					padAfterS: spec.padAfterS
+				});
+				opened = filled;
+				draft = new DraftLines(filled);
+			} else {
+				const made: OpenReel = await call('POST', '/api/reels', { name, ...spec });
+				show(made);
+				setUrl(made.id);
+			}
+			fillOpen = false;
+			playback.seek(0);
+			await poll();
+		} catch (e) {
+			error = failure(e);
+		} finally {
+			sending = false;
+		}
+	}
+
 	function pick<K extends 'sessionIds' | 'playerIds' | 'actionKeys'>(key: K, value: ReelFilter[K][number]) {
 		const list = spec.filter[key] as (typeof value)[];
 		spec.filter[key] = (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]) as ReelFilter[K];
@@ -249,9 +222,26 @@
 	const step = (s: number, by: number) => Math.min(PAD_MAX_S, Math.max(0, Math.round((s + by) / PAD_STEP_S) * PAD_STEP_S));
 	const titleAt = (by: number) => TITLE_LENGTHS[TITLE_LENGTHS.indexOf(spec.titleS as (typeof TITLE_LENGTHS)[number]) + by];
 
+	/** The render options and name, which a draft saves 300 ms after they change. */
+	const options = $derived({ name: name.trim(), titleS: spec.titleS, audio: spec.audio, musicPath: spec.musicPath, musicGain: spec.musicGain, originalGain: spec.originalGain });
+	let savingOptions = $state(false);
+	$effect(() => {
+		const o = options;
+		const reel = untrack(() => opened);
+		if (!reel || reel.status !== 'draft') return;
+		if (o.name === reel.name && o.titleS === reel.titleS && o.audio === reel.audio && o.musicPath === reel.musicPath && o.musicGain === reel.musicGain && o.originalGain === reel.originalGain) return;
+		savingOptions = true;
+		const timer = setTimeout(async () => {
+			const saved: OpenReel | null = await call('PATCH', `/api/reels/${reel.id}`, o).catch((e) => ((error = failure(e)), null));
+			if (saved && opened?.id === saved.id) opened = saved;
+			savingOptions = false;
+		}, 300);
+		return () => clearTimeout(timer);
+	});
+
 	/** Picks a song, or none. A first song puts the clips' sound under it, and none turns both back up. */
 	function pickSong(song: string | null) {
-		player?.pause();
+		songPlayer?.pause();
 		if (song && !spec.musicPath) spec.originalGain = ORIGINAL_UNDER_MUSIC;
 		if (!song) {
 			spec.musicGain = 1;
@@ -281,65 +271,49 @@
 	}
 
 	function listen() {
-		if (!player) return;
-		if (player.paused) {
-			player.volume = spec.musicGain;
-			void player.play();
-		} else player.pause();
+		if (!songPlayer) return;
+		if (songPlayer.paused) {
+			songPlayer.volume = spec.musicGain;
+			void songPlayer.play();
+		} else songPlayer.pause();
 	}
 
 	const percent = (g: number) => `${Math.round(g * 100)}%`;
 
-	function setUrl(id: number | null) {
-		const url = new URL(page.url);
-		url.search = id === null ? '' : `?reel=${id}`;
-		replaceState(url, {});
-	}
-
+	/** Queues the open draft's render, after its lines and options are saved. It is read-only from here on. */
 	async function render() {
+		if (!opened || !draft) return;
 		error = '';
 		sending = true;
-		const made = await fetch('/api/reels', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ name, ...spec })
-		});
-		const res = made.ok ? await fetch(`/api/reels/${(await made.clone().json()).id}/render`, { method: 'POST' }) : made;
-		sending = false;
-		if (!res.ok) {
-			error = (await res.json().catch(() => null))?.message ?? `Render failed (${res.status})`;
-			return;
+		try {
+			await draft.flush();
+			await call('PATCH', `/api/reels/${opened.id}`, options);
+			await call('POST', `/api/reels/${opened.id}/render`);
+			const queued: OpenReel = await call('GET', `/api/reels/${opened.id}`);
+			name = queued.name;
+			autoplay = true;
+			show(queued);
+		} catch (e) {
+			error = failure(e);
+		} finally {
+			sending = false;
 		}
-		current = (await res.json()).id;
-		autoplay = true;
-		setUrl(current);
-		await openReel(current);
 		await poll();
 	}
 
-	function open(r: LiveReel, play: boolean) {
-		current = r.id;
-		name = r.name;
-		spec = reelSpecOf(r);
-		autoplay = play;
+	async function editCopy(id: number) {
 		error = '';
-		setUrl(r.id);
-		void openReel(r.id);
-		window.scrollTo({ top: 0, behavior: 'smooth' });
-	}
-
-	function startNew() {
-		current = null;
-		opened = null;
-		name = '';
-		error = '';
-		setUrl(null);
+		const copy: OpenReel | null = await call('POST', `/api/reels/${id}/copy`).catch((e) => ((error = failure(e)), null));
+		if (!copy) return;
+		await poll();
+		await openReel(copy.id);
 	}
 
 	async function remove(r: LiveReel) {
-		if (!confirm(`Delete “${r.name}” and its video file?`)) return;
+		const draftOnly = r.status === 'draft';
+		if (!confirm(draftOnly ? `Discard the draft “${titleOf(r)}”?` : `Delete “${r.name}” and its video file?`)) return;
 		await fetch(`/api/reels/${r.id}`, { method: 'DELETE' });
-		if (current === r.id) startNew();
+		if (opened?.id === r.id) await startNew();
 		await poll();
 	}
 
@@ -385,12 +359,119 @@
 		return `Clip ${r.part} of ${r.parts}`;
 	}
 
-	const span = (l: (typeof preview.lines)[number]) => {
-		const fps = l.clip.sourceFps;
-		return `${formatTimecode(toFrame(l.inS, fps), fps)} → ${formatTimecode(toFrame(l.outS, fps), fps)}`;
-	};
 	const renderedOn = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
 	const fileOf = (path: string | null) => path?.split('/').at(-1) ?? '';
+
+	let strip = $state<HTMLElement>();
+	const selectedLine = $derived(draft?.lines.find((l) => l.clipId === draft?.selected) ?? null);
+	const selectedClip = $derived(selectedLine ? clipsById.get(selectedLine.clipId) : undefined);
+	const names = $derived(playerNames(data.clips.flatMap((c) => c.tagRows)));
+
+	/** What the line panel's status line says: the tag step's prompt, or the last message. */
+	let lineNote = $state.raw<{ text: string; tone: Tone } | null>(null);
+	$effect(() => {
+		void draft?.selected;
+		lineNote = null;
+	});
+
+	const tagFlow = new TagFlow({
+		actions: () => data.actions,
+		players: () => data.players,
+		recent: () => data.recent,
+		target: () => (draft?.editable ? draft.selected : null),
+		tags: () => data.clips.flatMap((c) => c.tagRows),
+		refresh: invalidateAll,
+		commit: (label, server) => draft?.recordRequests(label, server, invalidateAll),
+		undo: () => void stepHistory('undo'),
+		clipLabel: (clipId) => clipsById.get(clipId)?.name ?? 'the clip',
+		say: (text, tone = 'info') => (lineNote = { text, tone }),
+		wrote: () => {},
+		failed: (e) => (lineNote = { text: `Not saved: ${failure(e)}`, tone: 'error' }),
+		tagged: (clipId) => (lineNote = { text: `Tagged: ${clipsById.get(clipId)?.name}. Another action key adds a tag.`, tone: 'info' })
+	});
+
+	/** When a tag step ends, the keys go back to the timeline. */
+	let tagging = false;
+	$effect(() => {
+		const idle = tagFlow.step.kind === 'idle';
+		if (idle && tagging && document.activeElement === document.body) strip?.focus({ preventScroll: true });
+		tagging = !idle;
+	});
+
+	async function stepHistory(direction: 'undo' | 'redo') {
+		if (!draft) return;
+		if (direction === 'undo' && tagFlow.pendingAction) {
+			const { label } = tagFlow.pendingAction;
+			tagFlow.cancel();
+			lineNote = { text: `Cancelled ${label}. Nothing was saved.`, tone: 'info' };
+			return;
+		}
+		const text = await draft.step(direction);
+		lineNote = { text, tone: text.startsWith('Could not') ? 'error' : text.startsWith('Nothing') ? 'hint' : 'info' };
+	}
+
+	/** `[` and `]`: the selected line's start or end to the frame under the playhead, when the playhead is in that line. */
+	function endAtPlayhead(side: 'in' | 'out') {
+		if (!draft || !selectedLine || !selectedClip) return;
+		const lines = draft.lines;
+		const place = lineAt(lines, playback.t, titleS);
+		if (place?.kind !== 'line' || lines[place.index].clipId !== selectedLine.clipId) {
+			lineNote = { text: 'Move the playhead into the selected line first.', tone: 'hint' };
+			return;
+		}
+		const fps = selectedClip.sourceFps;
+		const frame = frameContaining(selectedLine.inS + place.offsetS, fps);
+		const next = trimLine(selectedLine, side, frameStart(side === 'in' ? frame : frame + 1, fps), { durationS: selectedClip.sourceDurationS, fps });
+		draft.set(`set the ${side === 'in' ? 'start' : 'end'} to the playhead`, lines.map((l) => (l.clipId === next.clipId ? next : l)));
+	}
+
+	const removeSelected = () => draft?.selected != null && draft.set('remove a line', removeLine(draft.lines, draft.index));
+	/** Keys with the timeline focused. A rendered reel takes only the ones in READ_ONLY_KEYS. */
+	const timelineKeys: Record<string, (e: KeyboardEvent) => void> = {
+		' ': (e) => e.repeat || playback.toggle(),
+		ArrowLeft: (e) => (e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
+		ArrowRight: (e) => (e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
+		Escape: () => draft && (draft.selected = null),
+		'[': () => endAtPlayhead('in'),
+		']': () => endAtPlayhead('out'),
+		Delete: removeSelected,
+		Backspace: removeSelected
+	};
+	const READ_ONLY_KEYS = new Set([' ', 'ArrowLeft', 'ArrowRight', 'Escape']);
+
+	/**
+	 * Keys while the timeline or its panel has focus. With a line selected and no name field open,
+	 * an action key starts tagging its clip. The name field keeps its own keys.
+	 */
+	function timelineKey(e: KeyboardEvent) {
+		if (!draft || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
+			e.preventDefault();
+			if (draft.editable) void stepHistory(e.shiftKey ? 'redo' : 'undo');
+			return;
+		}
+		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+		const action = draft.editable && draft.selected !== null ? data.actions.find((a) => a.key === key) : undefined;
+		if (action) {
+			e.preventDefault();
+			if (!e.repeat) tagFlow.feed({ kind: 'action', actionId: action.id });
+			return;
+		}
+		const run = timelineKeys[key];
+		if (!run || (!draft.editable && !READ_ONLY_KEYS.has(key))) return;
+		e.preventDefault();
+		run(e);
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		const el = e.target as HTMLElement;
+		if (e.defaultPrevented || el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.key === ' ' && opened) {
+			e.preventDefault();
+			playback.toggle();
+		}
+	}
 </script>
 
 <svelte:head><title>Highlights · clipper</title></svelte:head>
@@ -399,57 +480,112 @@
 <main class="page">
 	<h1>Highlights</h1>
 
-	<section class="panel filters" aria-label="Filters">
-		<h2 class="eyebrow">Filters</h2>
-		<div class="groups">
-			<div class="group">
-				<h3>Session <span class="faint">{spec.filter.sessionIds.length ? '' : 'all'}</span></h3>
-				<div class="chips">
-					{#each data.sessions as s (s.id)}
-						<button class="fchip" class:on={spec.filter.sessionIds.includes(s.id)} onclick={() => pick('sessionIds', s.id)} data-session={s.id} title={s.name}>
-							{sessionLabel(s)} <span class="mono">{s.clips}</span>
-						</button>
-					{/each}
+	<section class="panel fill" aria-label="Fill" data-fill={fillOpen && editable ? 'open' : 'closed'}>
+		{#if fillOpen && editable}
+			<div class="fill-head">
+				<h2 class="eyebrow">Fill</h2>
+				{#if opened}<button class="link small" onclick={() => (fillOpen = false)}>Close</button>{/if}
+			</div>
+			<div class="groups">
+				<div class="group">
+					<h3>Session <span class="faint">{spec.filter.sessionIds.length ? '' : 'all'}</span></h3>
+					<div class="chips">
+						{#each data.sessions as s (s.id)}
+							<button class="fchip" class:on={spec.filter.sessionIds.includes(s.id)} onclick={() => pick('sessionIds', s.id)} data-session={s.id} title={s.name}>
+								{sessionLabel(s)} <span class="mono">{s.clips}</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+				<div class="group">
+					<h3>Player <span class="faint">{spec.filter.playerIds.length ? '' : 'anyone'}</span></h3>
+					<div class="chips">
+						{#each data.players as p (p.id)}
+							<button class="fchip" class:on={spec.filter.playerIds.includes(p.id)} onclick={() => pick('playerIds', p.id)} data-player={p.id} title={p.name}>
+								{p.first} <span class="mono">{p.clips}</span>
+							</button>
+						{/each}
+					</div>
+				</div>
+				<div class="group">
+					<h3>Play type <span class="faint">{spec.filter.actionKeys.length ? '' : 'any'}</span></h3>
+					<div class="chips">
+						{#each data.actions as a (a.key)}
+							<button class="fchip" class:on={spec.filter.actionKeys.includes(a.key)} onclick={() => pick('actionKeys', a.key)} data-action={a.key}>
+								{a.label} <span class="mono">{a.clips}</span>
+							</button>
+						{/each}
+					</div>
 				</div>
 			</div>
-			<div class="group">
-				<h3>Player <span class="faint">{spec.filter.playerIds.length ? '' : 'anyone'}</span></h3>
-				<div class="chips">
-					{#each data.players as p (p.id)}
-						<button class="fchip" class:on={spec.filter.playerIds.includes(p.id)} onclick={() => pick('playerIds', p.id)} data-player={p.id} title={p.name}>
-							{p.first} <span class="mono">{p.clips}</span>
-						</button>
-					{/each}
+			<div class="strip-opts">
+				<div class="opt">
+					<span class="label">Order</span>
+					<div class="seg" role="group" aria-label="Order">
+						{#each REEL_ORDERS as o (o)}<button class:on={spec.order === o} onclick={() => (spec.order = o)}>{ORDER_LABELS[o]}</button>{/each}
+					</div>
+				</div>
+				<div class="opt">
+					<span class="label">Padding</span>
+					<div class="steppers">
+						{#each PADS as [key, label] (key)}
+							<span class="stepper" data-pad={key}>
+								<span class="faint">{label}</span>
+								<button aria-label="{label} less" disabled={spec[key] <= 0} onclick={() => (spec[key] = step(spec[key], -PAD_STEP_S))}>−</button>
+								<b class="mono">{spec[key].toFixed(1)} s</b>
+								<button aria-label="{label} more" disabled={spec[key] >= PAD_MAX_S} onclick={() => (spec[key] = step(spec[key], PAD_STEP_S))}>+</button>
+							</span>
+						{/each}
+					</div>
+					<p class="help faint">
+						Room before and after each clip, for the cut and the music.
+						{#if ownPadding.length}Actions with their own padding ({ownPadding.join(', ')}) keep it.{/if}
+					</p>
+				</div>
+				<span class="spacer"></span>
+				<div class="go-fill">
+					<p class="total" data-total>
+						<b class="mono">{matching.lines.length}</b>
+						{matching.lines.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(timelineDuration(matching.lines.map(lineOf), 0))}</b>
+					</p>
+					<button class="btn primary" disabled={sending || matching.lines.length === 0} onclick={fill} data-fill-button>Fill timeline</button>
 				</div>
 			</div>
-			<div class="group">
-				<h3>Play type <span class="faint">{spec.filter.actionKeys.length ? '' : 'any'}</span></h3>
-				<div class="chips">
-					{#each data.actions as a (a.key)}
-						<button class="fchip" class:on={spec.filter.actionKeys.includes(a.key)} onclick={() => pick('actionKeys', a.key)} data-action={a.key}>
-							{a.label} <span class="mono">{a.clips}</span>
-						</button>
+			{#if matching.removed.length}
+				<p class="removed">
+					<span class="faint">Left out</span>
+					{#each matching.removed as c (c.id)}
+						<button class="chip" title="Put it back" onclick={() => (spec.filter.excludeClipIds = spec.filter.excludeClipIds.filter((id) => id !== c.id))}>{c.name} ↺</button>
 					{/each}
-				</div>
-			</div>
-		</div>
+				</p>
+			{/if}
+			{#if !data.total}<p class="faint">No clips yet. Open a video and mark some.</p>{/if}
+		{:else if opened}
+			<button class="summary" disabled={!editable} onclick={() => (fillOpen = true)} data-summary>
+				<span class="eyebrow">Fill</span>
+				<span>{fillSummary(opened.filter, known, draft?.lines.length ?? 0)}</span>
+				{#if editable}<span class="faint change">Change</span>{/if}
+			</button>
+		{/if}
 	</section>
 
 	{#if opened}
 		<section class="preview" aria-label="Preview">
-			<ReelPlayer player={playback} name={opened.name || preview.name} muted={opened.audio === 'none'} note={opened.musicPath ? 'Music plays in the rendered reel' : ''} />
+			<ReelPlayer player={playback} name={name.trim() || defaultName} muted={spec.audio === 'none'} note={spec.musicPath ? 'Music plays in the rendered reel' : ''} />
 		</section>
 	{/if}
 
-	{#if opened && draft}
-		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-		<section class="timeline" aria-label="Timeline" onkeydown={timelineKey} data-timeline>
-			<div class="tl-head">
-				<h2>Timeline</h2>
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<section class="timeline" aria-label="Timeline" onkeydown={timelineKey} data-timeline>
+		<div class="tl-head">
+			<h2>Timeline</h2>
+			{#if draft}
 				<span class="mono faint" data-length>{count(draft.lines.length, 'line')} · {formatLength(timelineDuration(draft.lines, titleS))}</span>
-				{#if draft.saving}<span class="saving" data-saving title="Saving the timeline">● Saving</span>{/if}
+				{#if draft.saving || savingOptions}<span class="saving" data-saving title="Saving the draft">● Saving</span>{/if}
 				{#if !draft.editable}<span class="faint">Rendered, so it no longer changes</span>{/if}
-			</div>
+			{/if}
+		</div>
+		{#if draft && opened}
 			{#if draft.lost}
 				<p class="lost" data-lost>{draft.lost === 1 ? 'A line left' : `${draft.lost} lines left`} this timeline because {draft.lost === 1 ? 'its clip was' : 'their clips were'} deleted.</p>
 			{/if}
@@ -468,85 +604,14 @@
 					status={tagFlow.prompt ?? lineNote}
 				/>
 			{/if}
-		</section>
-	{/if}
-
-	<section class="result" aria-label="Clips in the reel">
-		<div class="summary">
-			<p class="total" data-total><b class="mono">{preview.lines.length}</b> {preview.lines.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(preview.durationS)}</b></p>
-			{#if preview.dates}<p class="faint">{preview.dates}</p>{/if}
-		</div>
-
-		<ol class="lines">
-			{#each preview.lines as l, i (l.clip.id)}
-				<li data-line={l.clip.id}>
-					<div class="line">
-						<span class="n mono">{i + 1}</span>
-						<button class="thumb-btn" onclick={() => (playing = playing === l.clip.id ? null : l.clip.id)} aria-label="Play {l.clip.name}">
-							<Thumb id={l.clip.sourceId} sprite={l.clip.sprite} seconds={l.clip.inS} height={40} />
-							<span class="play">{playing === l.clip.id ? '■' : '▶'}</span>
-						</button>
-						<span class="text">
-							<span class="name">{l.clip.name}</span>
-							<span class="faint mono small"
-								>{shortDate(l.clip.sessionDate)} · <a class="file-link" href={videoUrl(l.clip.fileName, l.clip.id)}>{l.clip.fileName}</a> · {span(l)}</span
-							>
-						</span>
-						<span class="mono len">{(l.outS - l.inS).toFixed(1)} s</span>
-						<button class="x" title="Leave this clip out of this reel" aria-label="Remove {l.clip.name}" onclick={() => spec.filter.excludeClipIds.push(l.clip.id)}>×</button>
-					</div>
-					{#if playing === l.clip.id}
-						<!-- svelte-ignore a11y_media_has_caption -->
-						<video class="inline" src="/media/proxy/{l.clip.sourceId}#t={l.inS},{l.outS}" autoplay controls></video>
-					{/if}
-				</li>
-			{:else}
-				<li class="empty soft">{data.total ? 'No clips match. Drop a chip or pick another session.' : 'No clips yet. Open a video and mark some.'}</li>
-			{/each}
-		</ol>
-
-		{#if preview.removed.length}
-			<p class="removed">
-				<span class="faint">Left out</span>
-				{#each preview.removed as c (c.id)}
-					<button class="chip" title="Put it back" onclick={() => (spec.filter.excludeClipIds = spec.filter.excludeClipIds.filter((id) => id !== c.id))}>{c.name} ↺</button>
-				{/each}
-			</p>
+		{:else}
+			<div class="empty-strip" data-empty-timeline><span class="faint">Pick clips, then Fill timeline</span></div>
 		{/if}
 	</section>
 
 	<section class="panel options" aria-label="Options">
 		<h2 class="eyebrow">Options</h2>
-		<div class="strip">
-			<div class="opt">
-				<span class="label">Order</span>
-				<div class="seg" role="group" aria-label="Order">
-					{#each REEL_ORDERS as o (o)}<button class:on={spec.order === o} onclick={() => (spec.order = o)}>{ORDER_LABELS[o]}</button>{/each}
-				</div>
-			</div>
-			<div class="opt">
-				<span class="label">Padding</span>
-				<div class="steppers">
-					{#each PADS as [key, label] (key)}
-						<span class="stepper" data-pad={key}>
-							<span class="faint">{label}</span>
-							<button aria-label="{label} less" disabled={spec[key] <= 0} onclick={() => (spec[key] = step(spec[key], -PAD_STEP_S))}>−</button>
-							<b class="mono">{spec[key].toFixed(1)} s</b>
-							<button aria-label="{label} more" disabled={spec[key] >= PAD_MAX_S} onclick={() => (spec[key] = step(spec[key], PAD_STEP_S))}>+</button>
-						</span>
-					{/each}
-				</div>
-				<p class="help faint">
-					Room before and after each clip, for the cut and the music.
-					{#if ownPadding.length}Actions with their own padding ({ownPadding.join(', ')}) keep it.{/if}
-				</p>
-			</div>
-			<div class="opt">
-				<span class="label">Audio</span>
-				<div class="seg" role="group" aria-label="Audio">
-					{#each REEL_AUDIO as a (a)}<button class:on={spec.audio === a} onclick={() => (spec.audio = a)}>{AUDIO_LABELS[a]}</button>{/each}
-				</div>
-			</div>
+		<fieldset class="strip-opts" disabled={!editable}>
 			<div class="opt">
 				<span class="label">Title</span>
 				<span class="stepper" data-title>
@@ -557,6 +622,12 @@
 				</span>
 				<p class="help faint">The name shows over clip 1’s first frame.</p>
 			</div>
+			<div class="opt">
+				<span class="label">Audio</span>
+				<div class="seg" role="group" aria-label="Audio">
+					{#each REEL_AUDIO as a (a)}<button class:on={spec.audio === a} onclick={() => (spec.audio = a)}>{AUDIO_LABELS[a]}</button>{/each}
+				</div>
+			</div>
 			<div
 				class="opt music"
 				role="group"
@@ -564,7 +635,7 @@
 				ondragover={(e) => e.preventDefault()}
 				ondrop={(e) => {
 					e.preventDefault();
-					void addSong(e.dataTransfer?.files[0]);
+					if (editable) void addSong(e.dataTransfer?.files[0]);
 				}}
 			>
 				<span class="label">Music</span>
@@ -578,10 +649,10 @@
 					<input type="file" hidden accept=".mp3,.m4a,.wav,.aac" bind:this={songInput} onchange={(e) => addSong(e.currentTarget.files?.[0])} />
 				</div>
 				{#if spec.musicPath}
-					<audio bind:this={player} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
+					<audio bind:this={songPlayer} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
 					<label class="slider">
 						<span class="faint">Music</span>
-						<input type="range" min="0" max="1" step="0.05" bind:value={spec.musicGain} oninput={() => player && (player.volume = spec.musicGain)} />
+						<input type="range" min="0" max="1" step="0.05" bind:value={spec.musicGain} oninput={() => songPlayer && (songPlayer.volume = spec.musicGain)} />
 						<b class="mono">{percent(spec.musicGain)}</b>
 					</label>
 					<label class="slider" title={spec.audio === 'none' ? 'Audio is None, so the clips have no sound' : ''}>
@@ -592,34 +663,37 @@
 				{/if}
 				<p class="help faint" data-song-note>{songNote || 'Drop a song here. It loops if short and fades out at the end.'}</p>
 			</div>
-		</div>
+		</fieldset>
 
 		<div class="go">
 			<label class="name-field">
 				<span class="label">Name</span>
-				<input class="field" bind:value={name} placeholder={preview.name} aria-label="Name" title="The reel’s opening title, file name, and YouTube title" />
+				<input class="field" bind:value={name} placeholder={defaultName} aria-label="Name" title="The reel’s opening title, file name, and YouTube title" disabled={!editable} />
 			</label>
-			<button class="btn primary" disabled={sending || preview.lines.length === 0} onclick={render}>Render</button>
-			{#if reel}<button class="btn" onclick={startNew}>New reel</button>{/if}
+			{#if !opened || draft?.editable}
+				<button class="btn primary" disabled={sending || !opened || !draft?.lines.length} onclick={render} data-render>Render</button>
+			{:else}
+				<button class="btn primary" onclick={() => opened && editCopy(opened.id)} data-edit-copy>Edit a copy</button>
+			{/if}
+			{#if opened}<button class="btn" onclick={startNew} data-new>New reel</button>{/if}
 		</div>
 		{#if error}<p class="err">{error}</p>{/if}
 
-		{#if reel}
-			<div class="out" data-reel={reel.id} data-status={reel.status}>
-				{#if reel.status === 'queued' || reel.status === 'rendering'}
-					<p class="stage">{stage(reel)} <span class="mono faint">{Math.floor(reel.progress * 100)}%</span></p>
-					<span class="bar"><span style:width="{reel.progress * 100}%"></span></span>
-				{:else if reel.status === 'failed'}
-					<p class="err" title={reel.error}>The render failed: {reel.error?.split('\n').at(-1)}</p>
-				{:else if reel.status === 'ready'}
+		{#if live && live.status !== 'draft'}
+			<div class="out" data-reel={live.id} data-status={live.status}>
+				{#if live.status === 'queued' || live.status === 'rendering'}
+					<p class="stage">{stage(live)} <span class="mono faint">{Math.floor(live.progress * 100)}%</span></p>
+					<span class="bar"><span style:width="{live.progress * 100}%"></span></span>
+				{:else if live.status === 'failed'}
+					<p class="err" title={live.error}>The render failed: {live.error?.split('\n').at(-1)}</p>
+				{:else if live.status === 'ready'}
 					<!-- svelte-ignore a11y_media_has_caption -->
-					<video class="player" src="/media/reel/{reel.id}?v={reel.renderedAt}" controls autoplay={autoplay}></video>
+					<video class="rendered" src="/media/reel/{live.id}?v={live.renderedAt}" controls autoplay={autoplay}></video>
 					<p class="meta">
-						<b>{reel.name}</b>
-						<span class="faint mono">{formatLength(reel.durationS ?? 0)} · {count(reel.clips, 'clip')} · {fileOf(reel.path)}</span>
+						<b>{live.name}</b>
+						<span class="faint mono">{formatLength(live.durationS ?? 0)} · {count(live.clips, 'clip')} · {fileOf(live.path)}</span>
 						<span class="spacer"></span>
-						{#if changed}<span class="due">Changed since this render</span>{/if}
-						<button class="btn small" onclick={() => reveal(reel)}>Reveal in Finder</button>
+						<button class="btn small" onclick={() => reveal(live)}>Reveal in Finder</button>
 					</p>
 				{/if}
 			</div>
@@ -635,9 +709,9 @@
 			<table>
 				<thead><tr><th>Name</th><th class="num">Clips</th><th class="num">Length</th><th>Rendered</th><th>Status</th><th>YouTube</th><th></th></tr></thead>
 				<tbody>
-					{#each reels as r (r.id)}
-						<tr class:on={r.id === current} data-reel-row={r.id}>
-							<td><button class="link" onclick={() => open(r, false)}>{r.name}</button></td>
+					{#each listed as r (r.id)}
+						<tr class:on={r.id === opened?.id} data-reel-row={r.id} data-row-status={r.status}>
+							<td><button class="link" onclick={() => openReel(r.id)}>{titleOf(r)}</button></td>
 							<td class="num mono">{r.clips}</td>
 							<td class="num mono">{r.durationS ? formatLength(r.durationS) : ''}</td>
 							<td class="faint" title={r.renderedAt ? formatWhen(r.renderedAt) : ''}>{renderedOn(r.renderedAt)}</td>
@@ -662,15 +736,21 @@
 							</td>
 							<td>
 								<div class="actions">
-									<button class="btn small" disabled={r.status !== 'ready'} onclick={() => open(r, true)}>Play</button>
-									<button class="btn small" disabled={!r.path} onclick={() => reveal(r)}>Reveal</button>
-									<button
-										class="btn small"
-										disabled={r.status !== 'ready' || !r.path || !connected || sendingUp(r)}
-										title={connected ? '' : 'Connect YouTube in Settings first'}
-										onclick={() => openUpload(r)}>Upload to YouTube</button
-									>
-									<button class="btn small danger" onclick={() => remove(r)}>Delete</button>
+									{#if r.status === 'draft'}
+										<button class="btn small" onclick={() => openReel(r.id)}>Open</button>
+										<button class="btn small danger" onclick={() => remove(r)} data-discard>Discard</button>
+									{:else}
+										<button class="btn small" disabled={r.status !== 'ready'} onclick={() => openReel(r.id, true)}>Play</button>
+										<button class="btn small" onclick={() => editCopy(r.id)} data-copy>Edit a copy</button>
+										<button class="btn small" disabled={!r.path} onclick={() => reveal(r)}>Reveal</button>
+										<button
+											class="btn small"
+											disabled={r.status !== 'ready' || !r.path || !connected || sendingUp(r)}
+											title={connected ? '' : 'Connect YouTube in Settings first'}
+											onclick={() => openUpload(r)}>Upload to YouTube</button
+										>
+										<button class="btn small danger" onclick={() => remove(r)}>Delete</button>
+									{/if}
 								</div>
 							</td>
 						</tr>
@@ -737,6 +817,12 @@
 	.panel { display: grid; gap: 12px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 	.eyebrow { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
 
+	.fill[data-fill='closed'] { padding: 0; }
+	.fill-head { display: flex; align-items: center; justify-content: space-between; }
+	.summary { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 12px 16px; border: none; border-radius: var(--radius); background: none; text-align: left; font-size: 14px; cursor: pointer; }
+	.summary:hover:not(:disabled) { background: var(--raised); }
+	.summary:disabled { cursor: default; color: var(--ink); }
+	.summary .change { margin-left: auto; font-size: 12px; }
 	.groups { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 28px; }
 	.group { display: grid; gap: 8px; align-content: start; min-width: 0; }
 	h3 { font-size: 14px; font-weight: 600; }
@@ -757,6 +843,14 @@
 	.fchip:hover { border-color: var(--ink-faint); }
 	.fchip.on { border-color: var(--clip); background: var(--clip-soft); color: var(--ink); }
 	.fchip.on .mono { color: var(--clip); }
+	.go-fill { display: flex; align-items: center; gap: 14px; align-self: end; }
+	.go-fill .btn { height: 34px; padding: 0 18px; }
+	.total { font-size: 15px; color: var(--ink-soft); }
+	.total b { font-size: 20px; color: var(--ink); }
+	.total b:first-child { color: var(--clip); }
+	.removed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+	.removed .chip { cursor: pointer; color: var(--ink-soft); }
+	.removed .chip:hover { color: var(--ink); }
 
 	.preview { max-width: 960px; }
 	.timeline { display: grid; gap: 8px; min-width: 0; }
@@ -764,52 +858,18 @@
 	.tl-head h2 { margin: 0; }
 	.saving { font-size: 12px; color: var(--accent); }
 	.lost { font-size: 13px; color: var(--accent); }
-	.result { display: grid; gap: 10px; min-width: 0; }
-	.summary { display: flex; align-items: baseline; gap: 14px; }
-	.total { font-size: 15px; color: var(--ink-soft); }
-	.total b { font-size: 22px; color: var(--ink); }
-	.total b:first-child { color: var(--clip); }
-	.lines {
-		display: grid;
-		gap: 4px;
-		max-height: 440px;
-		overflow-y: auto;
-		padding-right: 4px;
-	}
-	.lines li { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
-	.line { display: flex; align-items: center; gap: 12px; padding: 4px 8px 4px 6px; }
-	.n { width: 20px; text-align: right; color: var(--clip); font-size: 12px; }
-	.thumb-btn { position: relative; padding: 0; border: none; background: none; cursor: pointer; border-radius: 4px; overflow: hidden; }
-	.thumb-btn .play {
-		position: absolute;
-		inset: 0;
-		display: grid;
-		place-items: center;
-		font-size: 12px;
-		color: white;
-		background: rgb(0 0 0 / 35%);
-		opacity: 0;
-	}
-	.thumb-btn:hover .play, li:has(.inline) .play { opacity: 1; }
-	.text { flex: 1; min-width: 0; display: grid; }
-	.name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.small { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.len { font-size: 12px; color: var(--ink-soft); }
-	.x { width: 24px; height: 24px; border: none; border-radius: var(--radius-sm); background: none; color: var(--ink-faint); font-size: 16px; cursor: pointer; }
-	.x:hover { color: var(--danger); background: var(--raised); }
-	.inline { display: block; width: 480px; max-width: calc(100% - 16px); margin: 0 8px 8px 40px; border-radius: 4px; background: black; }
-	.empty { padding: 16px; }
-	.removed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
-	.removed .chip { cursor: pointer; color: var(--ink-soft); }
-	.removed .chip:hover { color: var(--ink); }
+	.empty-strip { display: grid; place-items: center; height: 72px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); font-size: 13px; }
 
-	.strip { display: flex; flex-wrap: wrap; align-items: start; gap: 14px 32px; }
+	fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+	.strip-opts { display: flex; flex-wrap: wrap; align-items: start; gap: 14px 32px; }
+	.spacer { flex: 1; }
 	.opt { display: grid; gap: 6px; align-content: start; }
 	.label { font-size: 12px; color: var(--ink-soft); }
 	.seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
 	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
 	.seg button:hover { color: var(--ink); }
 	.seg button.on { background: var(--raised); color: var(--ink); }
+	fieldset:disabled .seg button:not(.on) { opacity: 0.4; cursor: default; }
 	.steppers { display: flex; gap: 16px; }
 	.stepper { display: inline-flex; align-items: center; gap: 6px; height: 30px; font-size: 12px; }
 	.stepper button {
@@ -836,17 +896,15 @@
 	.name-field .field { flex: 1; height: 34px; }
 	.go .btn { height: 34px; padding: 0 18px; }
 	.err { color: var(--danger); font-size: 13px; }
-	.due { color: var(--accent); font-size: 12px; }
 
 	.out { display: grid; gap: 8px; }
 	.stage { font-size: 13px; }
 	.bar { display: block; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 	.bar span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 	.bar.small { display: inline-block; width: 80px; vertical-align: middle; margin-right: 6px; }
-	.player { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: black; }
+	.rendered { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: black; }
 	.meta { display: flex; align-items: baseline; gap: 12px; font-size: 13px; }
 	.meta .mono { font-size: 12px; }
-	.spacer { flex: 1; }
 
 	.reels table { width: 100%; border-collapse: collapse; font-size: 13px; }
 	.reels th { text-align: left; font-weight: 500; font-size: 11px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.06em; padding: 6px 10px; border-bottom: 1px solid var(--line); }
@@ -856,6 +914,7 @@
 	.num, .reels th.num { text-align: right; }
 	.link { padding: 0; border: none; background: none; font-weight: 600; cursor: pointer; text-align: left; }
 	.link:hover { text-decoration: underline; }
+	.link.small { font-size: 12px; font-weight: 400; color: var(--ink-soft); }
 	.actions { display: flex; gap: 6px; justify-content: flex-end; }
 	.yt { white-space: nowrap; font-size: 12px; }
 	.yt a { color: var(--accent); }

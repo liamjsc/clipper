@@ -255,6 +255,19 @@ export function reelName(filter: ReelFilter, known: Known): string {
 }
 
 /**
+ * A fill as one line: "Thursday, July 9 · Liam · Score · 12 clips". Each kind of chip picked shows,
+ * a session by its name with the year left off. With none picked it is "All clips".
+ */
+export function fillSummary(filter: ReelFilter, known: Known, clips: number): string {
+	const parts = [
+		listOf(known.sessions.filter((s) => filter.sessionIds.includes(s.id)).map((s) => s.name.replace(/, \d{4}$/, '')), 2, 'sessions'),
+		listOf(known.players.filter((p) => filter.playerIds.includes(p.id)).map((p) => firstName(p.name)), 3, 'players'),
+		listOf(known.actions.filter((a) => filter.actionKeys.includes(a.key)).map((a) => a.label), 3, 'play types')
+	].filter((p) => p !== null);
+	return [...(parts.length ? parts : ['All clips']), `${clips} ${clips === 1 ? 'clip' : 'clips'}`].join(' · ');
+}
+
+/**
  * The days a reel's clips come from: "Thursday, July 9, 2026" for one day, "July 9 and
  * December 11, 2026" for two, "July 9 to December 11, 2026" for more. `dates` are session dates.
  */
@@ -366,27 +379,4 @@ export function reelSpecOf(r: ReelSpec): ReelSpec {
 		musicGain: r.musicGain,
 		originalGain: r.originalGain
 	};
-}
-
-/** True when two specs render the same reel, whatever order their chips were picked in. */
-export function sameSpec(a: ReelSpec, b: ReelSpec): boolean {
-	const norm = (s: ReelSpec) => {
-		const sorted = <T>(xs: readonly T[]) => [...xs].sort();
-		const f = s.filter;
-		return JSON.stringify([
-			sorted(f.sessionIds),
-			sorted(f.playerIds),
-			sorted(f.actionKeys),
-			sorted(f.excludeClipIds),
-			s.padBeforeS,
-			s.padAfterS,
-			s.order,
-			s.audio,
-			s.titleS,
-			s.musicPath,
-			s.musicGain,
-			s.originalGain
-		]);
-	};
-	return norm(a) === norm(b);
 }

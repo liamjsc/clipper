@@ -4,6 +4,7 @@ import {
 	ALL_CLIPS,
 	clipPadding,
 	copyName,
+	fillSummary,
 	matchClips,
 	orderClips,
 	padSpan,
@@ -16,7 +17,6 @@ import {
 	reelName,
 	reelSlug,
 	reelSpecOf,
-	sameSpec,
 	DEFAULT_SPEC,
 	type ReelCandidate,
 	type ReelTag
@@ -309,19 +309,6 @@ describe('parseReelSpec', () => {
 	});
 });
 
-describe('sameSpec', () => {
-	it('ignores the order chips were picked in, and sees any setting change', () => {
-		const a = { ...DEFAULT_SPEC, filter: { ...ALL_CLIPS, playerIds: [11, 8] } };
-		const saved = { ...reelSpecOf(a), id: 3, name: 'Andrew & Ben highlights', status: 'ready' };
-		expect(sameSpec({ ...a, filter: { ...a.filter, playerIds: [8, 11] } }, reelSpecOf(saved))).toBe(true);
-		expect(sameSpec({ ...a, padAfterS: 2 }, a)).toBe(false);
-		expect(sameSpec({ ...a, titleS: 0 }, a)).toBe(false);
-		expect(sameSpec({ ...a, musicPath: 'a.mp3' }, a)).toBe(false);
-		expect(sameSpec({ ...a, musicPath: 'a.mp3', originalGain: 0.35 }, { ...a, musicPath: 'a.mp3', originalGain: 0.5 })).toBe(false);
-		expect(sameSpec({ ...a, filter: { ...a.filter, excludeClipIds: [4] } }, a)).toBe(false);
-	});
-});
-
 describe('formatLength', () => {
 	it('reads like a player’s clock', () => {
 		expect(formatLength(26.43)).toBe('0:26');
@@ -335,5 +322,34 @@ describe('copyName', () => {
 		expect(copyName('Highlights', [])).toBe('Highlights 2');
 		expect(copyName('Highlights', ['Highlights', 'Highlights 2', 'Highlights 3'])).toBe('Highlights 4');
 		expect(copyName('Game 7', ['Game 7'])).toBe('Game 7 2');
+	});
+});
+
+describe('fillSummary', () => {
+	const known = {
+		sessions: [
+			{ id: 1, name: 'Thursday, July 9, 2026' },
+			{ id: 3, name: 'Hoopaholics run' }
+		],
+		players: [
+			{ id: 7, name: 'Liam' },
+			{ id: 8, name: 'Ben Smith' },
+			{ id: 9, name: 'Dave' },
+			{ id: 10, name: 'Dan' }
+		],
+		actions: [
+			{ key: 's', label: 'Score' },
+			{ key: 'a', label: 'Assist' }
+		]
+	};
+
+	it('names the picked session, players, and play types, then the clips', () => {
+		expect(fillSummary({ ...ALL_CLIPS, sessionIds: [1], playerIds: [7], actionKeys: ['s'] }, known, 12)).toBe('Thursday, July 9 · Liam · Score · 12 clips');
+		expect(fillSummary({ ...ALL_CLIPS, sessionIds: [3], playerIds: [7, 8] }, known, 1)).toBe('Hoopaholics run · Liam & Ben · 1 clip');
+	});
+
+	it('counts many players, and says All clips with nothing picked', () => {
+		expect(fillSummary({ ...ALL_CLIPS, playerIds: [7, 8, 9, 10] }, known, 30)).toBe('4 players · 30 clips');
+		expect(fillSummary(ALL_CLIPS, known, 0)).toBe('All clips · 0 clips');
 	});
 });
