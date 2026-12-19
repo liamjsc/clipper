@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import { reconcile, type FoundFile } from '../footage.ts';
+import { reconcile, toMeasure, type FoundFile, type KnownSource } from '../footage.ts';
 import { chapterInfo, isVideoFile, type ChapterInfo } from '../gopro.ts';
 import { parseProbe, type Probe } from '../probe.ts';
 import { folders, sources, type Db, type Folder } from './db/index.ts';
@@ -50,8 +50,8 @@ async function probeAll(files: NewFile[], failed: ImportResult['failed']): Promi
 }
 
 /**
- * Video files in each folder and its subfolders, at any depth. Hidden entries and symlinks to
- * folders are skipped. A folder that isn't there (an unplugged drive) lists nothing.
+ * Video files in each folder and its subfolders, at any depth, with their sizes. Hidden entries and
+ * symlinks to folders are skipped. A folder that isn't there (an unplugged drive) lists nothing.
  */
 export async function listFolders(all: Folder[], failed: ImportResult['failed']): Promise<FoundFile[]> {
 	const found: FoundFile[] = [];
@@ -62,7 +62,8 @@ export async function listFolders(all: Folder[], failed: ImportResult['failed'])
 			if (entry.isDirectory()) {
 				await walk(path, folderId).catch((e) => failed.push({ fileName: path, error: message(e) }));
 			} else if (isVideoFile(entry.name)) {
-				found.push({ path, folderId });
+				const info = await stat(path).catch(() => null);
+				if (info) found.push({ path, folderId, sizeBytes: info.size });
 			}
 		}
 	}
@@ -123,22 +124,46 @@ function insertSources(tx: Tx, probed: Probed[]): string[] {
 	return added;
 }
 
+const knownSources = (db: Db | Tx): KnownSource[] =>
+	db
+		.select({ id: sources.id, path: sources.path, fileName: sources.fileName, folderId: sources.folderId, missing: sources.missing, sizeBytes: sources.sizeBytes, durationS: sources.durationS })
+		.from(sources)
+		.all();
+
+/**
+ * The length of each found file that may be a source back at a new path but is another size. A
+ * file ffprobe can't read is reported in `failed` and left out of what the scan found.
+ */
+async function measure(known: KnownSource[], found: FoundFile[], failed: ImportResult['failed']) {
+	const lengths = new Map<string, number>();
+	const unreadable = new Set<string>();
+	for (const f of toMeasure(known, found, existsSync)) {
+		try {
+			lengths.set(f.path, (await probe(f.path)).durationS);
+		} catch (e) {
+			unreadable.add(f.path);
+			failed.push({ fileName: basename(f.path), error: message(e) });
+		}
+	}
+	return { lengths, readable: found.filter((f) => !unreadable.has(f.path)) };
+}
+
 async function scan(): Promise<ImportResult> {
 	const { db } = library();
 	const failed: ImportResult['failed'] = [];
-	const found = await listFolders(db.select().from(folders).all(), failed);
-	const known = new Set(db.select({ path: sources.path }).from(sources).all().map((s) => s.path));
-	const probed = await probeAll(unclaimed(db, found.filter((f) => !known.has(f.path)), failed), failed);
+	const listed = await listFolders(db.select().from(folders).all(), failed);
+	const known = knownSources(db);
+	const { lengths, readable: found } = await measure(known, listed, failed);
+	const plan = reconcile(known, found, existsSync, lengths);
+	failed.push(...plan.skipped);
+	const probed = await probeAll(plan.fresh, failed);
 
-	// Folders may have been removed while probing, so read them again before writing.
+	// Folders may have been removed and sources changed while probing, so read them again before writing.
 	const added = db.transaction((tx) => {
 		const live = new Set(tx.select({ id: folders.id }).from(folders).all().map((f) => f.id));
-		const current = tx
-			.select({ id: sources.id, path: sources.path, folderId: sources.folderId, missing: sources.missing })
-			.from(sources)
-			.all();
-		for (const c of reconcile(current, found.filter((f) => live.has(f.folderId)), existsSync)) {
-			tx.update(sources).set({ folderId: c.folderId, missing: c.missing }).where(eq(sources.id, c.id)).run();
+		const { changes } = reconcile(knownSources(tx), found.filter((f) => live.has(f.folderId)), existsSync, lengths);
+		for (const c of changes) {
+			tx.update(sources).set({ path: c.path, folderId: c.folderId, missing: c.missing }).where(eq(sources.id, c.id)).run();
 		}
 		return insertSources(tx, probed.filter((p) => p.folderId !== null && live.has(p.folderId)));
 	});
@@ -186,7 +211,8 @@ export async function importFile(path: string): Promise<boolean> {
 
 /**
  * Adds a file just copied into the library's `raw/`, which becomes a footage folder again if it was
- * removed. A scan that found the file first leaves it imported.
+ * removed. A copy of a source whose file is not on this disk reattaches that source, as a scan
+ * would. A scan that found the file first leaves it imported.
  */
 export async function importCopied(path: string): Promise<{ sourceId: number; sessionId: number }> {
 	const lib = library();
@@ -196,9 +222,17 @@ export async function importCopied(path: string): Promise<{ sourceId: number; se
 	const probed = await probeAll([{ path, folderId: folder.id }], failed);
 	if (failed.length) throw new Error(failed[0].error);
 	await importSettled();
-	lib.db.transaction((tx) => insertSources(tx, probed));
+	const copied: FoundFile = { path, folderId: folder.id, sizeBytes: probed[0].info.sizeBytes };
+	const skipped = lib.db.transaction((tx) => {
+		const plan = reconcile(knownSources(tx), [copied], existsSync, new Map([[path, probed[0].info.durationS]]));
+		for (const c of plan.changes.filter((c) => c.path === path)) {
+			tx.update(sources).set({ path: c.path, folderId: c.folderId, missing: c.missing }).where(eq(sources.id, c.id)).run();
+		}
+		if (plan.fresh.length) insertSources(tx, probed);
+		return plan.skipped;
+	});
 	pump();
 	const source = lib.db.select({ id: sources.id, sessionId: sources.sessionId }).from(sources).where(eq(sources.path, path)).get();
-	if (!source) throw new Error('another video with this name is already in the library');
+	if (!source) throw new Error(skipped[0]?.error ?? 'another video with this name is already in the library');
 	return { sourceId: source.id, sessionId: source.sessionId };
 }

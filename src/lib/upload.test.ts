@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkUploads } from './upload.ts';
 
 const GB = 1e9;
-const known = [{ fileName: 'GX010100.mp4', sizeBytes: 1_420_445_534 }];
+const known = [{ fileName: 'GX010100.mp4', sizeBytes: 1_420_445_534, offline: false }];
 const inRaw = new Map([
 	['GX010100.mp4', 1_420_445_534],
 	['GX010042.MP4', 129_874_585]
@@ -73,6 +73,24 @@ describe('checkUploads', () => {
 			{ kind: 'refused', reason: 'The library already has a different video named GX010100.mp4. Rename this one and try again.' },
 			{ kind: 'have', reason: 'Already in the library.' }
 		]);
+	});
+
+	it('copies the file of a video that is not on this disk back in, and refuses another file with its name', () => {
+		const offline = [{ fileName: 'GX010100.mp4', sizeBytes: 1_420_445_534, offline: true }];
+		const c = checkUploads(
+			[
+				{ name: 'GX010100.mp4', size: 1_420_445_534 },
+				{ name: 'gx010100.mp4', size: 5 }
+			],
+			offline,
+			new Map(),
+			10 * GB
+		);
+		expect(c.files.map((f) => f.verdict)).toEqual([
+			{ kind: 'ok' },
+			{ kind: 'refused', reason: 'The library already has a different video named GX010100.mp4. Rename this one and try again.' }
+		]);
+		expect(c.neededBytes).toBe(1_420_445_534);
 	});
 
 	it('refuses a different file with a name the raw folder already has', () => {

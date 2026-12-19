@@ -17,15 +17,17 @@ export type UploadCheck = { files: Checked[]; neededBytes: number; freeBytes: nu
 export const SPARE_BYTES = 1e9;
 
 /**
- * Which offered files to copy into `raw/`. `known` is every source clipper has, `inRaw` the size of
- * each file already in `raw/`, and `freeBytes` the space on the library's disk. Only video files
- * clipper can scan are taken, a file it already has is skipped, a different file with a name a
- * source has (whatever the case) is refused, since the name is a video's key, and nothing is
- * copied unless every file that would be fits with `SPARE_BYTES` left over.
+ * Which offered files to copy into `raw/`. `known` is every source clipper has, each `offline` when
+ * its file is not at its path, `inRaw` the size of each file already in `raw/`, and `freeBytes` the
+ * space on the library's disk. Only video files clipper can scan are taken, a file it already has
+ * is skipped, a different file with a name a source has (whatever the case) is refused, since the
+ * name is a video's key, and nothing is copied unless every file that would be fits with
+ * `SPARE_BYTES` left over. A file with the name and size of an offline source is copied, which
+ * puts that source's file back.
  */
 export function checkUploads(
 	offered: readonly Offered[],
-	known: readonly { fileName: string; sizeBytes: number }[],
+	known: readonly { fileName: string; sizeBytes: number; offline: boolean }[],
 	inRaw: ReadonlyMap<string, number>,
 	freeBytes: number
 ): UploadCheck {
@@ -36,8 +38,9 @@ export function checkUploads(
 			if (!Number.isInteger(f.size) || f.size <= 0) return { kind: 'refused', reason: 'The file is empty.' };
 			if (seen.has(f.name)) return { kind: 'have', reason: 'Listed twice. It is copied once.' };
 			const named = known.find((k) => k.fileName.toLowerCase() === f.name.toLowerCase());
-			if (named?.sizeBytes === f.size) return { kind: 'have', reason: 'Already in the library.' };
-			if (named) return { kind: 'refused', reason: `The library already has a different video named ${named.fileName}. Rename this one and try again.` };
+			const putBack = named?.offline === true && named.sizeBytes === f.size;
+			if (named?.sizeBytes === f.size && !putBack) return { kind: 'have', reason: 'Already in the library.' };
+			if (named && !putBack) return { kind: 'refused', reason: `The library already has a different video named ${named.fileName}. Rename this one and try again.` };
 			const there = inRaw.get(f.name);
 			if (there === f.size) return { kind: 'have', reason: 'Already in the library’s raw folder.' };
 			if (there !== undefined) return { kind: 'refused', reason: 'The raw folder already has a different file with this name. Rename this one and try again.' };

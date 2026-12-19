@@ -141,8 +141,19 @@ tags use is refused with the count.
 `sources.missing` is null when clipper can read the file. `gone` means the last scan didn't find
 the file. The next scan that finds it clears the flag, so a file on an unplugged drive comes back
 by itself. `removed` means the user removed its folder or file from Footage, and only adding that
-folder or file again clears it. A missing source keeps its clips and proxy, and the queue skips
-it. `reconcile` in `src/lib/footage.ts` holds these rules.
+folder or file again clears it. A missing source keeps its clips, proxy, and sprite, and the queue
+skips it. `reconcile` in `src/lib/footage.ts` holds these rules.
+
+A file can also come back at another path. When a scan finds a file at a path no source has, and a
+source with that name (whatever the case) has no file at its own path, the scan reattaches the
+source to the file: the source takes the file's `path` and `folder_id`, and `missing` clears. The
+file must be the source's `size_bytes`, or ffprobe must give a length within 0.1 s of the source's
+(`SAME_LENGTH_S`), which covers a re-export of the same recording. Any other file with that name is
+skipped as "a different file with this name", and nothing is imported. The first file that matches
+wins, and a second copy is skipped as a name the library has. A source whose file is still at its
+path is never reattached, and a `removed` source whose file is gone does reattach. Nothing else
+changes, so the proxy, sprite, clips, tags, and reel lines stay and nothing encodes again. Liam asked
+on 2026-12-18 to delete originals after rendering and put them back later anywhere under `raw/`.
 
 Every scan reads each folder, imports new files, and reconciles the sources it already has. It
 runs on each Videos page load and on Rescan. The first time a library opens with this schema,
@@ -220,7 +231,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 |---|---|
 | `gopro.ts` | GoPro names (`GX010042.MP4` is chapter 1 of clip 0042) and video file filtering |
 | `settings.ts` | Parses the settings file, says where it is (`settingsPath`), and picks the starting library |
-| `footage.ts` | `reconcile` decides what a scan changes about the sources clipper has |
+| `footage.ts` | `reconcile` decides what a scan changes: which sources go missing or come back, which reattach to a file at a new path, and which found files are new. `toMeasure` lists the files whose length decides a reattach. |
 | `browse.ts` | What the folder browser lists |
 | `sessions.ts` | A recording's day (`sessionDate`, with the day starting at 4 am), a session's name (`sessionName`, the typed name or the date written out by `dateName`), what a typed name stores (`typedName`), a session's filter chip (`sessionLabel`, the short date from `shortDate` and the gym), and the `/sessions/<id>` and `/videos/<fileName>` URLs |
 | `probe.ts` | Parses ffprobe JSON. Picks the first real video stream, skipping GoPro data streams and cover art. |
@@ -727,9 +738,13 @@ Files dropped on the window, or picked with Choose videos, go through `Importer`
    the source, and starts the queue. A file ffprobe can't read is deleted and the error says what
    ffprobe said.
 
+A file with the name and size of a source whose file is not at its path is copied, not skipped, and
+`importCopied` reattaches that source to the copy the way a scan does (see Data shape).
+
 A scan reads each footage folder's subfolders too, so a file name can turn up twice in one folder.
 A scan skips a file with a name the library already has, without probing it, and the Videos page
-shows "Skipped <name>: another video with this name is already in the library, at <path>".
+shows "Skipped <name>: another video with this name is already in the library, at <path>". A file
+with the name of a source whose file is gone reattaches that source instead (see Data shape).
 
 Progress comes from `XMLHttpRequest`'s upload events, since `fetch` has none. On this Mac a 1.42 GB
 file took about 2.1 s through Chrome and 1.1 s through curl with no encode running.
@@ -1171,8 +1186,9 @@ To test a failed write, run the production build
 - The `sqlite3` command line runs with foreign keys off, so a delete there leaves orphan rows. Run
   `PRAGMA foreign_keys = ON;` first.
 - File names are unique in a library, so a copy of a recording in a second footage folder is
-  skipped, not imported twice. A video moved to another footage folder is skipped the same way and
-  its old row goes missing, until the file is back in its first folder.
+  skipped, not imported twice. A video moved to another footage folder or subfolder reattaches its
+  source on the next scan (see Data shape). Until 2026-12-18 it was skipped, and its old row stayed
+  missing until the file was back where it was.
 - SvelteKit gives a route a null `request.body` when the request has no `Content-Type`, so the
   importer always sends `application/octet-stream`.
 - Chrome rasters the timeline's sprite strip in one of two ways from one load to the next. Two

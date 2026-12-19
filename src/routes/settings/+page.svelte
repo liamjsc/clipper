@@ -88,7 +88,7 @@
 			<li>Importing copies each video into this folder, so a camera’s card is safe to eject once it’s in.</li>
 			<li>You can also move videos into this folder yourself with Finder, in subfolders too, one per night if you like. The Videos page picks them up the next time it opens.</li>
 			<li>clipper reads the videos from here every time, so this folder must keep them.</li>
-			<li>If you move or rename a video here outside clipper, it shows as missing until the file is back where it was.</li>
+			<li>If you move a video to another place in this folder, clipper finds it there by its name the next time it scans. If you rename one, clipper sees a new video, and the old one shows as missing.</li>
 			<li>Deleting a video in clipper moves its file to the Trash.</li>
 			<li>To back up everything, back up the whole library folder, <span class="mono">{data.root}</span>.</li>
 		</ul>

@@ -26,7 +26,7 @@ const touch = (...parts: string[]) => {
 const folder = (path: string, id: number) => ({ id, path, addedAt: '' });
 
 describe('listFolders', () => {
-	it('finds videos in subfolders at any depth, and skips hidden entries and symlinks to folders', async () => {
+	it('finds videos and their sizes in subfolders at any depth, and skips hidden entries and symlinks to folders', async () => {
 		const top = touch('footage', 'GX010001.MP4');
 		const nested = touch('footage', '2026-12-17', 'court 2', 'GX010002.MP4');
 		touch('footage', '2026-12-17', 'notes.txt');
@@ -38,8 +38,8 @@ describe('listFolders', () => {
 		const found = await listFolders([folder(join(dir, 'footage'), 7)], failed);
 		expect(found.sort((a, b) => a.path.localeCompare(b.path))).toEqual(
 			[
-				{ path: top, folderId: 7 },
-				{ path: nested, folderId: 7 }
+				{ path: top, folderId: 7, sizeBytes: 0 },
+				{ path: nested, folderId: 7, sizeBytes: 0 }
 			].sort((a, b) => a.path.localeCompare(b.path))
 		);
 		expect(failed).toEqual([]);
@@ -60,7 +60,7 @@ describe('unclaimed', () => {
 			touch('footage', 'night-2', 'gx010001.mp4');
 			const failed: ImportResult['failed'] = [];
 			const found = (await listFolders([folder(join(dir, 'footage'), 1)], failed)).sort((a, b) => a.path.localeCompare(b.path));
-			expect(unclaimed(lib.db, found, failed)).toEqual([{ path: first, folderId: 1 }]);
+			expect(unclaimed(lib.db, found, failed)).toEqual([{ path: first, folderId: 1, sizeBytes: 0 }]);
 			expect(failed).toEqual([
 				{ fileName: 'gx010001.mp4', error: `another video with this name is already in the library, at ${first}` }
 			]);
