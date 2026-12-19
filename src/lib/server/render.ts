@@ -65,7 +65,7 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 	const gone = snapshot.find((s) => s.missing);
 	const song = reel.musicPath ? join(lib.music, reel.musicPath) : null;
 	const unready =
-		snapshot.length === 0 ? 'The reel has no clips.'
+		snapshot.length === 0 ? 'The highlight has no clips.'
 		: gone ? `${basename(gone.path)} is missing`
 		: song && !existsSync(song) ? `${reel.musicPath} is not in the music folder`
 		: null;

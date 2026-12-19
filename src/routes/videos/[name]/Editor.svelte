@@ -733,7 +733,7 @@
 						<span class="line">
 							<span class="n mono">{n}</span>
 							<span class="name" data-testid="clip-name">{titles.get(clip.id)}</span>
-							{#if clip.crop}<span class="zoom mono" title="Zoomed in reels" data-zoom>{cropBadge(clip.crop)}</span>{/if}
+							{#if clip.crop}<span class="zoom mono" title="Zoomed in highlights" data-zoom>{cropBadge(clip.crop)}</span>{/if}
 							{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
 						</span>
 						<span class="meta">
@@ -769,7 +769,7 @@
 					editing={framing.kind === 'frame' ? framing.end : null}
 					onedit={frameAt}
 					onset={(label, next) => void setCrop(label, next, focusedCrop)}
-					note="Applies in reels. Exports stay full frame."
+					note="Applies in highlights. Exports stay full frame."
 				/>
 			{/if}
 			<div class="statusline">

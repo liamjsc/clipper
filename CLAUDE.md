@@ -336,9 +336,13 @@ clip's source, joined with nothing drawn on them, with an optional song under th
 every clip in the library fills the lines, and the user edits them on the Highlights page before
 rendering. Liam asked on 2026-12-16 to preview a reel and adjust it before it renders.
 
+Everything the user reads calls a reel a highlight: page text, buttons, titles, aria labels, the
+errors the pages show, and `README.md`. Liam asked on 2026-12-18 whether reels were highlights.
+Code, routes, the database, and the `reels/` folder keep "reel".
+
 The Highlights page, top to bottom, is Fill, the player with the selected line's framing beside
 it (see Framing a line), the timeline (see The Highlights timeline), Options, Render, and the
-Reels list. Fill has the Session, Player, and Play type chips (a session chip's text is
+Highlights list. Fill has the Session, Player, and Play type chips (a session chip's text is
 `sessionLabel`), Order, the count and length the chips match (`GET /api/reels/preview`), and Fill
 timeline. After a fill it folds to one line from `fillSummary`, "Thursday, July 9 · Liam · Score ·
 12 clips", which opens it again. Options are Title, Audio, Music, and Name. The padding is in the

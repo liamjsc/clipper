@@ -22,7 +22,7 @@ describe('parseAction', () => {
 	});
 
 	it('refuses reel padding outside 0 to 10 seconds', () => {
-		const error = "Reel padding is 0 to 10 seconds, or blank for the reel's.";
+		const error = "Highlight padding is 0 to 10 seconds, or blank for the highlight's.";
 		expect(parseAction({ key: 'f', label: 'Free throw', padBeforeS: '-1' }, others)).toEqual({ error });
 		expect(parseAction({ key: 'f', label: 'Free throw', padAfterS: '10.5' }, others)).toEqual({ error });
 		expect(parseAction({ key: 'f', label: 'Free throw', padAfterS: 'tight' }, others)).toEqual({ error });

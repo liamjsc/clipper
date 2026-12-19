@@ -166,7 +166,7 @@ with that session or player picked.
 Press **Delete** on the video's row on the Videos page, or **Delete video** at the top of its editor.
 clipper asks first, naming the file and how many clips go with it. The video file goes to the
 Trash, where you can put it back, and its clips and their tags are deleted. Exported clips and
-rendered reels stay. A session with no videos left is deleted too.
+rendered highlights stay. A session with no videos left is deleted too.
 
 ## Keys
 
@@ -280,7 +280,7 @@ clip saves when you let go, and Cmd + Z undoes the whole drag.
 
 ## Frame a clip
 
-A clip can hold a framing, which shows part of the picture scaled up to fill a reel. Each line a
+A clip can hold a framing, which shows part of the picture scaled up to fill a highlight. Each line a
 fill makes from the clip starts with that framing. Framing in the editor works as it does on
 Highlights (see Zoom in on part of the frame), on the selected clip, under **Framing** in the box
 under the clip list.
@@ -289,14 +289,14 @@ under the clip list.
    picture.
 2. Drag the box, drag a corner, scroll, or press + and −. **1.5×**, **2×**, and **3×** zoom it
    around its center.
-3. Press **Done**, or play, to see the clip as the reel will show it. Esc goes back to the whole
+3. Press **Done**, or play, to see the clip as the highlight will show it. Esc goes back to the whole
    picture.
 
 **Move** moves the box from the clip's in to its out. The framing saves with the clip, and Cmd + Z
 undoes it. The video shows the framing only while you frame the clip, so scrubbing and marking
 always show the whole picture. A framed clip's row in the clip list shows its zoom, such as "2×".
 
-The framing applies in reels. Exports from the editor stay full frame. A line already on a timeline
+The framing applies in highlights. Exports from the editor stay full frame. A line already on a timeline
 keeps its own framing when you change the clip's, and **Reset to clip** on that line takes the
 clip's framing again. **Copy framing** and **Paste framing** copy a framing from one clip to
 another, or from a line on Highlights to a clip. See Copy a framing to many lines.
@@ -345,20 +345,20 @@ You make a highlight in three steps. Pick the clips, adjust the timeline, and re
 ### Adjust the timeline
 
 The player plays the timeline from the proxies, opening title included. Press Space or click
-the picture to play or pause. The song plays only in the rendered reel.
+the picture to play or pause. The song plays only in the rendered highlight.
 
 Under the player, the timeline shows each clip as a block as wide as it is long. A clip on the
 timeline is a line. Changing a line never changes its clip, and changing the clip in the editor
 later never changes the line. Click a line to select it.
 
 **Padding**, in the timeline's header, sets how long each line runs before and after its clip's
-in and out. A new reel pads 1 second before and half a second after, which leaves room for the cut
+in and out. A new highlight pads 1 second before and half a second after, which leaves room for the cut
 and the music. Each press of − or + pads every line again from its clip, so a line you trimmed by
 hand goes back to its clip with the new padding, and the header says so. Cmd+Z undoes it. An
 action with its own padding keeps it. **Free throw** starts with half a second before and a quarter
 second after, so a free throw stays tight. To give an action its own padding, or take it away,
-fill in or clear **Reel padding** on the **Players** page. When a clip's actions have different
-paddings, each side takes the shortest. A rendered reel shows its padding and can't change it.
+fill in or clear **Highlight padding** on the **Players** page. When a clip's actions have different
+paddings, each side takes the shortest. A rendered highlight shows its padding and can't change it.
 
 - Drag either end of the selected line to trim it. The player shows the frame under the handle.
 - Drag a line left or right to move it, or press ‹ or › in its panel.
@@ -389,21 +389,21 @@ so.
 
 ### Zoom in on part of the frame
 
-A line can show part of the picture, such as the scoreboard, scaled up to fill the reel. A line
+A line can show part of the picture, such as the scoreboard, scaled up to fill the highlight. A line
 starts with its clip's framing (see Frame a clip) and keeps its own after that, so one clip can be
-framed two ways in two reels. **Framing**, beside the player, shows the selected line's framing.
+framed two ways in two highlights. **Framing**, beside the player, shows the selected line's framing.
 
 1. Select a line, then press **Zoom**. The player shows the whole picture with a box at 1.5× over
-   it, and darkens the rest. The reel will show what is inside the box.
+   it, and darkens the rest. The highlight will show what is inside the box.
 2. Drag inside the box to move it, or drag a corner to resize it. Scroll, or press + and −, to
    zoom in steps of 0.1×. Double-click a spot to center the box there. **1.5×**, **2×**, and
    **3×** zoom the box around its center.
 3. Press **Done**, press Esc, or play to see the result. **Adjust** shows the box again.
 
-The box keeps the reel's shape and zooms from 1× to 4×. The readout, such as "2.0× · 540 p",
-gives the zoom and how many of the video's rows the box covers. The reel is 1080p, so under 720
+The box keeps the highlight's shape and zooms from 1× to 4×. The readout, such as "2.0× · 540 p",
+gives the zoom and how many of the video's rows the box covers. The highlight is 1080p, so under 720
 rows the readout turns amber and says "soft". On 1080p footage that is any zoom past 1.5×. The
-player plays the 720p proxies, so a zoom looks softer there than in the reel.
+player plays the 720p proxies, so a zoom looks softer there than in the highlight.
 
 **Hold** keeps one box for the whole line. **Move** moves the box from the line's start to its
 end, for a slow push-in or a pan that follows a drive. **Start** and **End** pick the end you
@@ -434,28 +434,28 @@ clip as well.
 
 ### Render it
 
-1. The reel opens with its name over the first line's first frame, framed as that line is, held on
+1. The highlight opens with its name over the first line's first frame, framed as that line is, held on
    a darkened picture for 2 seconds, and then it fades into the line. Under **Options**, **Title**
    sets how long it holds: Off, 1.5, 2, or 3 seconds.
 2. Pick a song under **Music** if you want one.
-3. Give the reel a **Name**, or keep the suggested one, and press **Render**. The name also names
+3. Give the highlight a **Name**, or keep the suggested one, and press **Render**. The name also names
    the file and the YouTube video.
 
-The reel renders the timeline as you left it, in the background, line by line, and plays on the
+The highlight renders the timeline as you left it, in the background, line by line, and plays on the
 page when it is ready. On an M1 Pro it renders about 4.5 times faster than it plays, so a
-2-minute reel takes about 30 seconds. It is saved as `reels/<title>-<date>.mp4` in your library,
+2-minute highlight takes about 30 seconds. It is saved as `reels/<title>-<date>.mp4` in your library,
 1080p at 30 frames a second. Apart from the opening title, nothing is drawn on the clips. Set
 **Audio** to **None** before you render to leave the clips' own sound out. Footage shot at 60
-frames a second plays at 30 in a reel.
+frames a second plays at 30 in a highlight.
 
 A highlight renders from the originals. If a line's video is not on this disk, its block on the
 timeline says "offline", **Render** is off, and the page names the files to put back. Put them back
 anywhere under `raw/` and press **Rescan** there. See Free up space.
 
-A rendered reel never changes. **Edit a copy** makes a new draft from its timeline and options,
-named "<name> 2". **New reel** clears the page to start fresh. The **Reels** list shows drafts
-first, with **Open** and **Discard**, then each rendered reel with **Play**, **Edit a copy**,
-**Reveal**, **Upload to YouTube**, and **Delete**. Deleting a reel deletes its file too. A video
+A rendered highlight never changes. **Edit a copy** makes a new draft from its timeline and options,
+named "<name> 2". **New highlight** clears the page to start fresh. The **Highlights** list shows drafts
+first, with **Open** and **Discard**, then each rendered highlight with **Play**, **Edit a copy**,
+**Reveal**, **Upload to YouTube**, and **Delete**. Deleting a highlight deletes its file too. A video
 already on YouTube stays there.
 
 ## Free up space
@@ -482,8 +482,8 @@ Keep `proxy/`. A deleted proxy encodes again from its original, so a video with 
 
 ## Add a song
 
-A reel can play a song under its clips. The song starts with the reel, starts again if it ends
-first, and fades out over the reel's last 2 seconds.
+A highlight can play a song under its clips. The song starts with the highlight, starts again if it ends
+first, and fades out over the highlight's last 2 seconds.
 
 1. Under **Music** on the Highlights page, press **Add a song** and choose a file, or drop the file
    on **Music**. clipper copies it into the library's `music/` folder. You can also put files
@@ -501,12 +501,12 @@ first, and fades out over the reel's last 2 seconds.
 clipper takes `.mp3`, `.m4a`, `.wav`, and `.aac` files. Pick **None** to take the song off.
 
 When YouTube changes something and downloads start failing, clipper gets the newest yt-dlp and
-tries once more by itself. YouTube may claim or mute a reel you upload there if its song is someone
+tries once more by itself. YouTube may claim or mute a highlight you upload there if its song is someone
 else's music.
 
 ## Upload to YouTube
 
-clipper uploads a reel to your own YouTube channel. Each Mac connects its own Google account once,
+clipper uploads a highlight to your own YouTube channel. Each Mac connects its own Google account once,
 which takes about ten minutes. Open **Settings**, and follow the steps under **YouTube**:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/projectcreate), create a project,
@@ -522,11 +522,11 @@ which takes about ten minutes. Open **Settings**, and follow the steps under **Y
 6. Press **Connect**, sign in with one of the test accounts, and allow clipper to upload videos and
    see your channel. Settings then says "Connected as" your channel.
 
-To upload, press **Upload to YouTube** on a rendered reel in the **Reels** list. Check the title, the
-description, which names the reel's sessions and players, and the privacy, which is **Unlisted**
-unless you change it. Then press **Upload**. The row shows the progress, then the video's link,
+To upload, press **Upload to YouTube** on a rendered highlight in the **Highlights** list. Check
+the title, the description, which names the highlight's sessions and players, and the privacy,
+which is **Unlisted** unless you change it. Then press **Upload**. The row shows the progress, then the video's link,
 the day it went up, and its privacy on YouTube. If the upload fails, the row says why, and the
-reel's file stays in the `reels/` folder.
+highlight's file stays in the `reels/` folder.
 
 Some limits come from Google:
 

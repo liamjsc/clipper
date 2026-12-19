@@ -60,7 +60,7 @@
 		{:else}
 			<span class="state faint">{clip.state}</span>
 		{/if}
-		{#if clip.crop}<span class="zoom mono" title="Zoomed in reels" data-zoom>{cropBadge(clip.crop)}</span>{/if}
+		{#if clip.crop}<span class="zoom mono" title="Zoomed in highlights" data-zoom>{cropBadge(clip.crop)}</span>{/if}
 	</button>
 	<div class="body">
 		<p class="title"><span class="n mono">{clip.n}</span> <span class="name" title={clip.title}>{clip.title}</span></p>

@@ -166,7 +166,7 @@
 					</span>
 				</span>
 				{#if line.crop}<span class="zoom mono" title="Zoomed in" data-zoom>{cropBadge(line.crop)}</span>{/if}
-				{#if clip?.offline && draft.editable}<span class="offline" title="The original isn’t on this disk, so the reel can’t render" data-offline>offline</span>{/if}
+				{#if clip?.offline && draft.editable}<span class="offline" title="The original isn’t on this disk, so the highlight can’t render" data-offline>offline</span>{/if}
 				{#if draft.count === 1 && draft.selected === line.clipId && draft.editable}
 					<span class="edge in" data-edge="in" title="Drag to move the start"></span>
 					<span class="edge out" data-edge="out" title="Drag to move the end"></span>

@@ -14,7 +14,7 @@
 	const PARTS = [
 		['raw', 'Originals', 'raw/'],
 		['proxy', 'Proxies', 'proxy/'],
-		['reels', 'Reels', 'reels/'],
+		['reels', 'Highlights', 'reels/'],
 		['thumbs', 'Thumbnails', 'thumbs/'],
 		['other', 'Everything else', '']
 	] as const;
@@ -123,7 +123,7 @@
 			</tbody>
 		</table>
 		<p class="soft">
-			The originals in raw/ are the big part, and clipper needs them only to render reels and export clips. After you render, you can delete raw files
+			The originals in raw/ are the big part, and clipper needs them only to render highlights and export clips. After you render, you can delete raw files
 			and put them back later anywhere under raw/, and they reconnect. The editor and the Highlights player play the proxies, and a deleted proxy encodes
 			again from its original.
 		</p>
@@ -139,7 +139,7 @@
 		<ul class="rules">
 			<li>Importing copies each video into this folder, so a camera’s card is safe to eject once it’s in.</li>
 			<li>You can also move videos into this folder yourself with Finder, in subfolders too, one per night if you like. The Videos page picks them up the next time it opens.</li>
-			<li>clipper reads the originals here to render reels and export clips. After you render, you can delete them to free space and put them back later. See Storage.</li>
+			<li>clipper reads the originals here to render highlights and export clips. After you render, you can delete them to free space and put them back later. See Storage.</li>
 			<li>If you move a video to another place in this folder, clipper finds it there by its name the next time it scans. If you rename one, clipper sees a new video, and the old one shows as not on this disk.</li>
 			<li>Deleting a video in clipper moves its file to the Trash.</li>
 			<li>To back up everything, back up the whole library folder, <span class="mono">{data.root}</span>.</li>
@@ -152,7 +152,7 @@
 			<span class="mono path">{data.music.path}</span>
 			<button class="btn small" onclick={() => reveal('music')}>Reveal in Finder</button>
 		</div>
-		<p class="soft">Songs for reels. Any .mp3, .m4a, .wav, or .aac file in this folder is a choice on the Highlights page, where <b>Add a song</b> copies one in. {data.music.songs === 1 ? '1 song' : `${data.music.songs} songs`} here now.</p>
+		<p class="soft">Songs for highlights. Any .mp3, .m4a, .wav, or .aac file in this folder is a choice on the Highlights page, where <b>Add a song</b> copies one in. {data.music.songs === 1 ? '1 song' : `${data.music.songs} songs`} here now.</p>
 		<p class="soft">Songs from a YouTube link download with yt-dlp, which clipper keeps in <span class="mono">{data.root}/tools</span> and updates when a change at YouTube breaks it.</p>
 	</section>
 
@@ -171,7 +171,7 @@
 				<span class="path">Connected as <b>{data.youtube.channel}</b></span>
 				<button class="btn small" disabled={working} onclick={disconnect}>Disconnect</button>
 			</div>
-			<p class="soft">Upload a reel from its row on the Highlights page.</p>
+			<p class="soft">Upload a highlight from its row on the Highlights page.</p>
 			<ul class="rules">
 				<li>YouTube keeps uploads from an unverified Google Cloud project private until Google reviews the project. If a video comes back private, change it in YouTube Studio.</li>
 				<li>While the consent screen is in Testing, Google ends the sign-in after 7 days. When an upload says so, press Connect again.</li>
@@ -186,7 +186,7 @@
 			</div>
 			<p class="soft">Connect opens Google’s sign-in. Choose a Google account you added as a test user, and allow clipper to upload videos and see your channel.</p>
 		{:else}
-			<p class="soft">To upload reels, connect your own Google account. Do this once on each Mac, in about ten minutes:</p>
+			<p class="soft">To upload highlights, connect your own Google account. Do this once on each Mac, in about ten minutes:</p>
 			<ol class="steps">
 				<li>In the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud console</a>, create a project, such as “clipper”.</li>
 				<li>Enable the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer">YouTube Data API v3</a> for it.</li>

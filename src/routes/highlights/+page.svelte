@@ -754,7 +754,7 @@
 
 	{#if opened}
 		<section class="preview" aria-label="Preview">
-			<ReelPlayer player={playback} name={name.trim() || defaultName} muted={spec.audio === 'none'} note={spec.musicPath ? 'Music plays in the rendered reel' : ''} {cropOf} {framing} />
+			<ReelPlayer player={playback} name={name.trim() || defaultName} muted={spec.audio === 'none'} note={spec.musicPath ? 'Music plays in the rendered highlight' : ''} {cropOf} {framing} />
 			<aside class="side">
 				{#if draft && selectedLine && selectedClip}
 					<FramingControls
@@ -906,7 +906,7 @@
 		<div class="go">
 			<label class="name-field">
 				<span class="label">Name</span>
-				<input class="field" bind:value={name} placeholder={defaultName} aria-label="Name" title="The reel’s opening title, file name, and YouTube title" disabled={!editable} />
+				<input class="field" bind:value={name} placeholder={defaultName} aria-label="Name" title="The highlight’s opening title, file name, and YouTube title" disabled={!editable} />
 			</label>
 			{#if !opened || draft?.editable}
 				<button
@@ -919,7 +919,7 @@
 			{:else}
 				<button class="btn primary" onclick={() => opened && editCopy(opened.id)} data-edit-copy>Edit a copy</button>
 			{/if}
-			{#if opened}<button class="btn" onclick={startNew} data-new>New reel</button>{/if}
+			{#if opened}<button class="btn" onclick={startNew} data-new>New highlight</button>{/if}
 		</div>
 		{#if offline.length && draft?.editable}
 			<form class="offline" method="POST" action="/?/rescan" use:enhance data-offline-note>
@@ -951,9 +951,9 @@
 	</section>
 
 	<section class="reels">
-		<h2>Reels <span class="faint">{reels.length}</span></h2>
+		<h2>Highlights <span class="faint">{reels.length}</span></h2>
 		{#if reels.length && !connected}
-			<p class="faint youtube-off">To upload reels to YouTube, connect it in <a href="/settings#youtube">Settings</a>.</p>
+			<p class="faint youtube-off">To upload highlights to YouTube, connect it in <a href="/settings#youtube">Settings</a>.</p>
 		{/if}
 		{#if reels.length}
 			<table>
@@ -1005,7 +1005,7 @@
 							</td>
 						</tr>
 						{#if r.upload?.status === 'failed'}
-							<tr class="note"><td colspan="7" class="err">Upload failed: {r.upload.error} The reel’s file is still in the reels folder.</td></tr>
+							<tr class="note"><td colspan="7" class="err">Upload failed: {r.upload.error} The highlight’s file is still in the reels folder.</td></tr>
 						{:else if r.upload?.status === 'done' && r.upload.got !== r.upload.asked}
 							<tr class="note">
 								<td colspan="7">
@@ -1018,7 +1018,7 @@
 				</tbody>
 			</table>
 		{:else}
-			<p class="faint">No reels yet. Rendered reels are saved in the library’s reels folder.</p>
+			<p class="faint">No highlights yet. Rendered highlights are saved in the library’s reels folder.</p>
 		{/if}
 	</section>
 </main>

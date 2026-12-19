@@ -127,7 +127,7 @@
 			{editing
 				? 'Drag the frame to move it, a corner to resize it. Scroll or press + and − to zoom, double-click to center. Play or Done shows the result.'
 				: note ||
-					(crop ? 'The player shows the result. Adjust frames it again.' : 'Zoom in on part of the frame, such as the scoreboard. The reel stays 1080p.')}
+					(crop ? 'The player shows the result. Adjust frames it again.' : 'Zoom in on part of the frame, such as the scoreboard. The highlight stays 1080p.')}
 		</p>
 	{:else}
 		<p data-read-only><b>{cropLabel(crop)}</b></p>

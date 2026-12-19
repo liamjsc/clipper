@@ -22,7 +22,7 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (connection().kind !== 'connected') error(409, 'Connect YouTube in Settings first.');
 	const reel = db().select({ status: reels.status, path: reels.path }).from(reels).where(eq(reels.id, id)).get();
 	if (!reel) error(404, 'No such reel');
-	if (reel.status !== 'ready' || !reel.path) error(409, 'Render the reel before uploading it.');
+	if (reel.status !== 'ready' || !reel.path) error(409, 'Render the highlight before uploading it.');
 	db().update(reels).set({ youtubePrivacy: meta.privacy }).where(eq(reels.id, id)).run();
 	queueUpload(id, meta);
 	return json({ queued: true }, { status: 202 });

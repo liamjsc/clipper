@@ -21,10 +21,10 @@
 <svelte:head><title>Players · clipper</title></svelte:head>
 
 {#snippet padding(a: { padBeforeS: number | null; padAfterS: number | null })}
-	<span class="pad" title="Seconds a reel keeps before and after this action's clips. Blank uses the reel's padding.">
-		<span class="faint">Reel padding</span>
+	<span class="pad" title="Seconds a highlight keeps before and after this action's clips. Blank uses the highlight's padding.">
+		<span class="faint">Highlight padding</span>
 		{#each SIDES as [name, side] (name)}
-			<input class="field secs mono" type="number" {name} value={a[name] ?? ''} min="0" max={PAD_MAX_S} step="0.05" placeholder={side} aria-label="Reel padding {side}, seconds" />
+			<input class="field secs mono" type="number" {name} value={a[name] ?? ''} min="0" max={PAD_MAX_S} step="0.05" placeholder={side} aria-label="Highlight padding {side}, seconds" />
 		{/each}
 	</span>
 {/snippet}
@@ -60,7 +60,7 @@
 		<h2>Actions</h2>
 		<p class="soft">
 			An action's key tags the selected clip in the scrubber. The editor already uses {reserved}. An action's own padding, when set, overrides the
-			reel's padding for clips tagged with it.
+			highlight's padding for clips tagged with it.
 		</p>
 		<ul class="rows">
 			{#each data.actions as a (a.id)}

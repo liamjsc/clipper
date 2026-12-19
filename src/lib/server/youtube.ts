@@ -116,7 +116,7 @@ async function accessToken(fresh: boolean): Promise<string> {
 /** Uploads a reel's file to YouTube, then records the video's id, the privacy YouTube set, and when. */
 export async function uploadReel(lib: Library, reelId: number, meta: VideoMeta, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<Uploaded> {
 	const reel = lib.db.select().from(reels).where(eq(reels.id, reelId)).get();
-	if (!reel?.path || reel.status !== 'ready') throw new GoogleError('The reel has no rendered video to upload.');
+	if (!reel?.path || reel.status !== 'ready') throw new GoogleError('The highlight has no rendered video to upload.');
 	const { size } = await stat(reel.path);
 	const video = await uploadVideo(google(), accessToken, { path: reel.path, size, meta, signal, onProgress });
 	const privacy = YOUTUBE_PRIVACY.includes(video.privacy as YouTubePrivacy) ? (video.privacy as YouTubePrivacy) : meta.privacy;

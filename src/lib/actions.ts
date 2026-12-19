@@ -30,6 +30,6 @@ export function parseAction(
 	if (holder) return { error: `${key.toUpperCase()} is already ${holder.label}.` };
 	const padBeforeS = padding(raw.padBeforeS);
 	const padAfterS = padding(raw.padAfterS);
-	if (padBeforeS === undefined || padAfterS === undefined) return { error: `Reel padding is 0 to ${PAD_MAX_S} seconds, or blank for the reel's.` };
+	if (padBeforeS === undefined || padAfterS === undefined) return { error: `Highlight padding is 0 to ${PAD_MAX_S} seconds, or blank for the highlight's.` };
 	return { key, label, padBeforeS, padAfterS };
 }
