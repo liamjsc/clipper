@@ -68,15 +68,29 @@ export function sumFacts(parts: readonly Facts[]): Facts {
 	};
 }
 
-/** What a video's row can do: open in the editor, wait for its proxy, retry it, or wait for its file. */
-export type VideoState = 'ready' | 'queued' | 'encoding' | 'failed' | 'missing';
-export const VIDEO_STATES: readonly VideoState[] = ['ready', 'queued', 'encoding', 'failed', 'missing'];
+/**
+ * What a video's row says: its proxy's progress while its file is on this disk, `offline` when the
+ * file is not on this disk (`gone`), and `missing` when its folder or file was removed from Footage.
+ */
+export type VideoState = 'ready' | 'queued' | 'encoding' | 'failed' | 'offline' | 'missing';
+export const VIDEO_STATES: readonly VideoState[] = ['ready', 'queued', 'encoding', 'failed', 'offline', 'missing'];
 
 const BY_PROXY: Record<ProxyStatus, VideoState> = { ready: 'ready', pending: 'queued', running: 'encoding', failed: 'failed' };
+const BY_MISSING: Record<Missing, VideoState> = { gone: 'offline', removed: 'missing' };
 
-export function videoState(s: { missing: Missing | null; proxyStatus: ProxyStatus }): VideoState {
-	return s.missing ? 'missing' : BY_PROXY[s.proxyStatus];
+type FileState = { missing: Missing | null; proxyStatus: ProxyStatus };
+
+export function videoState(s: FileState): VideoState {
+	return s.missing ? BY_MISSING[s.missing] : BY_PROXY[s.proxyStatus];
 }
+
+/** Whether the editor and the Clips page play a video from its proxy. An offline video still plays. */
+export function playable(s: FileState): boolean {
+	return s.proxyStatus === 'ready' && s.missing !== 'removed';
+}
+
+/** What a video that is not on this disk says when you point at it. */
+export const OFFLINE_HINT = 'Put the file back anywhere under raw/ and it reconnects on the next scan.';
 
 /**
  * A clip as the Library lists it. `n` is its number in its video. `name` is its one-line name,
@@ -85,7 +99,7 @@ export function videoState(s: { missing: Missing | null; proxyStatus: ProxyStatu
 export type ClipLine = { id: number; n: number; name: string; title: string; chips: string[]; sourceId: number; inS: number; outS: number; crop: Crop | null; tags: FactTag[] };
 
 export type VideoSource = SourceLike & { sessionId: number; missing: Missing | null; proxyStatus: ProxyStatus };
-export type Video<S extends VideoSource> = S & { state: VideoState; facts: Facts; clips: ClipLine[] };
+export type Video<S extends VideoSource> = S & { state: VideoState; playable: boolean; facts: Facts; clips: ClipLine[] };
 
 export type SessionGroup<R, S extends VideoSource> = R & {
 	videos: Video<S>[];
@@ -126,7 +140,7 @@ export function groupSessions<R extends { id: number; date: string }, S extends 
 			});
 			const videos = ordered.map((s) => {
 				const own = lines.filter((c) => c.sourceId === s.id);
-				return { ...s, state: videoState(s), facts: clipFacts(own), clips: own };
+				return { ...s, state: videoState(s), playable: playable(s), facts: clipFacts(own), clips: own };
 			});
 			const states = Object.fromEntries(VIDEO_STATES.map((k) => [k, videos.filter((v) => v.state === k).length])) as Record<VideoState, number>;
 			return {

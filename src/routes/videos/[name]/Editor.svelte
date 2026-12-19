@@ -603,6 +603,11 @@
 		</header>
 
 		{#if source.proxyStatus === 'ready'}
+			{#if source.missing === 'gone'}
+				<p class="offline" data-testid="offline">
+					The original isn’t on this disk. Scrubbing and tagging work; a highlight that uses this video can’t render until the file is back under raw/.
+				</p>
+			{/if}
 			<div class="stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
 				<!-- svelte-ignore a11y_media_has_caption -->
 				<video
@@ -705,7 +710,7 @@
 						{#if source.missing === 'removed'}
 							Add its folder or the file back under Footage on the <a href="/import">Import</a> page.
 						{:else}
-							Put it back at <span class="mono">{source.path}</span>, then open the <a href="/">Videos</a> page.
+							Put it back anywhere under raw/, then open the <a href="/">Videos</a> page.
 						{/if}
 						clipper rebuilds the proxy then. Its clips are kept.
 					</p>
@@ -805,6 +810,7 @@
 	.bar > .spacer { flex: 1; }
 	.create .scope { color: var(--ink-soft); font-size: 11px; }
 	.spacer { flex: 1; }
+	.offline { flex: none; font-size: 13px; color: var(--ink-soft); }
 	.stage {
 		position: relative;
 		flex: 1;

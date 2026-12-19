@@ -31,6 +31,8 @@ export type ClipCard = {
 	/** Null until the video's proxy is ready. */
 	sprite: SpriteIndex | null;
 	state: VideoState;
+	/** Whether the card plays its clip from the video's proxy, which an offline video still has. */
+	playable: boolean;
 	tags: CardTag[];
 };
 

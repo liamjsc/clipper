@@ -7,6 +7,7 @@
 	import SessionName from '$lib/components/SessionName.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import type { ExportState } from '$lib/domain';
+	import { OFFLINE_HINT } from '$lib/facts';
 	import { formatBytes, formatFps } from '$lib/format';
 	import { ProxyWatch } from '$lib/jobs.svelte';
 	import { count } from '$lib/library';
@@ -31,6 +32,10 @@
 	const exported = $derived(new Map(data.exports.map((e) => [e.clipId, e])));
 	const fileName = (path: string) => path.split('/').at(-1);
 	const busy = $derived([...live.values()].some((s) => s.status === 'queued' || s.status === 'running'));
+	/** An export is cut from the original, so a clip whose video is not on this disk can't be exported. */
+	const offline = (clip: { sourceId: number }) => videoOf(clip.sourceId).state === 'offline';
+	const exportable = $derived(data.clips.filter((c) => !offline(c)).length);
+	const OFFLINE_EXPORT = 'The original isn’t on this disk. Put the file back anywhere under raw/ to export this clip.';
 
 	async function poll() {
 		const jobs = await fetch('/api/jobs').then((r) => r.json());
@@ -143,10 +148,10 @@
 		<h2>Videos <span class="faint">{session.videos.length}</span></h2>
 		<ul class="videos">
 			{#each session.videos as v (v.id)}
-				<li class="video {v.state}" data-source={v.id}>
-					<Thumb id={v.id} sprite={v.sprite} height={72} dim={v.state !== 'ready'} />
+				<li class="video {v.state}" class:playable={v.playable} data-source={v.id}>
+					<Thumb id={v.id} sprite={v.sprite} height={72} dim={v.state !== 'ready' && v.state !== 'offline'} />
 					<span class="text">
-						{#if v.state === 'ready'}
+						{#if v.playable}
 							<a class="filename mono" href={videoUrl(v.fileName)}>{v.fileName}</a>
 						{:else}
 							<span class="filename mono">{v.fileName}</span>
@@ -174,8 +179,10 @@
 								<span class="err" title={v.error}>failed</span>
 								<button class="btn small">Retry</button>
 							</form>
+						{:else if v.state === 'offline'}
+							<span class="soft" title={OFFLINE_HINT} data-offline>not on this disk</span>
 						{:else if v.state === 'missing'}
-							<span class="err" title={v.missing === 'removed' ? 'Its folder or file was removed from Footage.' : `Not found at ${v.path}`}>missing</span>
+							<span class="err" title="Its folder or file was removed from Footage.">missing</span>
 						{:else}
 							<span class="faint">queued</span>
 						{/if}
@@ -201,7 +208,12 @@
 				<input type="checkbox" bind:checked={exact} /> Exact
 			</label>
 			<button class="btn" disabled={picked.length === 0} onclick={() => startExport(picked)}>Export selected ({picked.length})</button>
-			<button class="btn primary" disabled={data.clips.length === 0} onclick={() => startExport()}>Export all</button>
+			<button
+				class="btn primary"
+				disabled={exportable === 0}
+				title={exportable < data.clips.length ? 'Leaves out the clips whose original isn’t on this disk.' : undefined}
+				onclick={() => startExport()}>Export all</button
+			>
 		</div>
 		<p class="faint folder mono">{data.folder}</p>
 		<ol class="clips">
@@ -209,8 +221,9 @@
 				{@const v = videoOf(clip.sourceId)}
 				{@const done = exported.get(clip.id)}
 				{@const state = live.get(clip.id)}
+				{@const away = offline(clip)}
 				<li data-clip-row={clip.id}>
-					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select {names.get(clip.id)}" />
+					<input type="checkbox" bind:group={picked} value={clip.id} aria-label="Select {names.get(clip.id)}" disabled={away} title={away ? OFFLINE_EXPORT : undefined} />
 					<span class="n mono">{numbers.get(clip.id)}</span>
 					<a class="name" href={videoUrl(v.fileName, clip.id)}>{clipTitle(clip.tags, numbers.get(clip.id)!, players)}</a>
 					<span class="chips">
@@ -226,6 +239,8 @@
 							<span class="ok" title={done.path}>✓ {done.mode === 'copy' ? 'copy' : 'exact'}</span>
 							<span class="faint mono file">{fileName(done.path)}</span>
 							<button class="btn small" onclick={() => reveal(done.id)}>Reveal in Finder</button>
+						{:else if away}
+							<span class="soft" title={OFFLINE_EXPORT} data-offline>original offline</span>
 						{/if}
 					</span>
 				</li>
@@ -263,11 +278,12 @@
 		background: var(--surface);
 	}
 	.video :global(.thumb) { border-radius: 5px; }
-	.video.ready:has(.filename:hover) { background: var(--raised); border-color: var(--line-strong); box-shadow: inset 3px 0 0 var(--accent); }
+	.video.playable:has(.filename:hover) { background: var(--raised); border-color: var(--line-strong); box-shadow: inset 3px 0 0 var(--accent); }
+	.video.offline { opacity: 0.45; }
 	.video:has(.filename:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 	.text { flex: 1; min-width: 0; display: grid; gap: 4px; }
 	.filename { font-size: 14px; text-decoration: none; outline: none; }
-	.video:not(.ready) .filename { color: var(--ink-soft); }
+	.video:not(.playable) .filename { color: var(--ink-soft); }
 	.filename::after { content: ''; position: absolute; inset: 0; }
 	.facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; align-items: baseline; }
 	.facts b { color: var(--clip); font-weight: 600; }
@@ -278,7 +294,7 @@
 	.status { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 110px; font-size: 12px; }
 	.status form { display: flex; gap: 6px; align-items: center; }
 	.cue { color: var(--ink-soft); font-size: 13px; }
-	.video.ready:has(.filename:hover) .cue { color: var(--accent); }
+	.video.playable:has(.filename:hover) .cue { color: var(--accent); }
 	.move { position: relative; flex: none; }
 	.move select { width: 170px; color: var(--ink-soft); }
 	.bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }

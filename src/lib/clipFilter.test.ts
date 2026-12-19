@@ -11,7 +11,7 @@ const andrew = (key: string, label: string) => tag(ANDREW, 'Andrew Haviland', ke
 const linh = (key: string, label: string) => tag(LINH, 'Linh', key, label);
 
 function card(id: number, sessionId: number, sessionDate: string, order: number, inS: number, outS: number, name: string, tags: CardTag[] = [], sourceId = sessionId * 10): ClipCard {
-	return { id, n: order + 1, name, title: name, sessionId, sessionDate, order, sourceId, fileName: `GX0${sourceId}.MP4`, fps: 30, sourceDurationS: 600, inS, outS, crop: null, sprite: null, state: 'ready', tags };
+	return { id, n: order + 1, name, title: name, sessionId, sessionDate, order, sourceId, fileName: `GX0${sourceId}.MP4`, fps: 30, sourceDurationS: 600, inS, outS, crop: null, sprite: null, state: 'ready', playable: true, tags };
 }
 
 const clips = [

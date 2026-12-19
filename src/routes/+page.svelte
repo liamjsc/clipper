@@ -3,6 +3,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { browse } from '$lib/browse.svelte';
 	import { clipsUrl } from '$lib/clipFilter';
+	import { OFFLINE_HINT } from '$lib/facts';
 	import ImportZone from '$lib/components/ImportZone.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import { Importer } from '$lib/import.svelte';
@@ -58,7 +59,7 @@
 			const next = visible[Math.max(0, Math.min(visible.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
 			selectedId = next.id;
 			document.querySelector(`[data-row="${next.id}"]`)?.scrollIntoView({ block: 'nearest' });
-		} else if (e.key === 'Enter' && selected.state === 'ready') {
+		} else if (e.key === 'Enter' && selected.playable) {
 			goto(videoUrl(selected.fileName));
 		}
 	}
@@ -151,13 +152,14 @@
 									<tr
 										class="row"
 										class:on={selected?.id === v.id}
+										class:offline={v.state === 'offline'}
 										data-row={v.id}
 										onclick={() => (selectedId = v.id)}
-										ondblclick={() => v.state === 'ready' && goto(videoUrl(v.fileName))}
+										ondblclick={() => v.playable && goto(videoUrl(v.fileName))}
 									>
 										<td>
 											<div class="video">
-												<Thumb id={v.id} sprite={v.sprite} height={27} dim={v.state !== 'ready'} />
+												<Thumb id={v.id} sprite={v.sprite} height={27} dim={v.state !== 'ready' && v.state !== 'offline'} />
 												<span class="mono">{v.fileName}</span>
 											</div>
 										</td>
@@ -165,8 +167,8 @@
 										<td class="num mono">{formatClock(v.durationS)}</td>
 										<td class="num mono" class:green={v.facts.clips > 0}>{v.facts.clips}</td>
 										<td class="num mono" class:due={v.facts.untagged > 0}>{v.facts.untagged}</td>
-										<td class="proxy {v.state}">
-											{#if v.state === 'encoding'}{watch.percent(v.id)}%{:else}{v.state}{/if}
+										<td class="proxy {v.state}" title={v.state === 'offline' ? OFFLINE_HINT : undefined}>
+											{#if v.state === 'encoding'}{watch.percent(v.id)}%{:else if v.state === 'offline'}not on this disk{:else}{v.state}{/if}
 										</td>
 										<td class="del">
 											<button
@@ -196,10 +198,13 @@
 						<a class="mono iname" href={videoUrl(selected.fileName)}>{selected.fileName}</a>
 						<p class="faint">{[dateName(selectedSession.date), selectedSession.gym].filter(Boolean).join(' · ')} · {formatClock(selected.durationS)}</p>
 					</div>
-					{#if selected.state === 'ready'}
+					{#if selected.playable}
 						<a class="btn primary open" href={videoUrl(selected.fileName)}>Open in editor</a>
-					{:else}
+					{:else if selected.state !== 'offline'}
 						<p class="soft">The editor opens once its proxy is ready ({selected.state}).</p>
+					{/if}
+					{#if selected.state === 'offline'}
+						<p class="soft" data-offline-note>The original isn’t on this disk. {OFFLINE_HINT}</p>
 					{/if}
 					<h2>
 						{count(selected.clips.length, 'clip')}
@@ -281,6 +286,7 @@
 	.row:hover td { background: var(--raised); }
 	.row.on td { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 	.row.on td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+	.row.offline { opacity: 0.45; }
 	.video { display: flex; align-items: center; gap: 10px; padding-left: 22px; }
 	.video :global(.thumb) { border-radius: 2px; }
 	.green { color: var(--clip); }
@@ -288,6 +294,7 @@
 	.proxy { font-size: 12px; color: var(--ink-faint); }
 	.proxy.ready { color: var(--ok); }
 	.proxy.failed, .proxy.missing { color: var(--danger); }
+	.proxy.offline { color: var(--ink-soft); }
 	.proxy.encoding { color: var(--accent); }
 	.del { width: 1%; text-align: right; }
 	.del .btn { opacity: 0; }

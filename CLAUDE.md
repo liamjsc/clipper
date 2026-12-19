@@ -260,7 +260,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
 | `updates.ts` | Check for updates: version order (`isNewer`) and GitHub's newest release against the running version (`updateCheck`) |
-| `facts.ts` | Each video's and session's facts, and the Videos page's sessions built from rows (`groupSessions`) |
+| `facts.ts` | Each video's and session's facts, what its row says (`videoState`) and whether it plays (`playable`), and the Videos page's sessions built from rows (`groupSessions`) |
 | `library.ts` | `count`, and each session's tint on the Videos page (`sessionTints`) |
 | `videos.ts` | What Delete asks (`deleteQuestion`), and the client call that asks and deletes (`deleteVideo`) |
 | `upload.ts` | Which dropped files to copy, and whether they fit (`checkUploads`) |
@@ -824,6 +824,14 @@ one. The panel on the right shows the selected video and lists its clips, each a
 at that clip, then "Browse all clips from this video" (`/clips?video=<id>`). The page has no filters
 and no sort. Liam asked for a simpler page on 2026-12-12, and the Clips page filters clips.
 
+A video whose file is gone is offline: `videoState` gives `offline`, and the video still plays from
+its proxy (`playable`). Its row here and on the session page is at 45% opacity with its thumbnail,
+the proxy column reads "not on this disk" in `--ink-soft` with `OFFLINE_HINT` as its title, and the
+row still opens the editor. The editor shows a line above the player saying that the original isn't
+on this disk. Red is for a failed encode and for `removed`, which reads "missing" and means Liam took
+the folder or file out of Footage on purpose. Liam asked on 2026-12-18 to see which videos he has
+deleted the originals of.
+
 ## The Clips page
 
 `/clips` (`src/routes/clips/`) shows every clip in the library as a card. Liam asked on 2026-12-16
@@ -854,6 +862,8 @@ page filters and sorts on the client.
   card with a `<video>` on the proxy (`#t=<in>`) driven by the editor's `Player`, which loops the
   span the way the editor loops a selected clip. One card plays at a time, and a card the filter
   hides stops. The grid is `repeat(auto-fill, minmax(280px, 1fr))`, 4 across at 1440 and 3 at 1024.
+  A card whose video is offline is at 45% opacity until it plays, says "original offline", and still
+  plays from the proxy.
 - **Keys.** `/` focuses Find a clip, and Esc there clears it, then leaves it. Arrows move focus
   between the cards' thumbnail buttons, so Enter and Space play and stop the focused card natively.
   Up and Down stay put at the grid's edge, except that Down onto a shorter last row lands on its last
@@ -1019,6 +1029,10 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
   drag on the overlay records one entry when it ends.
 
 ## Exports
+
+An export is cut from the original. On the session page a clip whose video is offline can't be
+picked and says "original offline", and Export all leaves it out. `POST /api/exports` leaves such
+clips out too, and refuses a request with only those.
 
 `exportArgs` in `src/lib/ffmpeg.ts` builds both modes. Copy mode is the plan's
 `-ss <in> -to <out> -i <raw> -c copy -avoid_negative_ts make_zero`. It starts at the keyframe

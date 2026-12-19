@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { ClipCard } from '$lib/clipFilter';
 	import { cropBadge } from '$lib/crop';
+	import { OFFLINE_HINT } from '$lib/facts';
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { shortDate, videoUrl } from '$lib/sessions';
 	import { fluidTile } from '$lib/sprite';
@@ -33,14 +34,14 @@
 	}
 </script>
 
-<article class="card" class:playing data-card={clip.id}>
+<article class="card" class:playing class:offline={clip.state === 'offline'} data-card={clip.id}>
 	<button
 		class="thumb"
-		onclick={() => clip.state === 'ready' && onplay()}
+		onclick={() => clip.playable && onplay()}
 		onpointermove={point}
 		onpointerleave={() => (hover = null)}
 		aria-label="{playing ? 'Stop' : 'Play'} {clip.name}"
-		aria-disabled={clip.state !== 'ready'}
+		aria-disabled={!clip.playable}
 		data-thumb
 	>
 		{#if playing}
@@ -69,12 +70,14 @@
 		<p class="meta faint mono">
 			{shortDate(clip.sessionDate)} · <a class="file-link" href={videoUrl(clip.fileName, clip.id)}>{clip.fileName}</a> · {length}
 		</p>
+		{#if clip.state === 'offline'}<p class="offline-note" title={OFFLINE_HINT} data-offline>original offline</p>{/if}
 	</div>
 </article>
 
 <style>
 	.card { display: grid; align-content: start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
 	.card.playing { border-color: var(--clip); }
+	.card.offline:not(.playing) { opacity: 0.45; }
 	.card:has(.thumb:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.thumb {
 		position: relative;
@@ -117,4 +120,5 @@
 	.name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.actions { display: flex; flex-wrap: wrap; gap: 4px; min-height: 20px; font-size: 12px; }
 	.meta { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.offline-note { font-size: 11px; color: var(--ink-soft); }
 </style>

@@ -130,6 +130,7 @@ export async function clipCards(): Promise<ClipCard[]> {
 				crop: c.crop,
 				sprite: v.sprite,
 				state: v.state,
+				playable: v.playable,
 				tags: c.tags.map((t) => ({ playerId: t.playerId, playerName: t.playerName, actionKey: keyOf.get(t.actionId) ?? '', actionLabel: t.actionLabel }))
 			}))
 	);

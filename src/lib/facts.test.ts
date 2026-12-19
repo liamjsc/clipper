@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipFacts, groupSessions, sumFacts, videoState, type FactTag } from './facts.ts';
+import { clipFacts, groupSessions, playable, sumFacts, videoState, type FactTag } from './facts.ts';
 
 const tag = (id: number, clipId: number, action: [number, string], player: [number, string] | null = null): FactTag => ({
 	id,
@@ -64,10 +64,21 @@ describe('sumFacts', () => {
 });
 
 describe('videoState', () => {
-	it('puts a missing file before its proxy status', () => {
-		expect(videoState({ missing: 'gone', proxyStatus: 'ready' })).toBe('missing');
+	it('puts a missing file before its proxy status, offline when it is gone and missing when it was removed', () => {
+		expect(videoState({ missing: 'gone', proxyStatus: 'ready' })).toBe('offline');
+		expect(videoState({ missing: 'removed', proxyStatus: 'ready' })).toBe('missing');
 		expect(videoState({ missing: null, proxyStatus: 'pending' })).toBe('queued');
 		expect(videoState({ missing: null, proxyStatus: 'running' })).toBe('encoding');
+	});
+});
+
+describe('playable', () => {
+	it('plays a video with a ready proxy whose file is on this disk or offline, not one removed from Footage', () => {
+		expect(playable({ missing: null, proxyStatus: 'ready' })).toBe(true);
+		expect(playable({ missing: 'gone', proxyStatus: 'ready' })).toBe(true);
+		expect(playable({ missing: 'gone', proxyStatus: 'pending' })).toBe(false);
+		expect(playable({ missing: 'removed', proxyStatus: 'ready' })).toBe(false);
+		expect(playable({ missing: null, proxyStatus: 'running' })).toBe(false);
 	});
 });
 
