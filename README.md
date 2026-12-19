@@ -33,7 +33,7 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 
 | Folder | What's in it |
 |---|---|
-| `raw/` | Videos you import are copied here. It is also a footage folder, so clipper reads any video you put here yourself. Keep the files here. A video you move or rename outside clipper shows as missing until the file is back. |
+| `raw/` | Videos you import are copied here. It is also a footage folder, so clipper reads any video you put here yourself, in subfolders too. clipper needs these originals to render highlights and export clips. After you render, you can delete them and put them back later. See Free up space. |
 | `proxy/`, `thumbs/` | Small copies for smooth scrubbing, made by clipper. |
 | `clips/` | Exported clips, one folder per session, named by its date. |
 | `reels/` | Highlight videos, one file each. See Make a highlight. |
@@ -42,7 +42,8 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 | `clipper.db` | Your sessions, clips, tags, and players, and where your footage is. |
 
 Back up or move the library as one thing. **Settings** in the top bar shows every one of these
-folders with **Reveal in Finder**, and the free space on the library's disk. To use a different
+folders with **Reveal in Finder**, how much space each part takes, and the free space on the
+library's disk. To use a different
 library, press **Change** there, or next to the path on the Import page, and choose a folder.
 clipper switches to it at once, creates what it needs there, and opens it again the next time it
 starts. Each library has its own sessions and clips, so switching back shows the old ones again.
@@ -83,10 +84,12 @@ clipper looks:
 
 Each time you open the Videos page or press **Rescan**, clipper reads every footage folder and
 imports the new files. A file with a name the library already has is skipped, and the Videos page
-says where the other one is.
+says where the other one is. A file with the name of a video that is not on this disk brings that
+video back instead.
 
-If a file disappears, for example because its drive is unplugged, clipper marks it missing and
-keeps its clips. It comes back on its own the next time clipper finds the file.
+If a file disappears, for example because its drive is unplugged or you deleted it, clipper shows
+the video as not on this disk and keeps its clips. It comes back on its own the next time clipper
+finds the file, in any footage folder and at any path.
 
 ### Sessions
 
@@ -122,6 +125,10 @@ how many are untagged, and its proxy. Click a row, or press ↑ and ↓, and the
 shows that video and lists its clips. Click a clip there to open the video at that clip, or press
 **Browse all clips from this video** under the list to see them on the Clips page. Press Enter or
 double-click a row to open the video in the editor.
+
+A video whose file is not on this disk stays in the list, faded, and its proxy column reads "not on
+this disk". It still opens in the editor. Red marks a proxy that failed, or a video whose folder you
+removed from **Footage**.
 
 ## Browse your clips
 
@@ -308,6 +315,9 @@ its players, and its actions.
 
 Exporting a clip again replaces its earlier file.
 
+An export is cut from the original, so a clip whose video is not on this disk can't be exported
+until its file is back. **Export all** leaves those clips out.
+
 ## Make a highlight
 
 A highlight is one video made from a set of clips, such as Thursday's run or every play Andrew
@@ -438,11 +448,37 @@ page when it is ready. On an M1 Pro it renders about 4.5 times faster than it pl
 **Audio** to **None** before you render to leave the clips' own sound out. Footage shot at 60
 frames a second plays at 30 in a reel.
 
+A highlight renders from the originals. If a line's video is not on this disk, its block on the
+timeline says "offline", **Render** is off, and the page names the files to put back. Put them back
+anywhere under `raw/` and press **Rescan** there. See Free up space.
+
 A rendered reel never changes. **Edit a copy** makes a new draft from its timeline and options,
 named "<name> 2". **New reel** clears the page to start fresh. The **Reels** list shows drafts
 first, with **Open** and **Discard**, then each rendered reel with **Play**, **Edit a copy**,
 **Reveal**, **Upload to YouTube**, and **Delete**. Deleting a reel deletes its file too. A video
 already on YouTube stays there.
+
+## Free up space
+
+The originals in `raw/` take most of a library's space. **Settings** shows what `raw/`, `proxy/`,
+`reels/`, `thumbs/`, and everything else take, and the free space on the disk. clipper needs a
+video's original only to render a highlight and to export a clip. The editor, the Clips page, and
+the Highlights player play the proxy.
+
+To free space after you render:
+
+1. In Finder, delete the videos' files from `raw/`. Don't press **Delete** in clipper, which deletes
+   the video's clips and tags too.
+2. Open the Videos page. Each of those videos stays, faded, and reads "not on this disk". Its clips,
+   tags, and timelines stay, and it still opens in the editor.
+
+To put a video back, copy its file anywhere under `raw/`, in any subfolder, or drop it on the Import
+page. Then open the Videos page, or press **Rescan** in Settings or on the Highlights page. The video
+comes back with its clips, and nothing encodes again. A file of another size comes back too if its
+length is within 0.1 seconds of the original's, as a re-export of the same recording is. clipper
+skips any other file with that name.
+
+Keep `proxy/`. A deleted proxy encodes again from its original, so a video with neither can't play.
 
 ## Add a song
 

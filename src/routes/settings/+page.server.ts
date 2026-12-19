@@ -1,16 +1,19 @@
+import { count, eq } from 'drizzle-orm';
 import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
+import { sources } from '$lib/server/db/index';
 import { library, PINNED } from '$lib/server/library';
 import { listSongs } from '$lib/server/music';
+import { libraryBytes } from '$lib/server/storage';
 import { connection } from '$lib/server/youtube';
 import { LATEST_RELEASE_API, updateCheck, type UpdateCheck } from '$lib/updates';
 import { version } from '../../../package.json';
 import type { Actions, PageServerLoad } from './$types';
 
-/** Where the open library keeps everything, and the space left on its disk. */
+/** Where the open library keeps everything, what each part takes, and the space left on its disk. */
 export const load: PageServerLoad = async () => {
 	const lib = library();
-	const disk = await statfs(lib.root);
+	const [disk, storage] = await Promise.all([statfs(lib.root), libraryBytes(lib.root)]);
 	return {
 		root: lib.root,
 		raw: lib.raw,
@@ -24,6 +27,8 @@ export const load: PageServerLoad = async () => {
 		music: { path: lib.music, songs: (await listSongs(lib)).length },
 		database: join(lib.root, 'clipper.db'),
 		youtube: connection(),
+		storage,
+		offline: lib.db.select({ n: count() }).from(sources).where(eq(sources.missing, 'gone')).get()?.n ?? 0,
 		freeBytes: disk.bavail * disk.bsize,
 		diskBytes: disk.blocks * disk.bsize,
 		version

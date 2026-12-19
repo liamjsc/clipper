@@ -2,12 +2,37 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import { browse } from '$lib/browse.svelte';
-	import { formatBytes } from '$lib/format';
+	import { formatGB } from '$lib/format';
+	import { count } from '$lib/library';
 	import { RELEASES_URL } from '$lib/updates';
 
 	let { data, form } = $props();
 	let checking = $state(false);
+
+	const PARTS = [
+		['raw', 'Originals', 'raw/'],
+		['proxy', 'Proxies', 'proxy/'],
+		['reels', 'Reels', 'reels/'],
+		['thumbs', 'Thumbnails', 'thumbs/'],
+		['other', 'Everything else', '']
+	] as const;
+	const total = $derived(Object.values(data.storage).reduce((a, b) => a + b, 0));
+
+	/** Rescan runs the Videos page's footage scan, which reconnects videos put back under raw/. */
+	let rescanning = $state(false);
+	let rescanned = $state(false);
+	const rescan: SubmitFunction = () => {
+		rescanning = true;
+		rescanned = false;
+		return async ({ update }) => {
+			await update();
+			rescanning = false;
+			rescanned = true;
+			setTimeout(() => (rescanned = false), 2000);
+		};
+	};
 
 	function reveal(folder: string) {
 		fetch('/api/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder }) });
@@ -75,7 +100,34 @@
 			<button class="btn small" onclick={() => browse('useLibrary')}>Change</button>
 		</div>
 		{#if data.pinned}<p class="faint note">Set by <code>CLIPPER_LIBRARY</code>, so a change here lasts until clipper restarts.</p>{/if}
-		<p class="space"><b class="mono">{formatBytes(data.freeBytes)}</b> free of {formatBytes(data.diskBytes)} on this disk</p>
+	</section>
+
+	<section class="block" data-testid="storage">
+		<div class="path-row">
+			<h2 class="grow">Storage</h2>
+			{#if rescanned}<span class="ok">Rescanned</span>{/if}
+			<form method="POST" action="/?/rescan" use:enhance={rescan}>
+				<button class="btn small" disabled={rescanning}>{rescanning ? 'Rescanning…' : 'Rescan'}</button>
+			</form>
+		</div>
+		<table class="storage">
+			<tbody>
+				{#each PARTS as [key, label, folder] (key)}
+					<tr data-part={key}>
+						<th>{label} {#if folder}<span class="mono faint">{folder}</span>{/if}</th>
+						<td class="mono">{formatGB(data.storage[key])}</td>
+					</tr>
+				{/each}
+				<tr class="total"><th>Total</th><td class="mono">{formatGB(total)}</td></tr>
+				<tr class="free"><th>Free on this disk</th><td class="mono">{formatGB(data.freeBytes)} <span class="faint">of {formatGB(data.diskBytes)}</span></td></tr>
+			</tbody>
+		</table>
+		<p class="soft">
+			The originals in raw/ are the big part, and clipper needs them only to render reels and export clips. After you render, you can delete raw files
+			and put them back later anywhere under raw/, and they reconnect. The editor and the Highlights player play the proxies, and a deleted proxy encodes
+			again from its original.
+		</p>
+		{#if data.offline}<p class="soft" data-offline>{count(data.offline, 'video')} {data.offline === 1 ? 'is' : 'are'} not on this disk.</p>{/if}
 	</section>
 
 	<section class="block raw" data-testid="raw">
@@ -87,8 +139,8 @@
 		<ul class="rules">
 			<li>Importing copies each video into this folder, so a camera’s card is safe to eject once it’s in.</li>
 			<li>You can also move videos into this folder yourself with Finder, in subfolders too, one per night if you like. The Videos page picks them up the next time it opens.</li>
-			<li>clipper reads the videos from here every time, so this folder must keep them.</li>
-			<li>If you move a video to another place in this folder, clipper finds it there by its name the next time it scans. If you rename one, clipper sees a new video, and the old one shows as missing.</li>
+			<li>clipper reads the originals here to render reels and export clips. After you render, you can delete them to free space and put them back later. See Storage.</li>
+			<li>If you move a video to another place in this folder, clipper finds it there by its name the next time it scans. If you rename one, clipper sees a new video, and the old one shows as not on this disk.</li>
 			<li>Deleting a video in clipper moves its file to the Trash.</li>
 			<li>To back up everything, back up the whole library folder, <span class="mono">{data.root}</span>.</li>
 		</ul>
@@ -214,8 +266,13 @@
 	.path.big { font-size: 17px; color: var(--ink); }
 	.path-row .path { flex: 1; min-width: 0; }
 	.note { font-size: 12px; }
-	.space { font-size: 13px; color: var(--ink-soft); }
-	.space b { color: var(--ink); }
+	.grow { flex: 1; }
+	.storage { width: 100%; max-width: 420px; border-collapse: collapse; font-size: 13px; }
+	.storage th { padding: 5px 0; font-weight: 400; text-align: left; color: var(--ink-soft); }
+	.storage td { padding: 5px 0; text-align: right; color: var(--ink); white-space: nowrap; }
+	.storage tr { border-bottom: 1px solid var(--line); }
+	.storage .total th, .storage .total td { font-weight: 600; color: var(--ink); }
+	.storage .free { border-bottom: none; }
 	.rules { display: grid; gap: 6px; padding-left: 18px; list-style: disc; font-size: 14px; }
 	.folders { display: grid; border-top: 1px solid var(--line); }
 	.folders li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); align-items: center; }

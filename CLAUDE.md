@@ -148,7 +148,7 @@ skips it. `reconcile` in `src/lib/footage.ts` holds these rules.
 
 A file can also come back at another path. When a scan finds a file at a path no source has, and a
 source with that name (whatever the case) has no file at its own path, the scan reattaches the
-source to the file: the source takes the file's `path` and `folder_id`, and `missing` clears. The
+source to the file. The source takes the file's `path` and `folder_id`, and `missing` clears. The
 file must be the source's `size_bytes`, or ffprobe must give a length within 0.1 s of the source's
 (`SAME_LENGTH_S`), which covers a re-export of the same recording. Any other file with that name is
 skipped as "a different file with this name", and nothing is imported. The first file that matches
@@ -273,6 +273,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | The session a new recording joins (`sessionFor`) and `dropEmptySessions`, the upload check against the open library, and the footage list |
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
 | `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, drafts and their lines (`createDraft`, `fillDraft`, `repadDraft`, `saveLines`, `updateDraft`, `queueDraft`, `copyReel`, `noteLostLines`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
+| `server/storage.ts` | What each part of a library takes on disk (`libraryBytes`) |
 | `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`, `dropRetiredSettings`). The songs in `music/` |
 | `server/ytdlp.ts` | Getting and updating yt-dlp (`ensureYtdlp`, `updateYtdlp`), and the song download job (`downloadSong`) |
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
@@ -830,7 +831,7 @@ one. The panel on the right shows the selected video and lists its clips, each a
 at that clip, then "Browse all clips from this video" (`/clips?video=<id>`). The page has no filters
 and no sort. Liam asked for a simpler page on 2026-12-12, and the Clips page filters clips.
 
-A video whose file is gone is offline: `videoState` gives `offline`, and the video still plays from
+A video whose file is gone is offline. `videoState` gives `offline`, and the video still plays from
 its proxy (`playable`). Its row here and on the session page is at 45% opacity with its thumbnail,
 the proxy column reads "not on this disk" in `--ink-soft` with `OFFLINE_HINT` as its title, and the
 row still opens the editor. The editor shows a line above the player saying that the original isn't
@@ -917,11 +918,16 @@ order:
 
 ## Settings
 
-`/settings` shows the library folder with Change, the `raw/` folder with the rules for keeping
-videos there, the `music/` folder with where yt-dlp lives, YouTube, the folders clipper makes, the free space on the
-library's disk, and Updates. Reveal in Finder posts `{ folder }` to `/api/reveal`, which opens only
-the library's own folders by name. Updates shows the version in `package.json`, which the build
-bundles into the server, and Check for updates (`?/updates`). See Releases under The Mac app.
+`/settings` shows the library folder with Change, Storage, the `raw/` folder with the rules for
+keeping videos there, the `music/` folder with where yt-dlp lives, YouTube, the folders clipper
+makes, and Updates. Storage is a table of what `raw/`, `proxy/`, `reels/`, `thumbs/`, and the rest
+of the library take (`libraryBytes` in `src/lib/server/storage.ts`, apparent sizes, symlinks not
+followed), the total, and the free space on the library's disk, in decimal GB (`formatGB`). Under it
+are three sentences on deleting originals after rendering, how many videos are offline, and Rescan,
+which posts `/?/rescan`. Liam asked for it on 2026-12-18, with 23 GB free and 16.6 GB in `raw/`.
+Reveal in Finder posts `{ folder }` to `/api/reveal`, which opens only the library's own folders by
+name. Updates shows the version in `package.json`, which the build bundles into the server, and
+Check for updates (`?/updates`). See Releases under The Mac app.
 
 ## YouTube
 

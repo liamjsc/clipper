@@ -5,6 +5,14 @@ export function formatBytes(bytes: number): string {
 	return `${bytes} B`;
 }
 
+/** Bytes in decimal gigabytes, as Settings' Storage table shows them: "16.6 GB", "0.42 GB", "< 0.01 GB". */
+export function formatGB(bytes: number): string {
+	const gb = bytes / 1e9;
+	if (bytes === 0) return '0 GB';
+	if (gb < 0.01) return '< 0.01 GB';
+	return `${gb.toFixed(gb < 1 ? 2 : 1)} GB`;
+}
+
 export function formatFps(fps: number): string {
 	return Number.isInteger(fps) ? String(fps) : fps.toFixed(2);
 }
