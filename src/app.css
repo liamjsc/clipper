@@ -32,6 +32,10 @@ a { color: inherit; }
 	--clip-soft: rgb(61 214 140 / 30%);
 	--clip-bright: rgb(61 214 140 / 45%);
 	--clip-ink: #04170d;
+	/* The song on the Highlights timeline. */
+	--music: #5fb3f9;
+	--music-soft: rgb(95 179 249 / 24%);
+	--music-faint: rgb(95 179 249 / 10%);
 
 	--danger: #ff6369;
 	--ok: #3dd68c;

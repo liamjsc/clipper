@@ -3,19 +3,48 @@
 
 	/** What the strip shows of a line's clip. */
 	export type StripClip = { id: number; name: string; sourceId: number; sprite: SpriteIndex | null; sourceFps: number; sourceDurationS: number; offline: boolean };
+
+	/** The draft's song as the music lane shows it: its file name, the reel time of its first sample, and its length if known. */
+	export type StripSong = { name: string; startS: number; songS: number | null };
 </script>
 
 <script lang="ts">
 	import Thumb from '$lib/components/Thumb.svelte';
 	import { cropBadge } from '$lib/crop';
 	import type { DraftLines } from '$lib/draft.svelte';
+	import { clampMusicStart, musicSpan, snapMusicStart, songClock, songTitle } from '$lib/music';
 	import type { ReelPlayback } from '$lib/reelplayer.svelte';
 	import { REEL_FPS, titleFrames } from '$lib/reels';
 	import { rulerTicks } from '$lib/ruler';
 	import { formatTimecode } from '$lib/timecode';
-	import { lineLength, moveLine, reelTimeOf, stripSegments, timeOfX, trimLine, xOfTime, type Line, type Pick } from '$lib/timeline';
+	import { lineLength, lineStarts, moveLine, reelTimeOf, stripSegments, timeOfX, timelineDuration, trimLine, xOfTime, type Line, type Pick } from '$lib/timeline';
 
-	let { draft, clips, titleS, playback, strip = $bindable() }: { draft: DraftLines; clips: ReadonlyMap<number, StripClip>; titleS: number; playback: ReelPlayback; strip?: HTMLElement } = $props();
+	/**
+	 * `song` adds the music lane under the lines. `songSelected` says whether its bar is selected, and
+	 * a press on the bar asks to select it (`onpicksong`). A drag of the bar ends in `onslide` with the
+	 * start it began at and the one it ended at.
+	 */
+	let {
+		draft,
+		clips,
+		titleS,
+		playback,
+		song = null,
+		songSelected = false,
+		onpicksong,
+		onslide,
+		strip = $bindable()
+	}: {
+		draft: DraftLines;
+		clips: ReadonlyMap<number, StripClip>;
+		titleS: number;
+		playback: ReelPlayback;
+		song?: StripSong | null;
+		songSelected?: boolean;
+		onpicksong?: () => void;
+		onslide?: (fromS: number, toS: number) => void;
+		strip?: HTMLElement;
+	} = $props();
 
 	/** The narrowest a line is drawn, so a 1 s free throw can still be grabbed. */
 	const MIN_W = 44;
@@ -29,14 +58,17 @@
 	/**
 	 * A pointer on the strip. `press` is a button down on a line that hasn't moved yet. `move` drags
 	 * the line to a new place, `trim` drags one end of the selected line, and `scrub` moves the
-	 * playhead: a press in the scrub lane, or in the lines lane between lines.
+	 * playhead: a press in the scrub lane, or in the lines or music lane off a block. `song` is a
+	 * press on the song's bar: `t0` is the reel time under the pointer then, `base` the start it is
+	 * slid from (`from` as saved), and `startS` where it is now. Until it passes the slop it is a click.
 	 */
 	type Drag =
 		| { kind: 'none' }
 		| { kind: 'press'; index: number; x0: number }
 		| { kind: 'move'; index: number; x0: number; dx: number }
 		| { kind: 'trim'; index: number; side: 'in' | 'out'; x0: number; pps: number; before: Line[] }
-		| { kind: 'scrub' };
+		| { kind: 'scrub' }
+		| { kind: 'song'; x0: number; t0: number; from: number; base: number; startS: number; moved: boolean };
 
 	let drag = $state.raw<Drag>({ kind: 'none' });
 	let width = $state(0);
@@ -51,6 +83,16 @@
 	const playheadX = $derived(xOfTime(layout.segments, playback.t));
 	const ticks = $derived(rulerTicks(layout.segments).filter((t) => t.x <= total - LABEL_W));
 	const clock = (t: number) => formatTimecode(Math.round(t * REEL_FPS), REEL_FPS);
+
+	const reelS = $derived(timelineDuration(draft.lines, titleS));
+	const cuts = $derived(lineStarts(draft.lines, titleS));
+	const songS = $derived(song?.songS ?? Infinity);
+	/** Where the song's first sample shows: its start as dragged, or as saved, held to the reel. */
+	const songStart = $derived(drag.kind === 'song' ? drag.startS : song ? clampMusicStart(song.startS, songS, reelS) : 0);
+	const plays = $derived(song ? musicSpan(songStart, songS, reelS) : null);
+	/** The reel time at `x` px along the track, carried on past either end at the strip's scale, so a song can slide off the start. */
+	const timeAt = (x: number) =>
+		layout.pps > 0 && x < 0 ? x / layout.pps : layout.pps > 0 && x > total ? reelS + (x - total) / layout.pps : timeOfX(layout.segments, x);
 
 	/** Where a dragged line would land: the lines whose middles it has passed. */
 	const target = $derived.by(() => {
@@ -86,13 +128,16 @@
 		const el = e.target as HTMLElement;
 		const edge = el.closest<HTMLElement>('[data-edge]');
 		const block = el.closest<HTMLElement>('[data-line]');
+		const bar = el.closest<HTMLElement>('[data-song-bar]');
 		strip.setPointerCapture(e.pointerId);
 		hoverX = null;
 		if (edge && draft.editable) {
 			drag = { kind: 'trim', index: draft.index, side: edge.dataset.edge as 'in' | 'out', x0: e.clientX, pps: layout.pps, before: draft.lines };
 			e.preventDefault();
 		} else if (block) drag = { kind: 'press', index: Number(block.dataset.index), x0: e.clientX };
-		else {
+		else if (bar && song && draft.editable) {
+			drag = { kind: 'song', x0: e.clientX, t0: timeAt(localX(e)), from: song.startS, base: songStart, startS: songStart, moved: false };
+		} else {
 			drag = { kind: 'scrub' };
 			playback.seek(timeOfX(layout.segments, localX(e)));
 		}
@@ -103,6 +148,11 @@
 		if (drag.kind === 'press' && draft.editable && Math.abs(e.clientX - drag.x0) > SLOP) drag = { kind: 'move', index: drag.index, x0: drag.x0, dx: 0 };
 		if (drag.kind === 'move') drag = { ...drag, dx: e.clientX - drag.x0 };
 		else if (drag.kind === 'scrub') playback.seek(timeOfX(layout.segments, localX(e)));
+		else if (drag.kind === 'song' && (drag.moved || Math.abs(e.clientX - drag.x0) > SLOP)) {
+			const raw = clampMusicStart(drag.base + timeAt(localX(e)) - drag.t0, songS, reelS);
+			const snapped = e.altKey ? raw : snapMusicStart(raw, cuts, layout.pps);
+			drag = { ...drag, moved: true, startS: snapped === raw ? Math.round(raw * 1000) / 1000 : snapped };
+		}
 		else if (drag.kind === 'trim') {
 			const d = drag;
 			const was = d.before[d.index];
@@ -117,7 +167,11 @@
 		const d = drag;
 		const to = target;
 		drag = { kind: 'none' };
-		if (d.kind === 'press') {
+		if (d.kind === 'song') {
+			draft.deselect();
+			onpicksong?.();
+			if (d.moved && d.startS !== d.from) onslide?.(d.from, d.startS);
+		} else if (d.kind === 'press') {
 			const pick: Pick = e.shiftKey ? 'range' : e.metaKey || e.ctrlKey ? 'toggle' : 'one';
 			draft.select(draft.lines[d.index].clipId, pick);
 			if (pick === 'one') playback.seek(timeOfX(layout.segments, localX(e)));
@@ -137,6 +191,7 @@
 <div
 	class="strip"
 	class:dragging={drag.kind === 'move'}
+	class:with-song={song !== null}
 	bind:this={strip}
 	bind:clientWidth={width}
 	tabindex="0"
@@ -200,6 +255,29 @@
 					</div>
 				{/each}
 			</div>
+			{#if song && plays}
+				<div class="music" class:editable={draft.editable} class:selected={songSelected} class:sliding={drag.kind === 'song' && drag.moved} aria-label="Song" data-music>
+					{#each plays.spans as p (p.play)}
+						{@const x = xOfTime(layout.segments, p.fromS)}
+						<div
+							class="play"
+							class:repeat={p.play > 0}
+							style:left="{x}px"
+							style:width="{xOfTime(layout.segments, p.toS) - x}px"
+							title={p.play > 0 ? 'The song loops here' : draft.editable ? 'Drag to slide the song against the clips. Click it, then ← → nudge it.' : undefined}
+							data-song-bar={p.play}
+						>
+							{#if p.play === 0}
+								{#if plays.skippedS > 0}<span class="from" aria-hidden="true">◂</span>{/if}
+								<span class="song-name">{songTitle(song.name)}</span>
+								{#if songStart !== 0}<span class="song-at mono" data-song-at>{songStart < 0 ? `from ${songClock(-songStart)} in` : `at ${songClock(songStart)}`}</span>{/if}
+							{:else}
+								<span class="loop" aria-hidden="true">↻</span>
+							{/if}
+						</div>
+					{/each}
+				</div>
+			{/if}
 			<div class="playhead" style:translate="{playheadX}px 0" data-playhead></div>
 		</div>
 	{:else}
@@ -264,6 +342,35 @@
 	.edge { position: absolute; top: -2px; bottom: -2px; width: 8px; border-radius: 3px; background: var(--clip); cursor: ew-resize; }
 	.edge.in { left: -3px; }
 	.edge.out { right: -3px; }
+	/* A song's lane comes out of the scrub lane, so the strip still ends above the fold at 1440x900 and 1024x768. */
+	.strip.with-song { height: 90px; }
+	.with-song .scrub { height: 32px; }
+	.with-song .hover span { bottom: 1px; }
+	.with-song .lines { top: 32px; bottom: 20px; }
+	.music { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; border-top: 1px solid var(--line); }
+	.play {
+		position: absolute;
+		top: 2px;
+		bottom: 2px;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 6px;
+		overflow: hidden;
+		border: 1px solid var(--music);
+		border-radius: 4px;
+		background: var(--music-soft);
+		font-size: 11px;
+		line-height: 13px;
+		white-space: nowrap;
+	}
+	.play.repeat { border-color: var(--music-soft); background: var(--music-faint); color: var(--ink-faint); }
+	.editable .play { cursor: grab; }
+	.sliding .play { cursor: grabbing; }
+	.music.selected .play:not(.repeat) { box-shadow: inset 0 0 0 1px var(--music); background: color-mix(in srgb, var(--music) 38%, transparent); }
+	.from, .loop { color: var(--music); font-size: 10px; }
+	.song-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+	.song-at { flex: none; color: var(--ink-soft); font-size: 10px; }
 	.playhead { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
 	.playhead::before { content: ''; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--accent); }
 	.hint { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; }

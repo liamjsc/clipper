@@ -6,8 +6,11 @@
 // and turns both into reel time: the deck's line start plus how far into the line it is, and the
 // song's start plus how far into the song it is, loops counted. It plays from 0, pauses, seeks three
 // times by clicking the scrub lane, and scrubs across it, all while playing. Each step reports how far
-// the song ran from the clips while both played, and fails past 50 ms. The reel's lines must come from
-// one file with no two lines sharing a moment of it, so the deck's time names its line.
+// the song ran from the clips while both played, and fails past 50 ms. A clock plays in a frame where
+// it moved at least 40% of the frame's time: a deck's clock creeps for about 80 ms as it starts (5, 0,
+// 11, 0, 0, 12 ms steps), while its picture is at most 30 ms late (verify-timeline-joins.mjs). The worst
+// offset counting those start-up frames is printed too. The reel's lines must come from one file with
+// no two lines sharing a moment of it, so the deck's time names its line.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -27,6 +30,8 @@ mkdirSync(out, { recursive: true });
 const IN_STEP_S = 0.05;
 /** The most a playing clock moves between two animation frames; a bigger step is a seek. */
 const STEP_S = 0.05;
+/** The least share of a frame's time a clock moves in it to count as playing. */
+const RUNNING = 0.4;
 let failures = 0;
 const check = (ok, label) => {
 	console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`);
@@ -107,16 +112,20 @@ for (const [i, m] of marks.slice(0, -1).entries()) {
 	const until = marks[i + 1].at;
 	const mine = samples.filter((s) => s.now >= m.at && s.now < until);
 	const both = [];
-	let songMoved = null;
+	let starting = 0;
 	let prev = null;
 	for (const s of mine) {
 		const t = deckTime(s.deck);
-		const moving = prev && !s.songPaused && !s.deckPaused && [s.song - prev.song, s.deck - prev.deck].every((d) => d > 0 && d < STEP_S);
+		const steps = prev ? [s.song - prev.song, s.deck - prev.deck] : [];
+		const frame = prev ? (s.now - prev.now) / 1000 : 0;
+		const moving = prev && !s.songPaused && !s.deckPaused && steps.every((d) => d > 0 && d < STEP_S);
+		const running = moving && steps.every((d) => d >= RUNNING * frame);
 		prev = s;
 		if (!moving || t === null || t < titleEnd) continue;
-		songMoved ??= s.now;
 		const loops = Math.max(0, Math.round((t - reel.musicStartS - s.song) / songS));
-		both.push({ now: s.now, t, off: reel.musicStartS + s.song + loops * songS - t });
+		const off = reel.musicStartS + s.song + loops * songS - t;
+		if (running) both.push({ now: s.now, t, off });
+		else if (Math.abs(off) > Math.abs(starting)) starting = off;
 	}
 	if (m.label === 'pause') {
 		const late = mine.filter((s) => s.now > m.at + 100);
@@ -131,7 +140,7 @@ for (const [i, m] of marks.slice(0, -1).entries()) {
 	const worst = offs.reduce((w, o) => (Math.abs(o) > Math.abs(w) ? o : w), 0);
 	const sorted = [...offs].sort((a, b) => a - b);
 	console.log(
-		`${m.label}: ${both.length} frames from ${both[0].t.toFixed(2)} to ${both.at(-1).t.toFixed(2)} s, song − clips median ${sorted[Math.floor(sorted.length / 2)].toFixed(1)} ms, first ${offs[0].toFixed(1)} ms, worst ${worst.toFixed(1)} ms`
+		`${m.label}: ${both.length} frames from ${both[0].t.toFixed(2)} to ${both.at(-1).t.toFixed(2)} s, song − clips median ${sorted[Math.floor(sorted.length / 2)].toFixed(1)} ms, first ${offs[0].toFixed(1)} ms, worst ${worst.toFixed(1)} ms (${(starting * 1000).toFixed(1)} ms counting frames where a clock was starting)`
 	);
 	check(Math.abs(worst) <= 50, `${m.label}: the song stays within 50 ms of the clips`);
 }

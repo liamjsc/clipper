@@ -14,7 +14,7 @@
 	import { framingClipboard } from '$lib/framing.svelte';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
-	import type { Song } from '$lib/music';
+	import { clampMusicStart, type Song } from '$lib/music';
 	import { ReelPlayback, type PlayLine } from '$lib/reelplayer.svelte';
 	import {
 		DEFAULT_SPEC,
@@ -405,6 +405,27 @@
 		spec.musicPath ? { src: `/media/music/${encodeURIComponent(spec.musicPath)}`, startS: spec.musicStartS, songS: songS ?? Infinity, gain: spec.musicGain } : null
 	);
 
+	/** True while the song's bar on the timeline is selected, so the arrows nudge it. A line selected unselects it. */
+	let songPicked = $state(false);
+	const songOn = $derived(songPicked && !!spec.musicPath && editable);
+	$effect(() => {
+		if (draft && draft.count > 0) untrack(() => (songPicked = false));
+	});
+
+	/** Moves the song's start as one undo step. The options save it with the rest. */
+	function slideSong(fromS: number, toS: number, label = 'slide the song') {
+		if (!draft?.editable || fromS === toS) return;
+		const set = (s: number) => async () => void (spec.musicStartS = s);
+		spec.musicStartS = toS;
+		draft.recordRequests(label, { undo: set(fromS), redo: set(toS) }, async () => {});
+	}
+
+	function nudgeSong(by: number) {
+		if (!draft) return;
+		const toS = clampMusicStart(Math.round((spec.musicStartS + by) * 1000) / 1000, songS ?? Infinity, timelineDuration(draft.lines, titleS));
+		slideSong(spec.musicStartS, toS, 'nudge the song');
+	}
+
 	const percent = (g: number) => `${Math.round(g * 100)}%`;
 
 	/** Queues the open draft's render, after its lines and options are saved. It is read-only from here on. */
@@ -646,9 +667,9 @@
 	/** Keys with the timeline focused. A rendered reel takes only the ones in READ_ONLY_KEYS. */
 	const timelineKeys: Record<string, (e: KeyboardEvent) => void> = {
 		' ': (e) => e.repeat || playback.toggle(),
-		ArrowLeft: (e) => (e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
-		ArrowRight: (e) => (e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
-		Escape: () => (editing ? (editing = null) : draft?.deselect()),
+		ArrowLeft: (e) => (songOn ? nudgeSong(e.shiftKey ? -1 : -0.1) : e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
+		ArrowRight: (e) => (songOn ? nudgeSong(e.shiftKey ? 1 : 0.1) : e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
+		Escape: () => (editing ? (editing = null) : songOn ? (songPicked = false) : draft?.deselect()),
 		'[': () => endAtPlayhead('in'),
 		']': () => endAtPlayhead('out'),
 		Delete: removeSelected,
@@ -852,7 +873,17 @@
 				<p class="lost" data-lost>{draft.lost === 1 ? 'A line left' : `${draft.lost} lines left`} this timeline because {draft.lost === 1 ? 'its clip was' : 'their clips were'} deleted.</p>
 			{/if}
 			{#if draft.error}<p class="err">{draft.error}</p>{/if}
-			<ReelTimeline {draft} clips={clipsById} {titleS} {playback} bind:strip />
+			<ReelTimeline
+				{draft}
+				clips={clipsById}
+				{titleS}
+				{playback}
+				song={spec.musicPath ? { name: spec.musicPath, startS: spec.musicStartS, songS } : null}
+				songSelected={songOn}
+				onpicksong={() => (songPicked = true)}
+				onslide={(fromS, toS) => slideSong(fromS, toS)}
+				bind:strip
+			/>
 			{#if selectedLine && selectedClip}
 				<LinePanel
 					{draft}
