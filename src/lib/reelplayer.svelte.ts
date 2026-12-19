@@ -144,7 +144,7 @@ export class ReelPlayback {
 	/** Cues the deck on screen to `t`, and the other deck to the start of the line after it. */
 	#cueAt(t: number): void {
 		const place = lineAt(this.#lines, t, this.#titleS);
-		if (!place || this.#decks.length === 0) return;
+		if (!place || this.#lines.length === 0 || this.#decks.length === 0) return;
 		const index = place.kind === 'line' ? place.index : 0;
 		const line = this.#lines[index];
 		const [on, off] = [this.#decks[this.active], this.#decks[1 - this.active]];
