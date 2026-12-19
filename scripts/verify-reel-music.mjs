@@ -75,10 +75,10 @@ if (process.argv[2] === '--reels') {
 	const spans = [[2.3, 6.71], [10.05, 15.2], [18.9, 26.37]];
 	const encoder = 'libx264';
 	const parts = [join(dir, 'title.mov')];
-	run(reelTitleArgs({ input: source, output: parts[0], inS: spans[0][0], fps: 30000 / 1001, name: 'Music check', titleS: 2, audio: true, encoder, font: REEL_FONT }));
+	run(reelTitleArgs({ input: source, output: parts[0], inS: spans[0][0], fps: 30000 / 1001, crop: null, source: { width: 1920, height: 1080 }, name: 'Music check', titleS: 2, audio: true, encoder, font: REEL_FONT }));
 	for (const [i, [inS, outS]] of spans.entries()) {
 		parts.push(join(dir, `part-${i + 1}.mov`));
-		run(reelClipArgs({ input: source, output: parts.at(-1), inS, outS, fps: 30000 / 1001, audio: 'source', encoder }));
+		run(reelClipArgs({ input: source, output: parts.at(-1), inS, outS, fps: 30000 / 1001, crop: null, source: { width: 1920, height: 1080 }, audio: 'source', encoder }));
 	}
 	const list = join(dir, 'list.txt');
 	writeFileSync(list, concatList(parts));

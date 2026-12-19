@@ -13,6 +13,8 @@ import {
 	titleLines
 } from './ffmpeg.ts';
 
+const HD = { width: 1920, height: 1080 };
+
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 
 describe('spriteIndex', () => {
@@ -111,7 +113,7 @@ describe('progressSeconds', () => {
 });
 
 describe('reelClipArgs', () => {
-	const base = { input: '/r/GX010092.MP4', output: '/t/001.mov', inS: 262.095, outS: 270.036, fps: 30000 / 1001, encoder: 'libx264' as const };
+	const base = { input: '/r/GX010092.MP4', output: '/t/001.mov', inS: 262.095, outS: 270.036, fps: 30000 / 1001, crop: null, source: HD, encoder: 'libx264' as const };
 
 	it('seeks to the in frame and writes whole 30 fps frames with audio of the same length', () => {
 		const args = reelClipArgs({ ...base, audio: 'source' });
@@ -137,6 +139,13 @@ describe('reelClipArgs', () => {
 		expect(none).toContain('-an');
 		expect(none).not.toContain('-c:a');
 	});
+
+	it('cuts a cropped line’s rect out of the source at 30 fps, then scales it to 1080p', () => {
+		const hold = reelClipArgs({ ...base, crop: { start: { x: 0.5, y: 0, w: 0.5, h: 0.5 }, end: null }, audio: 'source' });
+		expect(after(hold, '-vf')).toBe('fps=30,crop=960:540:960:0,scale=1920:1080:out_range=tv,setsar=1,format=yuv420p');
+		const move = reelClipArgs({ ...base, crop: { start: { x: 0, y: 0, w: 1, h: 1 }, end: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }, audio: 'source' });
+		expect(after(move, '-vf')).toMatch(/^fps=30,perspective=x0=W\*\(0\+0\.25\*\(on-1\)\/238\):.*,setsar=1,format=yuv420p$/);
+	});
 });
 
 describe('titleLines', () => {
@@ -161,7 +170,7 @@ describe('titleLayout', () => {
 });
 
 describe('reelTitleArgs', () => {
-	const base = { input: '/r/GX010092.MP4', output: '/t/title.mov', inS: 262.095, fps: 30000 / 1001, name: "Liam's: run, [best]", encoder: 'libx264' as const, font: '/f/Arial Bold.ttf' };
+	const base = { input: '/r/GX010092.MP4', output: '/t/title.mov', inS: 262.095, fps: 30000 / 1001, crop: null, source: HD, name: "Liam's: run, [best]", encoder: 'libx264' as const, font: '/f/Arial Bold.ttf' };
 
 	it('holds the first clip’s first frame for the title’s length with silence under it', () => {
 		const args = reelTitleArgs({ ...base, titleS: 2, audio: true });
@@ -186,6 +195,18 @@ describe('reelTitleArgs', () => {
 		expect(graph).toContain("text=Liam\\\\\\'s\\\\: run\\, \\[best\\]");
 		expect(graph).toContain('fontfile=/f/Arial Bold.ttf');
 		expect(graph).toContain('expansion=none');
+	});
+
+	it('darkens by scaling luma and chroma alike, which keeps the colour', () => {
+		const graph = after(reelTitleArgs({ ...base, titleS: 2, audio: false }), '-filter_complex');
+		expect(graph).toContain('[fg]lutyuv=y=16+(val-16)*0.38:u=128+(val-128)*0.38:v=128+(val-128)*0.38,drawtext=');
+		expect(graph).not.toContain('drawbox');
+	});
+
+	it('frames the title as clip 1 starts: its crop’s start rect, held', () => {
+		const crop = { start: { x: 0.5, y: 0, w: 0.5, h: 0.5 }, end: { x: 0, y: 0, w: 1, h: 1 } };
+		const graph = after(reelTitleArgs({ ...base, crop, titleS: 2, audio: false }), '-filter_complex');
+		expect(graph).toContain('setpts=N/30/TB,fps=30,crop=960:540:960:0,scale=1920:1080:out_range=tv,setsar=1,format=yuv420p,split[bg][fg]');
 	});
 
 	it('leaves audio out when the reel has none', () => {

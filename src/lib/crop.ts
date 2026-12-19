@@ -101,10 +101,13 @@ export function frameSize(source: Size): Size {
 /** A number for an ffmpeg expression: at most six decimals, no exponent. */
 const num = (n: number) => String(Math.round(n * 1e6) / 1e6);
 
-/** A linear expression from `a` at a part's first frame to `b` at its out point, `frames` frames later. `on` counts output frames from 0. */
+/**
+ * A linear expression from `a` at a part's first frame to `b` at its out point, `frames` frames
+ * later. perspective counts output frames in `on` from 1, so a part's first frame is `on` 1.
+ */
 function lerp(a: number, b: number, frames: number): string {
 	const d = b - a;
-	return Math.abs(d) < 1e-9 ? num(a) : `${num(a)}${d < 0 ? '-' : '+'}${num(Math.abs(d))}*on/${frames}`;
+	return Math.abs(d) < 1e-9 ? num(a) : `${num(a)}${d < 0 ? '-' : '+'}${num(Math.abs(d))}*(on-1)/${frames}`;
 }
 
 /**

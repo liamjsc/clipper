@@ -36,12 +36,12 @@ const spans = [
 ];
 const titleS = 2;
 const title = join(dir, 'part-0-title.mov');
-ffmpeg(reelTitleArgs({ input: source, output: title, inS: spans[0][0], fps: 30000 / 1001, name: 'Sync check', titleS, audio: true, encoder, font: REEL_FONT }));
+ffmpeg(reelTitleArgs({ input: source, output: title, inS: spans[0][0], fps: 30000 / 1001, crop: null, source: { width: 1920, height: 1080 }, name: 'Sync check', titleS, audio: true, encoder, font: REEL_FONT }));
 const parts = [
 	title,
 	...spans.map(([inS, outS], i) => {
 		const output = join(dir, `part-${i + 1}.mov`);
-		ffmpeg(reelClipArgs({ input: source, output, inS, outS, fps: 30000 / 1001, audio: 'source', encoder }));
+		ffmpeg(reelClipArgs({ input: source, output, inS, outS, fps: 30000 / 1001, crop: null, source: { width: 1920, height: 1080 }, audio: 'source', encoder }));
 		return output;
 	})
 ];

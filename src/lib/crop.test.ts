@@ -124,17 +124,17 @@ describe('cropFilter', () => {
 		);
 	});
 
-	/** Where a move's perspective puts one corner of the picture, at output frame `on`. */
-	function point(filter: string, name: string, size: { width: number; height: number }, on: number): number {
+	/** Where a move's perspective puts one corner of the picture on a part's frame `n`, from 0. perspective's `on` counts from 1. */
+	function point(filter: string, name: string, size: { width: number; height: number }, n: number): number {
 		const expr = filter.match(new RegExp(`${name}=([^:]+)`))![1];
-		return new Function('W', 'H', 'on', `return ${expr}`)(size.width, size.height, on);
+		return new Function('W', 'H', 'on', `return ${expr}`)(size.width, size.height, n + 1);
 	}
 
 	it('moves every corner of the rect linearly over the part, to a fraction of a pixel', () => {
 		const crop: Crop = { start: square(0, 0, 0.5), end: square(0.3, 0.2, 0.4) };
 		const filter = cropFilter(crop, HD, 150);
 		expect(filter).toMatch(/^perspective=.*:interpolation=cubic:eval=frame,scale=1920:1080:out_range=tv$/);
-		const at = (on: number) => ['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3'].map((k) => Math.round(point(filter, k, HD, on) * 1000) / 1000);
+		const at = (n: number) => ['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3'].map((k) => Math.round(point(filter, k, HD, n) * 1000) / 1000);
 		expect(at(0)).toEqual([0, 0, 960, 0, 0, 540, 960, 540]);
 		expect(at(150)).toEqual([576, 216, 1344, 216, 576, 648, 1344, 648]);
 		const r = rectAt(crop, 37 / 150);
@@ -144,7 +144,7 @@ describe('cropFilter', () => {
 	it('writes a pan as plain numbers where nothing changes', () => {
 		const filter = cropFilter({ start: square(0, 0.25, 0.5), end: square(0.5, 0.25, 0.5) }, HD, 60);
 		expect(filter).toContain('y0=H*(0.25)');
-		expect(filter).toContain('x0=W*(0+0.5*on/60)');
+		expect(filter).toContain('x0=W*(0+0.5*(on-1)/60)');
 	});
 });
 

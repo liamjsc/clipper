@@ -1,3 +1,4 @@
+import { cropFilter, type Crop, type Size } from './crop.ts';
 import type { ExportMode } from './domain.ts';
 import { partFrames, REEL_FPS, titleFrames } from './reels.ts';
 
@@ -134,6 +135,12 @@ const reelCodec: Record<Encoder, string[]> = {
  * and the audio is one continuous run of samples that the concat encodes to AAC once.
  */
 const REEL_FIT = `fps=${REEL_FPS},scale=1920:1080:force_original_aspect_ratio=decrease:out_range=tv,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p`;
+
+/** A part's picture, `frames` frames of it: the source fitted and padded to 1080p, or the line's crop of it scaled up to 1080p. */
+function reelFit(crop: Crop | null, source: Size, frames: number): string {
+	return crop ? `fps=${REEL_FPS},${cropFilter(crop, source, frames)},setsar=1,format=yuv420p` : REEL_FIT;
+}
+
 const REEL_COLOR = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
 const REEL_PCM = ['-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2'];
 const SILENCE = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
@@ -190,11 +197,32 @@ export const TITLE_FADE_OUT_S = 0.5;
 export const TITLE_DIM = 0.62;
 
 /**
+ * The darkening: black at `TITLE_DIM` over the frame, which on limited-range YUV moves luma toward
+ * 16 and chroma toward 128 by the same share, so the colour stays. drawbox at black@0.62 on
+ * yuv420p took the colour as well, and pure red came out as (30, 28, 24).
+ */
+const KEEP = Math.round((1 - TITLE_DIM) * 100) / 100;
+const DARKEN = `lutyuv=y=16+(val-16)*${KEEP}:u=128+(val-128)*${KEEP}:v=128+(val-128)*${KEEP}`;
+
+/**
  * The opening title: the first clip's first frame held for the title's length, darkened, with the
  * reel's name over it. It fades in from black, and the darkening and the name fade away over its
- * last half second, so it opens onto clip 1, which starts on that same frame.
+ * last half second, so it opens onto clip 1, which starts on that same frame framed the same way:
+ * `crop` is clip 1's crop, whose start rect the title holds.
  */
-export function reelTitleArgs(o: { input: string; inS: number; fps: number; name: string; titleS: number; audio: boolean; encoder: Encoder; font: string; output: string }): string[] {
+export function reelTitleArgs(o: {
+	input: string;
+	inS: number;
+	fps: number;
+	crop: Crop | null;
+	source: Size;
+	name: string;
+	titleS: number;
+	audio: boolean;
+	encoder: Encoder;
+	font: string;
+	output: string;
+}): string[] {
 	const frames = titleFrames(o.titleS);
 	const start = Math.floor((Math.round(o.inS * o.fps) / o.fps) * 1e6) / 1e6;
 	const { lines, fontSize } = titleLayout(o.name);
@@ -203,8 +231,8 @@ export function reelTitleArgs(o: { input: string; inS: number; fps: number; name
 	);
 	const fadeOut = Math.max(0, o.titleS - TITLE_FADE_OUT_S).toFixed(3);
 	const graph = [
-		`[0:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/${REEL_FPS}/TB,${REEL_FIT},split[bg][fg]`,
-		`[fg]drawbox=x=0:y=0:w=iw:h=ih:color=black@${TITLE_DIM}:t=fill,${text.join(',')},format=yuva420p,fade=t=out:st=${fadeOut}:d=${TITLE_FADE_OUT_S}:alpha=1[card]`,
+		`[0:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/${REEL_FPS}/TB,${reelFit(o.crop && { start: o.crop.start, end: null }, o.source, frames)},split[bg][fg]`,
+		`[fg]${DARKEN},${text.join(',')},format=yuva420p,fade=t=out:st=${fadeOut}:d=${TITLE_FADE_OUT_S}:alpha=1[card]`,
 		`[bg][card]overlay=format=auto,fade=t=in:st=0:d=${TITLE_FADE_IN_S},format=yuv420p[v]`
 	].join(';');
 	return [
@@ -233,9 +261,20 @@ function partAudio(audio: PartAudio, frames: number, from: string): string[] {
 /**
  * One clip of a reel, cut from the original with nothing drawn on it. It seeks to the start of the
  * in frame (truncated to the microsecond, as exact exports do) and writes whole 30 fps frames, so
- * the part starts on the padded in point and its audio and video are the same length.
+ * the part starts on the padded in point and its audio and video are the same length. With a
+ * `crop`, the picture is that part of the source's frame (`cropFilter`), scaled to 1080p.
  */
-export function reelClipArgs(o: { input: string; output: string; inS: number; outS: number; fps: number; audio: PartAudio; encoder: Encoder }): string[] {
+export function reelClipArgs(o: {
+	input: string;
+	output: string;
+	inS: number;
+	outS: number;
+	fps: number;
+	crop: Crop | null;
+	source: Size;
+	audio: PartAudio;
+	encoder: Encoder;
+}): string[] {
 	const frames = partFrames(o.inS, o.outS);
 	const start = Math.floor((Math.round(o.inS * o.fps) / o.fps) * 1e6) / 1e6;
 	return [
@@ -244,7 +283,7 @@ export function reelClipArgs(o: { input: string; output: string; inS: number; ou
 		'-i', o.input,
 		...(o.audio === 'silence' ? SILENCE : []),
 		'-map', '0:v:0',
-		'-vf', REEL_FIT,
+		'-vf', reelFit(o.crop, o.source, frames),
 		...reelCodec[o.encoder], ...REEL_COLOR,
 		'-frames:v', String(frames),
 		...partAudio(o.audio, frames, o.audio === 'silence' ? '1:a:0' : '0:a:0'),

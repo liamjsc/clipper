@@ -45,7 +45,17 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 	const reel = lib.db.select().from(reels).where(eq(reels.id, reelId)).get();
 	if (!reel) return;
 	const snapshot = lib.db
-		.select({ clipId: reelClips.clipId, inS: reelClips.inS, outS: reelClips.outS, path: sources.path, fps: sources.fps, missing: sources.missing })
+		.select({
+			clipId: reelClips.clipId,
+			inS: reelClips.inS,
+			outS: reelClips.outS,
+			crop: reelClips.crop,
+			path: sources.path,
+			fps: sources.fps,
+			width: sources.width,
+			height: sources.height,
+			missing: sources.missing
+		})
 		.from(reelClips)
 		.innerJoin(clips, eq(clips.id, reelClips.clipId))
 		.innerJoin(sources, eq(sources.id, clips.sourceId))
@@ -78,6 +88,8 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 				inS: s.inS,
 				outS: s.outS,
 				fps: s.fps,
+				crop: s.crop,
+				source: { width: s.width, height: s.height },
 				audio: reel.audio === 'none' ? 'none' : withAudio.get(s.path) ? 'source' : 'silence',
 				encoder
 			})
@@ -86,7 +98,19 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 	const title: Part = {
 		frames: titleFrames(reel.titleS),
 		args: (encoder, output) =>
-			reelTitleArgs({ input: first.path, inS: first.inS, fps: first.fps, name: reel.name, titleS: reel.titleS, audio: reel.audio === 'original', encoder, font: REEL_FONT, output })
+			reelTitleArgs({
+				input: first.path,
+				inS: first.inS,
+				fps: first.fps,
+				crop: first.crop,
+				source: { width: first.width, height: first.height },
+				name: reel.name,
+				titleS: reel.titleS,
+				audio: reel.audio === 'original',
+				encoder,
+				font: REEL_FONT,
+				output
+			})
 	};
 	const parts = reel.titleS > 0 ? [title, ...clipParts] : clipParts;
 	/** The clip a part shows, from 1. The title is 0. */

@@ -51,9 +51,8 @@
 </script>
 
 <div class="player">
-	<!-- The render's darkening (drawbox on yuv420p) drops the frame's color, so the title greys it here too. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
-	<div class="stage" style:--grey={card} role="button" tabindex="-1" aria-label={player.playing ? 'Pause' : 'Play'} onclick={() => player.toggle()} data-stage>
+	<div class="stage" role="button" tabindex="-1" aria-label={player.playing ? 'Pause' : 'Play'} onclick={() => player.toggle()} data-stage>
 		<!-- svelte-ignore a11y_media_has_caption -->
 		<video bind:this={a} class:on={player.active === 0} style:transform={transforms[0]} {muted} playsinline preload="auto" data-deck="0"></video>
 		<!-- svelte-ignore a11y_media_has_caption -->
@@ -79,7 +78,7 @@
 <style>
 	.player { display: grid; gap: 6px; }
 	.stage { position: relative; aspect-ratio: 16 / 9; background: black; border-radius: var(--radius-sm); overflow: hidden; cursor: pointer; }
-	.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; filter: grayscale(var(--grey)); transform-origin: 0 0; }
+	.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transform-origin: 0 0; }
 	.stage video.on { opacity: 1; }
 	svg, .black { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 	.black { background: black; }
