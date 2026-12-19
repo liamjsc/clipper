@@ -338,18 +338,48 @@ These keys work while the timeline has focus:
 | [ and ] | Set the selected line's start or end to the playhead |
 | Delete | Remove the selected line |
 | S, A, F, and the other action keys | Tag the selected line's clip |
-| Esc | Deselect the line |
+| Esc | Stop framing, or deselect the line |
 | Cmd+Z and Cmd+Shift+Z | Undo and redo |
 
 The draft saves each change a moment after you make it, while "Saving" shows beside the timeline.
 If you delete a clip that is on a draft's timeline, its line goes with it, and the timeline says
 so.
 
+### Zoom in on part of the frame
+
+A line can show part of the picture, such as the scoreboard, scaled up to fill the reel. The
+framing belongs to the line, not the clip, so one clip can be framed two ways in two reels.
+**Framing**, beside the player, shows the selected line's framing.
+
+1. Select a line, then press **Zoom**. The player shows the whole picture with a box at 1.5× over
+   it, and darkens the rest. The reel will show what is inside the box.
+2. Drag inside the box to move it, or drag a corner to resize it. Scroll, or press + and −, to
+   zoom in steps of 0.1×. Double-click a spot to center the box there. **1.5×**, **2×**, and
+   **3×** zoom the box around its center.
+3. Press **Done**, press Esc, or play to see the result. **Adjust** shows the box again.
+
+The box keeps the reel's shape and zooms from 1× to 4×. The readout, such as "2.0× · 540 p",
+gives the zoom and how many of the video's rows the box covers. The reel is 1080p, so under 720
+rows the readout turns amber and says "soft". On 1080p footage that is any zoom past 1.5×. The
+player plays the 720p proxies, so a zoom looks softer there than in the reel.
+
+**Hold** keeps one box for the whole line. **Move** moves the box from the line's start to its
+end, for a slow push-in or a pan that follows a drive. **Start** and **End** pick the end you
+place, and the player jumps to it. Scrub between them to watch the box move. **Copy start to
+end** gives the end the start's box, and **Swap** trades them.
+
+To reuse a box, such as one on the scoreboard in your gym, press **Save as scoreboard**.
+**Scoreboard** then puts that box on any line. Each library keeps its own. **Full frame** takes the
+zoom off.
+
+The timeline marks each zoomed line with its zoom, such as "2×" or "1.5→2×". Undo covers framing
+like any other change.
+
 ### Render it
 
-1. The reel opens with its name over the first line's first frame, held on a darkened picture for
-   2 seconds, and then it fades into the line. Under **Options**, **Title** sets how long it
-   holds: Off, 1.5, 2, or 3 seconds.
+1. The reel opens with its name over the first line's first frame, framed as that line is, held on
+   a darkened picture for 2 seconds, and then it fades into the line. Under **Options**, **Title**
+   sets how long it holds: Off, 1.5, 2, or 3 seconds.
 2. Pick a song under **Music** if you want one.
 3. Give the reel a **Name**, or keep the suggested one, and press **Render**. The name also names
    the file and the YouTube video.

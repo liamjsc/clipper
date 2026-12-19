@@ -18,6 +18,7 @@ decisions) live in isengard under `apps/clipper/`. Write no plans here.
 | `node scripts/verify-scrub.mjs <editor url> [--barcode]` | Measures the scrubber in Chrome. See Verify a change. |
 | `node --experimental-strip-types scripts/verify-reel-sync.mjs [dir] [encoder]` | Renders a reel from generated footage and measures audio against video at every join. See Reels. |
 | `node --experimental-strip-types scripts/verify-reel-music.mjs [dir]` | Mixes a generated song into a reel and measures it. `--reels <with song> <without> [gain]` measures two real reels instead. See Reels. |
+| `node --experimental-strip-types scripts/verify-reel-crop.mjs [dir] [encoder]` | Renders a reel with a held and a moving crop from generated footage and compares its frames with the source. `--library <dir> --reel <id>` checks a rendered reel instead. See Framing a line. |
 | `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
 | `node scripts/verify-timeline-joins.mjs <highlights url with ?reel=<id>>` | Plays a reel's timeline in Chrome and measures the cut at every join. See The Highlights timeline. |
 | `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
@@ -50,6 +51,7 @@ needs YouTube sets both. The keys:
 | `library` | The library the user chose |
 | `youtube.clientId`, `youtube.clientSecret` | The Google OAuth client, type Desktop app, that the user made |
 | `youtube.refreshToken`, `youtube.channelTitle` | Set by Connect, removed by Disconnect or when Google stops taking the token |
+| `crop.scoreboard` | The Scoreboard rect of each library, keyed by the library's folder. See Framing a line. |
 
 `saveSettings` in `src/lib/server/settings.ts` writes the keys it is given over the file's others
 and replaces the file whole with mode 600. Never write the file another way. Before the publish job,
@@ -106,7 +108,7 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `players`, `gyms` | `players` has `name` and nothing about teams. When teams come back they belong to a session. Players had digit hotkeys until 0009. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
 | `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at`, `lost_lines` (lines a draft lost to deleted clips, until its lines are next saved). A reel's `filter`, `order`, and padding are its fill, what made its lines, and the rest are its render options. See Drafts and lines. |
-| `reel_clips` | A reel's lines: `reel_id`, `clip_id`, `position`, and the `in_s` and `out_s` of the clip's source that the line plays. Keyed on `(reel_id, position)`. A clip is on a reel once. |
+| `reel_clips` | A reel's lines: `reel_id`, `clip_id`, `position`, the `in_s` and `out_s` of the clip's source that the line plays, and `crop`, the line's framing as JSON (`Crop` in `src/lib/crop.ts`), or null for the full frame. Keyed on `(reel_id, position)`. A clip is on a reel once. |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
 count is `out - in`. A clip never crosses a chapter boundary.
@@ -206,6 +208,10 @@ kept 55 clips, 77 tags, 16 players, and 65 reel snapshot rows identical, with no
 asked nothing. On a copy of Liam's library it kept 59 clips, 85 tags, 7 reels, and 78 reel line
 rows identical, with no broken references.
 
+`drizzle/0011_line_crop.sql` is drizzle-kit's `ALTER TABLE reel_clips ADD crop`, which asked
+nothing. On a copy of Liam's library it kept 59 clips, 86 tags, 8 reels, and 94 reel line rows
+identical, with no broken references.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -229,7 +235,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`, and `titleLayout` with each line's baseline, which the Highlights player draws too), and `-progress` parsing |
 | `reels.ts` | A reel's filter and spec, and the lines a fill makes: `matchClips`, `clipPadding`, `padSpan`, `paddedSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `fillSummary`, `copyName`, `reelDates`, `reelFileName`, and `parseReelSpec` |
 | `timeline.ts` | A reel's lines: `trimLine`, `moveLine`, `removeLine`, the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
-| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with undo and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements |
+| `crop.ts` | A line's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), the rect at a moment of a line (`rectAt`), the player's transform (`cssTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the timeline badge (`cropBadge`), and `parseRect` and `parseCrop` for requests and the settings file |
+| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with undo and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `ytdlp.ts` | Songs from YouTube: which links are one video (`parseVideoUrl`), the yt-dlp arguments (`ytdlpArgs`) and the lines clipper reads back (`readLine`), why a download failed (`songFailure`), the latest release and its checksum (`parseRelease`, `checksumFor`), and the status line (`songStatus`) |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
@@ -263,7 +270,8 @@ a video, footage folders, library path) are posted to `/?/<action>` from any pag
 are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
-`Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines.
+`Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines,
+and `PUT /api/crop/scoreboard` under Framing a line.
 `DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
 the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in,
 `POST /api/music/youtube` queues a song from a YouTube link and `DELETE /api/music/youtube/<id>`
@@ -310,9 +318,10 @@ clip's source, joined with nothing drawn on them, with an optional song under th
 every clip in the library fills the lines, and the user edits them on the Highlights page before
 rendering. Liam asked on 2026-12-16 to preview a reel and adjust it before it renders.
 
-The Highlights page, top to bottom, is Fill, the player, the timeline (see The Highlights
-timeline), Options, Render, and the Reels list. Fill has the Session, Player, and Play type chips
-(a session chip's text is `sessionLabel`), Order, Padding, the count and length the chips match
+The Highlights page, top to bottom, is Fill, the player with the selected line's framing beside
+it (see Framing a line), the timeline (see The Highlights timeline), Options, Render, and the
+Reels list. Fill has the Session, Player, and Play type chips (a session chip's text is
+`sessionLabel`), Order, Padding, the count and length the chips match
 (`GET /api/reels/preview`), and Fill timeline. After a fill it folds to one line from
 `fillSummary`, "Thursday, July 9 · Liam · Score · 12 clips", which opens it again. Options are
 Title, Audio, Music, and Name. A new reel pads each clip 1 s before and 0.5 s after
@@ -320,8 +329,9 @@ Title, Audio, Music, and Name. A new reel pads each clip 1 s before and 0.5 s af
 (see Matching and padding).
 
 **Drafts and lines.** A reel starts as a draft (`status = 'draft'`), whose `reel_clips` rows are
-its lines. A line is `{ clipId, inS, outS }` on the clip's source, on whole frames, at least one
-frame long, anywhere in the file. A fill makes each line the clip's padded span (`reelLines`). From
+its lines. A line is `{ clipId, inS, outS, crop }`. Its span is on the clip's source, on whole
+frames, at least one frame long, anywhere in the file, and `crop` is its framing (see Framing a
+line). A fill makes each line the clip's padded span at full frame (`reelLines`). From
 then on the line and its clip are separate. Changing the clip in the editor doesn't change the
 line, and Reset to clip goes back to the clip's padded span as it is now (`paddedSpan`).
 Deleting a clip deletes its lines through the foreign key. Before it does, `noteLostLines` counts
@@ -335,7 +345,7 @@ the user fills again. `excludeClipIds` lives in the filter, so a clip left out s
 | `POST /api/reels` | Makes a draft from `{ name, ...spec }`, its lines filled from the clips the spec matches, and returns it. An empty name stays empty, and the reel takes `reelName` when it is queued. |
 | `GET /api/reels/<id>` | The reel with its lines (`reelWithLines`) |
 | `PATCH /api/reels/<id>` | A draft's name and render options. Fields left out keep their values. |
-| `PUT /api/reels/<id>/lines` | Replaces a draft's lines with the list in the body (`parseLines`). A line whose clip is gone is dropped and counted in the reply. |
+| `PUT /api/reels/<id>/lines` | Replaces a draft's lines with the list in the body (`parseLines`, which reads each crop with `parseCrop`). A line whose clip is gone is dropped and counted in the reply. |
 | `POST /api/reels/<id>/fill` | Fills a draft's lines again from `{ filter, order, padBeforeS, padAfterS }` and keeps those as its fill |
 | `POST /api/reels/<id>/render` | Queues a draft that has lines |
 | `POST /api/reels/<id>/copy` | A new draft with a queued or rendered reel's lines, fill, and options, named by `copyName`: "<name> 2", or the next free number |
@@ -363,19 +373,22 @@ overlap, and the overlap plays twice. Liam asked on 2026-12-16 for free throws c
 **Render pipeline** (`renderReel` in `src/lib/server/render.ts`):
 
 1. With `title_s` above 0, the first part is the opening title (`reelTitleArgs`). It takes the
-   first clip's first frame with the same seek and scaling as that clip's part, holds it for
+   first clip's first frame with the same seek and scaling as that clip's part, framed by the
+   start rect of that line's crop, holds it for
    `title_s` seconds, darkens it, and draws the reel's name in Arial Bold (`titleLines` sets one
    line, or two past 28 characters). It fades in from black over 0.4 s, and the darkening and the
    name fade out over the last 0.5 s, so it opens onto clip 1's first frame. Its audio is PCM
    silence of the same length. The name and the font path go into `drawtext` escaped by
    `filterValue`, with `expansion=none`, so any character in a name draws as itself. The darkening
-   is `drawbox` at `black@0.62` on yuv420p, which drops the frame's color as well. Pure red comes
-   out as (30, 28, 24), so every title so far has been grey. The Highlights player draws it grey
-   too.
+   is `lutyuv`, which moves luma toward 16 and chroma toward 128 by the same share, 0.38 kept.
+   That is black at 0.62 over the frame, and the colour stays. Until 2026-12-18 it was `drawbox`
+   at `black@0.62` on yuv420p, which turned pure red into (30, 28, 24), so every title rendered
+   before then is grey.
 2. Each clip is encoded as one part into a temp folder from `mkdtemp`. A part (`reelClipArgs`) is
    cut from the original. It seeks
    to the start of its in frame, truncated to the microsecond, and writes `partFrames` whole frames
-   at 30 fps (`fps=30`, then scale and pad to 1920x1080, limited range, BT.709 tags), so its first frame
+   at 30 fps (`fps=30`, then scale and pad to 1920x1080 or cut the line's crop and scale it to
+   1920x1080, limited range, BT.709 tags), so its first frame
    is the padded in frame. Audio is resampled to 48 kHz stereo PCM, padded, and cut to the same
    length. A source with no audio gets silence from `anullsrc`.
 3. The concat demuxer joins the parts (`reelConcatArgs`). It copies the video and encodes the audio
@@ -391,6 +404,12 @@ Progress is by part. The parts take 97% and the concat the rest. `GET /api/reels
 running part, and the page shows it as "Opening title", "Clip 3 of 14", or joining.
 
 Why the parts look like this:
+
+- **A move is `perspective`, not `crop`.** ffmpeg fixes `crop`'s size when the filter starts, so a
+  push-in can't change it, and a `crop` position on whole even pixels steps through a slow pan.
+  `perspective` with `eval=frame` maps the rect at each frame onto the whole picture to a fraction
+  of a pixel. It counts output frames in `on` from 1, so its expressions use `on-1`. Without that,
+  every frame of a move showed the next frame's rect.
 
 - **PCM, not AAC, in the parts.** Every AAC part carries 1024 priming samples, and joining AAC parts
   with `-c copy` delays the audio at every join. On `verify-reel-sync.mjs` that put the audio 169 ms
@@ -467,11 +486,73 @@ Remove, Open video, and its clip's tags.
 
 **Keys** work while the timeline or its panel has focus: Space plays, the arrows step a frame (with
 Shift, a second), `[` and `]` set the selected line's ends to the playhead when the playhead is in
-it, Delete removes the line, Esc deselects, and Cmd+Z and Cmd+Shift+Z step the undo history. A
+it, Delete removes the line, Esc stops framing or else deselects, and Cmd+Z and Cmd+Shift+Z step
+the undo history. While framing, + and − zoom the rect, from anywhere outside a text field. A
 rendered reel takes Space, the arrows, and Esc. With a line selected and no name field open, an
 action key starts tagging its clip through `TagFlow`, as in the editor, and the tag writes join the
 same undo history. When a tag step ends, focus goes back to the strip. Liam asked on 2026-12-16 for
 tagging on the timeline.
+
+## Framing a line
+
+A line can show part of its source's frame, scaled up to fill the reel. Liam asked on 2026-12-16
+to zoom in on the scoreboard, and to try framings and see what works. The crop belongs to the
+line, not the clip, so one clip can be framed differently in two reels.
+
+**The shape.** `Crop` in `src/lib/crop.ts` is `{ start, end }`, two `Rect`s `{ x, y, w, h }` in
+fractions of the 16:9 frame. With `end` null the line holds `start`. With `end` set the rect moves
+linearly from `start` at the line's in point to `end` at its out point, so frame n of a part shows
+`rectAt(crop, n / partFrames)`. A rect is 16:9, so `h` equals `w`, and its zoom is `1 / w`, from 1
+to 4. `fitRect` keeps a rect inside the frame and rounds it to four decimals. The frame is the
+source itself for 16:9 footage, which all of Liam's is. Footage of another shape is padded to 16:9
+at its own resolution first (`frameSize`), which is what the player's `object-fit: contain` shows.
+
+**The render** cuts the rect out of the source at the source's own resolution, then scales it to
+1080p, so a 2x zoom on 4K footage keeps all 1080 of its rows. `cropFilter` writes the filters. A
+hold is `crop` on whole even pixels, and a move is `perspective` evaluated per frame (see Why the
+parts look like this, under Reels). `effectiveHeight` is how many source rows the rect covers. The
+readout turns amber and says "soft" under 720 rows, where the reel scales the picture up more than
+1.5 times. On 1080p footage that is any zoom past 1.5x.
+
+**The player** shows the same rect as a CSS transform on each `<video>`. `cssTransform` scales the
+rect up to the stage from its top left corner. `ReelPlayback.shown` holds the line and source time
+each deck is on, kept current every frame while it plays, so each deck wears its own line's crop
+and a cut into a cropped line shows its crop from the first frame. The page reads crops from
+`DraftLines.lines` (`cropOf`), not `settled`, so a drag shows on the stage at once. The player
+plays the 720p proxy, so a zoom looks softer there than in the reel.
+
+**Framing** happens on the stage. `CropOverlay.svelte` draws the rect over the full frame and
+darkens the rest. Dragging inside moves the rect (`moveRect`), and a corner resizes it with the
+opposite corner fixed (`resizeRect`). The wheel and the + and − keys zoom it in 0.1x steps around
+its center, and a double-click centers it on that point. The page's `editing` is the end being
+framed, `'start'` or `'end'`, or null to show the result. The overlay shows only while `editing` is
+set, the player is paused, and the playhead is in the selected line. Playing, Done, Esc, or another
+line sets it back to null. A drag or a burst of scrolls shows through `DraftLines.preview` and
+records one undo step when it ends.
+
+`FramingControls.svelte`, beside the player, holds Full frame and Zoom, Hold and Move, Start and End
+(each seeks to its end), Copy start to end, Swap, the 1.5x, 2x, and 3x presets, Scoreboard, and Save
+as scoreboard. It sits beside the player rather than in the line panel, because at 1440x900 the
+panel starts below the stage, out of view. Timeline blocks show `cropBadge`, such as "2×" or
+"1.5→2×".
+
+**Scoreboard** is a rect kept for each library under `crop.scoreboard` in the settings file, keyed
+by the library's folder. `PUT /api/crop/scoreboard` saves the open library's. With no settings file
+(`CLIPPER_LIBRARY` set without `CLIPPER_SETTINGS`), Save as scoreboard is off.
+
+`scripts/verify-reel-crop.mjs` cuts the rect each sampled frame should show out of the source a
+second way, with `crop` and `scale`, and measures PSNR on luma against the reel's frame and against
+a rect 4% off. It compares luma because the parts are tagged BT.709 and the reference isn't, and
+converting each to RGB with its own matrix cost 20 dB on testsrc2's colours. A move's reference is
+cut from the source scaled up 4x, to the nearest quarter pixel. On 2026-12-18 the generated reel
+matched at 59 to 63 dB on the hold and 36 to 44 dB on the move, against 11 to 22 dB for the rect
+4% off. A reel the app rendered from Liam's footage matched at 47 dB (a 3x hold on the scoreboard)
+and 34 to 41 dB (a move to 2x). A move matches lowest at its far end, where `perspective` and
+`scale` interpolate a fraction of a pixel apart at 2x and up. The title's red box read (101, 8, 0)
+with 97 expected, and on Liam's footage each channel of the title was 0.35 to 0.37 of line 1's
+first frame. Paused in the Highlights player, the stage matched the rendered frame at 22 to 26 dB,
+against 11 to 18 dB for the rect 4% off. It matches no closer because the stage scales up the 720p
+proxy where the render scales up the source.
 
 ## The editor and frame math
 
@@ -1016,7 +1097,9 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    frames × 1600, and no join may be more than 20 ms off). It includes a 2 s title. Then render the
    test footage session and read the barcodes. The first frame of each clip must be its padded in
    frame, and 60 fps footage steps by 2. In ffprobe, the reel's frames must equal the sum of each
-   part's `partFrames` and the title's frames.
+   part's `partFrames` and the title's frames. For crop changes, run
+   `scripts/verify-reel-crop.mjs`, then render a draft with a held and a moving crop on your own
+   server and run the script with `--library` and `--reel` on it.
 7. For changes to the Highlights player, run `scripts/verify-timeline-joins.mjs` on a reel of the
    test footage and on a real reel. No line may show a frame past its out frame, and every cut
    must land within two frames. For timeline edits, trim a line and read it back with
