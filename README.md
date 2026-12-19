@@ -194,7 +194,7 @@ In a file's editor:
 You can also drag on the timeline to scrub and hover it to preview. The clip list shows the clips
 in the open file, numbered from 1 in that file. On the timeline, saved clips are green bands with
 their number at the left end. Hover one to see its name and times. The in and out you are marking
-are the purple I and O handles, which you can drag. The status line, in the box under the clip
+are the purple I and O handles. The status line, in the box under the clip
 list, says what the next key does.
 
 ## Select a clip
@@ -275,8 +275,7 @@ Selecting a clip never changes it. I and O always mark a new clip, even with a c
 
 To move a selected clip's in or out, press E or click **Edit** in the box under the clip list. Its
 in and out become the marks. Adjust them with I, O, [ and ], then press Enter. Esc leaves the clip
-as it was. You can also drag the grips at the edges of the selected clip's band on the timeline. The
-clip saves when you let go, and Cmd + Z undoes the whole drag.
+as it was.
 
 ## Frame a clip
 

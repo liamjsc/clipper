@@ -202,7 +202,6 @@
 
 	let history = $state.raw<History>(emptyHistory());
 	let stepping = Promise.resolve();
-	let dragFrom: View | null = null;
 
 	const view = (): View => ({ marks, focus });
 	function show(v: View) {
@@ -338,24 +337,6 @@
 		focus = { kind: 'selected', id: editing };
 		marks = NO_MARKS;
 		commit('cancel edit', { before, after: view() });
-	}
-
-	/** A dragged band edge: the clip's new span, saved at once as one undo step. */
-	async function resize(id: number, inFrame: number, outFrame: number) {
-		const clip = data.clips.find((c) => c.id === id);
-		if (!clip) return;
-		const was = { inS: clip.inS, outS: clip.outS };
-		const span = { inS: frameStart(inFrame, fps), outS: frameStart(outFrame, fps) };
-		if (was.inS === span.inS && was.outS === span.outS) return;
-		if (!(await api('PATCH', `/api/clips/${id}`, span))) return;
-		await invalidateAll();
-		wrote(id);
-		const n = numberOf(id);
-		commit(`resize clip ${n}`, null, {
-			undo: () => call('PATCH', `/api/clips/${id}`, was),
-			redo: () => call('PATCH', `/api/clips/${id}`, span)
-		});
-		say(`Clip ${n} now ${formatTimecode(inFrame, fps)} to ${formatTimecode(outFrame, fps)}.`);
 	}
 
 	function deselect() {
@@ -507,7 +488,7 @@
 	function timelineDown(e: PointerEvent) {
 		if (focus.kind !== 'selected' || !(e.target instanceof Element)) return;
 		const strip = e.target.closest('.timeline');
-		if (!strip || e.target.closest('[data-clip], [data-edge], [data-handle]')) return;
+		if (!strip || e.target.closest('[data-clip]')) return;
 		const clip = data.clips.find((c) => c.id === selected);
 		const box = strip.getBoundingClientRect();
 		const frame = Math.floor(((e.clientX - box.left) / box.width) * player.frames);
@@ -654,23 +635,10 @@
 				{marks}
 				{bars}
 				{selected}
-				editing={editing !== null}
 				{flash}
 				onselect={(id) => {
 					const clip = data.clips.find((c) => c.id === id);
 					if (clip) loop(clip);
-				}}
-				onresize={resize}
-				onmark={(which, frame) => {
-					dragFrom ??= view();
-					marks = which === 'in' ? markIn(marks, frame) : markOut(marks, frame, fps);
-				}}
-				onmarkend={(which) => {
-					const before = dragFrom;
-					dragFrom = null;
-					if (before && (before.marks.in !== marks.in || before.marks.out !== marks.out)) {
-						commit(`move ${which}`, { before, after: view() });
-					}
 				}}
 			/>
 

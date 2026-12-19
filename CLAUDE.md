@@ -682,13 +682,12 @@ most one seek in flight, always to the newest target. Seeks go to the middle of 
 | Active in and out (marks) | `--mark` | Thin handles with I and O flags, above the bands. The range between them is hatched and outlined, never filled, so it reads over a band. |
 | Saved clips (bands) | `--clip` | Translucent over the strip's full height, with solid edges, a solid bar along the bottom, and the clip's list number in a tab at the left end |
 
-- Bands are `pointer-events: none`, so a drag that starts over one still scrubs. Only the bottom
-  bar and the number tab (`[data-clip]`) select a clip. The hover tooltip comes from the
-  pointer's x against the bands, which adds no listeners.
-- The selected band has a grip just outside each edge (`[data-edge]`). Dragging one redraws the
-  band, scrubs to the edge, and calls `onresize` with the new span when it ends. Only the selected
-  band has grips, so a scrub that starts near another band never moves it. The grips hide while
-  E edits the clip.
+- The pointer only scrubs and selects. Bands are `pointer-events: none`, so a drag that starts over
+  one still scrubs. Only the bottom bar and the number tab (`[data-clip]`) select a clip. The hover
+  tooltip comes from the pointer's x against the bands, which adds no listeners.
+- Bands and the I and O handles are display only. A drag that starts on a handle scrubs the
+  playhead. Marks are set with I, O, [ and ], and a clip's span changes only through E and Update
+  clip. Liam asked on 2026-12-19 to remove the band edge grips and the handle drags.
 - A 5 s clip on a 22-minute file is about 4 px wide. The number tab shows when the next band
   starts at least a tab away. The I and O flags turn outward when the range is narrower than both.
 - The status line in the clip panel describes the tag step, the edit, the marks, or the selected
@@ -703,12 +702,11 @@ panel lists only the open video's clips.
 - Selecting a clip on its row, its ▶, its band, or by `?clip=` plays it in a loop (`loop`, which
   calls `Player.loopRange`). The wrap seeks back in time for the out frame never to show (see The
   editor and frame math). K pauses the loop and plays it again from the current frame. A playhead drag
-  stays inside the clip (`Player.scrubTo` clamps), and a band edge drag does not
-  (`Player.scrubEdge`). One effect stops the loop and pauses, leaving the playhead where it is, once
-  the clip is no longer the selected one: Esc, Enter, Done · Esc, a timeline click outside its band,
-  another clip, E, a new clip saved, or a delete. The same effect moves the loop's ends when
-  the clip is resized. J and L shuttle out of the loop and keep the clip selected.
-- A clip you save becomes the selected clip, without a loop. I, O, and mark drags always mark a new
+  stays inside the clip (`Player.scrubTo` clamps). One effect stops the loop and pauses, leaving the
+  playhead where it is, once the clip is no longer the selected one: Esc, Enter, Done · Esc, a
+  timeline click outside its band, another clip, E, a new clip saved, or a delete. The same effect
+  moves the loop's ends when the clip is resized. J and L shuttle out of the loop and keep the clip selected.
+- A clip you save becomes the selected clip, without a loop. I and O always mark a new
   clip, and Enter saves a new clip. Liam asked for this on 2026-12-12, after I and O on a selected
   clip changed that clip.
 - Enter, in order: with the marks a range it saves (a new clip, or the edited clip's span); else
@@ -1054,8 +1052,7 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
 
 - `commit(label, views, server)` records an action. `views` is the editor state (`marks` and
   `focus`) before and after it. `server` holds the requests that reverse and
-  replay its writes. Mark changes carry only views, and tag changes carry only requests. A handle
-  drag records one entry when it ends.
+  replay its writes. Mark changes carry only views, and tag changes carry only requests.
 - Every editor action that writes to the server must call `commit`. Otherwise undo skips it, and
   older entries can fail against rows they don't expect.
 - Restores keep ids, because entries refer to clips, tags, and players by id. `POST /api/clips`
@@ -1063,9 +1060,9 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
   `POST /api/clips/<id>/tags` takes `actionId` and an optional `id`, `points`, and `playerId`.
   `POST /api/players` takes an optional `id`. A taken id is a 409.
 - A completed tag is one entry. A player added in the name field and the tag they complete are one
-  entry, and undo deletes the tag, then the player (`DELETE /api/players/<id>`). A band drag is
-  one entry. Cmd+Z in an empty name field cancels the pending tag and leaves the history alone.
-  With text in the field, Cmd+Z is the browser's own undo of the typing.
+  entry, and undo deletes the tag, then the player (`DELETE /api/players/<id>`). Cmd+Z in an empty name
+  field cancels the pending tag and leaves the history alone. With text in the field, Cmd+Z is the
+  browser's own undo of the typing.
 - Steps run one at a time. A failed step clears the history and says why in the status line.
 - Undoing a delete restores the clip, its note, its crop, and its tags, but not its `exports` row.
 - A crop change is one entry, with the `PATCH` requests that set the clip's crop back and forward. A

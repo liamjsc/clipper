@@ -109,11 +109,6 @@ export class Player {
 		this.#moveTo(loop ? Math.max(loop.from, Math.min(loop.to - 1, frame)) : frame);
 	}
 
-	/** Shows the frame at a dragged band edge, which may be outside the loop. */
-	scrubEdge(frame: number): void {
-		this.#moveTo(frame);
-	}
-
 	endScrub(): void {
 		this.scrubbing = false;
 		this.#target = this.frame;
