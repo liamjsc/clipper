@@ -230,6 +230,13 @@ identical, with no broken references.
 a copy of Liam's library it kept 99 clips, 133 tags, 9 reels, and 134 reel line rows identical, with
 no broken references.
 
+`drizzle/0013_old_titles.sql` is a hand-written `UPDATE`, with a snapshot that is 0012's under a new
+id. 0007 gave every reel `title_s` 2, so the preview showed a title on reels whose files have none:
+those rendered after `d7f9b3f` dropped title cards (2026-12-12 18:39:44 UTC) and before 20:00 UTC,
+when the publish job's titles had shipped. It sets their `title_s` to 0. Liam's reel 1, from
+12:07 UTC, opens with the old title card and keeps 2. On a copy of Liam's library it changed reels 2
+and 4 from 2 to 0 and kept every other row identical, with no broken references.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
