@@ -2,7 +2,7 @@
 	import type { SpriteIndex } from '$lib/ffmpeg';
 
 	/** What the strip shows of a line's clip. */
-	export type StripClip = { id: number; name: string; sourceId: number; sprite: SpriteIndex | null; sourceFps: number; sourceDurationS: number };
+	export type StripClip = { id: number; name: string; sourceId: number; sprite: SpriteIndex | null; sourceFps: number; sourceDurationS: number; offline: boolean };
 </script>
 
 <script lang="ts">
@@ -166,6 +166,7 @@
 					</span>
 				</span>
 				{#if line.crop}<span class="zoom mono" title="Zoomed in" data-zoom>{cropBadge(line.crop)}</span>{/if}
+				{#if clip?.offline && draft.editable}<span class="offline" title="The original isn’t on this disk, so the reel can’t render" data-offline>offline</span>{/if}
 				{#if draft.count === 1 && draft.selected === line.clipId && draft.editable}
 					<span class="edge in" data-edge="in" title="Drag to move the start"></span>
 					<span class="edge out" data-edge="out" title="Drag to move the end"></span>
@@ -214,6 +215,7 @@
 	.text { display: grid; min-width: 0; gap: 2px; }
 	.name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.len { font-size: 11px; color: var(--ink-faint); }
+	.offline { position: absolute; bottom: 7px; right: 5px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--sunk); color: var(--ink-soft); font-size: 10px; font-weight: 600; line-height: 13px; pointer-events: none; }
 	.zoom { position: absolute; top: 7px; right: 5px; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 14px; pointer-events: none; }
 	.edge { position: absolute; top: -2px; bottom: -2px; width: 8px; border-radius: 3px; background: var(--clip); cursor: ew-resize; }
 	.edge.in { left: -3px; }

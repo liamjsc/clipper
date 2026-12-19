@@ -286,6 +286,24 @@ export function reelDates(dates: readonly string[]): string {
 	return `${head} ${days.length === 2 ? 'and' : 'to'} ${tail}`;
 }
 
+/**
+ * The files a reel's lines cut from that are not on this disk, each once, in line order. A reel
+ * renders from the originals, so it can't render while any of these is gone.
+ */
+export function offlineFiles(lines: readonly { clipId: number }[], clips: ReadonlyMap<number, { fileName: string; offline: boolean }>): string[] {
+	const files = lines.flatMap((l) => {
+		const clip = clips.get(l.clipId);
+		return clip?.offline ? [clip.fileName] : [];
+	});
+	return [...new Set(files)];
+}
+
+/** Why a reel can't render: "2 files are not on this disk: GX010097.mp4, GX010098.mp4. Put them back anywhere under raw/ to render." */
+export function offlineNote(files: readonly string[]): string {
+	const one = files.length === 1;
+	return `${one ? '1 file is' : `${files.length} files are`} not on this disk: ${files.join(', ')}. Put ${one ? 'it' : 'them'} back anywhere under raw/ to render.`;
+}
+
 /** A copy's name: "<name> 2", or the next number no reel has. */
 export function copyName(name: string, taken: readonly string[]): string {
 	const names = new Set(taken);

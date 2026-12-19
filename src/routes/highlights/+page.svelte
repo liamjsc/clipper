@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { beforeNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
@@ -17,6 +18,8 @@
 	import {
 		DEFAULT_SPEC,
 		fillSummary,
+		offlineFiles,
+		offlineNote,
 		ORIGINAL_UNDER_MUSIC,
 		PAD_MAX_S,
 		PAD_STEP_S,
@@ -124,6 +127,8 @@
 	const titleOf = (r: { name: string; filter: ReelFilter }) => r.name || reelName(r.filter, known);
 
 	const clipsById = $derived(new Map(data.clips.map((c) => [c.id, c])));
+	/** The files the lines cut from that are not on this disk. The reel can't render until they are back. */
+	const offline = $derived(draft ? offlineFiles(draft.lines, clipsById) : []);
 	const playback = new ReelPlayback();
 	const titleS = $derived(opened ? spec.titleS : 0);
 	const playLines = $derived(
@@ -904,12 +909,24 @@
 				<input class="field" bind:value={name} placeholder={defaultName} aria-label="Name" title="The reel’s opening title, file name, and YouTube title" disabled={!editable} />
 			</label>
 			{#if !opened || draft?.editable}
-				<button class="btn primary" disabled={sending || !opened || !draft?.lines.length} onclick={render} data-render>Render</button>
+				<button
+					class="btn primary"
+					disabled={sending || !opened || !draft?.lines.length || offline.length > 0}
+					title={offline.length ? offlineNote(offline) : undefined}
+					onclick={render}
+					data-render>Render</button
+				>
 			{:else}
 				<button class="btn primary" onclick={() => opened && editCopy(opened.id)} data-edit-copy>Edit a copy</button>
 			{/if}
 			{#if opened}<button class="btn" onclick={startNew} data-new>New reel</button>{/if}
 		</div>
+		{#if offline.length && draft?.editable}
+			<form class="offline" method="POST" action="/?/rescan" use:enhance data-offline-note>
+				<span>{offlineNote(offline)}</span>
+				<button class="btn small">Rescan</button>
+			</form>
+		{/if}
 		{#if error}<p class="err">{error}</p>{/if}
 
 		{#if live && live.status !== 'draft'}
@@ -1132,6 +1149,7 @@
 	.name-field .field { flex: 1; height: 34px; }
 	.go .btn { height: 34px; padding: 0 18px; }
 	.err { color: var(--danger); font-size: 13px; }
+	.offline { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-soft); }
 
 	.out { display: grid; gap: 8px; }
 	.stage { font-size: 13px; }

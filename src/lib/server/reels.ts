@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Size } from '../crop.ts';
-import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type Padding, type ReelCandidate, type ReelSpec } from '../reels.ts';
+import { copyName, offlineFiles, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type Padding, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
 import type { FlowTag } from '../tagflow.svelte.ts';
 import { clipLine, repadLines, type Line, type LineSource } from '../timeline.ts';
@@ -41,7 +41,7 @@ export async function reelCandidates() {
 		s.videos
 			.flatMap((v) => v.clips.map((c) => ({ v, c })))
 			.map(
-				({ v, c }, order): ReelCandidate & { fileName: string; sourceSize: Size; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
+				({ v, c }, order): ReelCandidate & { fileName: string; offline: boolean; sourceSize: Size; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
 					id: c.id,
 					sessionId: s.id,
 					sessionDate: s.date,
@@ -52,6 +52,7 @@ export async function reelCandidates() {
 					sourceFps: v.fps,
 					sourceSize: { width: v.width, height: v.height },
 					fileName: v.fileName,
+					offline: v.state === 'offline',
 					sprite: v.sprite,
 					inS: c.inS,
 					outS: c.outS,
@@ -187,6 +188,18 @@ export function lineSources(clipIds: readonly number[]): Map<number, LineSource>
 export function updateDraft(reelId: number, name: string, spec: ReelSpec): void {
 	const { audio, titleS, musicPath, musicGain, originalGain } = specColumns(spec);
 	db().update(reels).set({ name: name.trim(), audio, titleS, musicPath, musicGain, originalGain }).where(eq(reels.id, reelId)).run();
+}
+
+/** The files a reel's lines cut from that are not on this disk (`offlineFiles`). */
+export function offlineFilesOf(reel: OpenReel): string[] {
+	if (reel.lines.length === 0) return [];
+	const rows = db()
+		.select({ clipId: clips.id, fileName: sources.fileName, missing: sources.missing })
+		.from(clips)
+		.innerJoin(sources, eq(sources.id, clips.sourceId))
+		.where(inArray(clips.id, reel.lines.map((l) => l.clipId)))
+		.all();
+	return offlineFiles(reel.lines, new Map(rows.map((r) => [r.clipId, { fileName: r.fileName, offline: r.missing === 'gone' }])));
 }
 
 /** Queues a draft's render. Its lines are the snapshot it renders, and an empty name becomes the default from its filter. */

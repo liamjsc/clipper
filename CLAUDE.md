@@ -369,7 +369,7 @@ out of a refill.
 | `PUT /api/reels/<id>/lines` | Replaces a draft's lines with the list in the body (`parseLines`, which reads each crop with `parseCrop`). A line whose clip is gone is dropped and counted in the reply. |
 | `POST /api/reels/<id>/fill` | Fills a draft's lines again from `{ filter, order, padBeforeS, padAfterS }` and keeps those as its fill |
 | `PUT /api/reels/<id>/padding` | Saves a draft's `{ padBeforeS, padAfterS }` (`parsePadding`) and pads every line again from its clip in the same transaction (`repadDraft`, `repadLines`), replacing hand trims. Each line keeps its place and crop. Returns the reel with its lines. |
-| `POST /api/reels/<id>/render` | Queues a draft that has lines |
+| `POST /api/reels/<id>/render` | Queues a draft that has lines, and refuses one with a line whose video is offline (`offlineNote`) |
 | `POST /api/reels/<id>/copy` | A new draft with a queued or rendered reel's lines, fill, and options, named by `copyName`: "<name> 2", or the next free number |
 | `DELETE /api/reels/<id>` | Deletes a reel and its file, or discards a draft |
 | `GET /api/reels/preview` | What a spec would fill: its lines, the clips left out, the length, and the default name |
@@ -514,6 +514,12 @@ block's edges, through `trimLine`, with the player showing the frame under the h
 or `scrub`. A click selects a line and seeks there. The selected line's panel, `LinePanel.svelte`,
 has its ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves, Reset to clip,
 Remove, Open video, and its clip's tags.
+
+**Offline lines.** A render cuts from the originals, so a draft with a line whose video is offline
+(see The Videos page) can't render. Its block shows an "offline" badge, Render is off, and a note
+under it lists the files to put back, each once in line order (`offlineFiles`, `offlineNote` in
+`src/lib/reels.ts`), beside a Rescan button that posts `/?/rescan`. The player still plays the
+proxies. A reel that has rendered plays its own file, so its timeline shows no badge.
 
 **Selection.** `DraftLines.selection` is a `Selection`, which holds the selected clip ids and the
 anchor a Shift+click ranges from. A click selects one line, Shift+click the run from the anchor in

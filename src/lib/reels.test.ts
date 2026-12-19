@@ -6,6 +6,8 @@ import {
 	copyName,
 	fillSummary,
 	matchClips,
+	offlineFiles,
+	offlineNote,
 	orderClips,
 	padSpan,
 	parseReelSpec,
@@ -369,5 +371,25 @@ describe('fillSummary', () => {
 	it('counts many players, and says All clips with nothing picked', () => {
 		expect(fillSummary({ ...ALL_CLIPS, playerIds: [7, 8, 9, 10] }, known, 30)).toBe('4 players · 30 clips');
 		expect(fillSummary(ALL_CLIPS, known, 0)).toBe('All clips · 0 clips');
+	});
+});
+
+describe('offlineFiles', () => {
+	const clips = new Map([
+		[1, { fileName: 'GX010097.mp4', offline: true }],
+		[2, { fileName: 'GX010098.mp4', offline: true }],
+		[3, { fileName: 'GX010099.mp4', offline: false }],
+		[4, { fileName: 'GX010097.mp4', offline: true }]
+	]);
+
+	it('lists each offline file once, in line order, and says how many', () => {
+		const files = offlineFiles([{ clipId: 2 }, { clipId: 3 }, { clipId: 1 }, { clipId: 4 }], clips);
+		expect(files).toEqual(['GX010098.mp4', 'GX010097.mp4']);
+		expect(offlineNote(files)).toBe('2 files are not on this disk: GX010098.mp4, GX010097.mp4. Put them back anywhere under raw/ to render.');
+		expect(offlineNote(['GX010097.mp4'])).toBe('1 file is not on this disk: GX010097.mp4. Put it back anywhere under raw/ to render.');
+	});
+
+	it('lists nothing when every line’s file is on this disk, or its clip is gone', () => {
+		expect(offlineFiles([{ clipId: 3 }, { clipId: 99 }], clips)).toEqual([]);
 	});
 });
