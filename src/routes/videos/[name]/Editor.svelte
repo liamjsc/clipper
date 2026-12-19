@@ -20,6 +20,7 @@
 	import { transportLabel } from '$lib/transport';
 	import { emptyHistory, record, redo, undo, type History } from '$lib/undo';
 	import { deleteVideo } from '$lib/videos';
+	import type { ZoomPreset } from '$lib/zoomDefaults';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -92,6 +93,8 @@
 		}));
 	});
 	const chapterOf = (sourceId: number) => data.sources.find((s) => s.id === sourceId);
+	/** The rects the presets snap to for the selected clip's video. */
+	const focusedDefaults = $derived(focused ? (chapterOf(focused.sourceId)?.zoomDefaults ?? null) : null);
 	const clipUrl = (clip: ClipRow) => videoUrl(chapterOf(clip.sourceId)!.fileName, clip.id);
 	const numberOf = (id: number) => numbers.get(id) ?? 0;
 
@@ -427,6 +430,15 @@
 		if (shownCrop?.clipId === clip.id && shownCrop.crop === next) shownCrop = null;
 	}
 
+	/** Saves or clears a preset's rect for the selected clip's video. It belongs to the video, not the clip, so it is not a step in the history. */
+	async function saveZoomDefault(zoom: ZoomPreset, rect: Rect | null) {
+		const clip = focused;
+		if (!clip || !(await api('PUT', `/api/videos/${clip.sourceId}/zoom-defaults`, { zoom, rect }))) return;
+		await invalidateAll();
+		wrote(null);
+		say(rect ? `Saved as this video’s ${zoom}×. ${zoom}× puts any clip in it there.` : `Cleared this video’s ${zoom}×.`);
+	}
+
 	/** The crop before a drag or a burst of scrolls on the overlay began, so the gesture saves once, as one undo step. */
 	let gestureFrom: Crop | null = null;
 	function frameEnd(end: CropEnd, rect: Rect, live: boolean) {
@@ -734,6 +746,8 @@
 				<FramingControls
 					crop={focusedCrop}
 					{source}
+					defaults={focusedDefaults}
+					onsave={(zoom, rect) => void saveZoomDefault(zoom, rect)}
 					editing={framing.kind === 'frame' ? framing.end : null}
 					onedit={frameAt}
 					onset={(label, next) => void setCrop(label, next, focusedCrop)}

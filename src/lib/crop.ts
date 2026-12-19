@@ -75,7 +75,7 @@ export function resizeRect(r: Rect, corner: Corner, px: number, py: number): Rec
 	return fitRect(1 / w, x + w / 2, y + w / 2);
 }
 
-const sameRect = (a: Rect | null, b: Rect | null) => a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+export const sameRect = (a: Rect | null, b: Rect | null) => a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 
 /** True when two framings show the same thing: both full frame, or the same rects. */
 export function sameCrop(a: Crop | null, b: Crop | null): boolean {

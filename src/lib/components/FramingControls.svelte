@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { cropLabel, cropSummary, fitRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
+	import { cropLabel, cropSummary, fitRect, sameRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
 	import { framingClipboard } from '$lib/framing.svelte';
+	import { presetOf, ZOOM_PRESETS, zoomDefault, type ZoomDefaults, type ZoomPreset } from '$lib/zoomDefaults';
 
 	/**
 	 * A line's or a clip's framing: Full frame or Zoom, Hold or Move, which end the stage frames,
@@ -8,11 +9,14 @@
 	 * one undo step. `onedit` picks the end the stage frames (null shows the result), and the page
 	 * seeks its player there. With several lines selected it offers Paste framing alone. `collapsible`
 	 * folds it to one row, the framing in a few words with Zoom and the presets, until it is opened or
-	 * while an end is framed.
+	 * while an end is framed. A preset the video has a rect saved for snaps to it, and Set as this
+	 * video's N× saves the framed rect through `onsave`.
 	 */
 	let {
 		crop,
 		source,
+		defaults,
+		onsave,
 		editing,
 		onedit,
 		onset,
@@ -26,6 +30,10 @@
 	}: {
 		crop: Crop | null;
 		source: Size;
+		/** The video's saved rect for each preset. */
+		defaults: ZoomDefaults | null;
+		/** Saves the framed rect as the video's rect for a preset, or clears the preset with null. */
+		onsave: (zoom: ZoomPreset, rect: Rect | null) => void;
 		editing: CropEnd | null;
 		onedit: (end: CropEnd | null) => void;
 		onset: (label: string, crop: Crop | null) => void;
@@ -54,12 +62,13 @@
 		if (!open && editing) onedit(null);
 	}
 
-	const PRESETS = [1.5, 2, 3];
-
 	/** The end the presets and the readout are about: the one being framed, or the start. */
 	const end = $derived<CropEnd>(editing === 'end' && crop?.end ? 'end' : 'start');
 	const rect = $derived(crop ? (end === 'end' && crop.end ? crop.end : crop.start) : null);
 	const readout = $derived(rect ? zoomReadout(rect, source) : null);
+	/** The preset the framed rect is at, which Set saves it under, and the video's rect for that preset. */
+	const level = $derived(rect ? presetOf(rect) : null);
+	const levelSaved = $derived(level ? zoomDefault(defaults, level) : null);
 
 	function set(label: string, next: Crop | null, edit: CropEnd | null) {
 		onset(label, next);
@@ -71,8 +80,11 @@
 		set(label, crop ? { ...crop, [end]: r } : { start: r, end: null }, editing);
 	}
 
-	/** Frames the start of the framing, zooming a full-frame one in first. */
-	const zoom = () => (crop ? onedit('start') : set('zoom in', { start: fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'));
+	/** A preset's rect: the video's saved one, else the framed rect at that zoom around its center, else centered. */
+	const presetRect = (z: ZoomPreset) => zoomDefault(defaults, z) ?? (rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5));
+
+	/** Frames the start of the framing, zooming a full-frame one in first, to the video's 1.5× when it has one. */
+	const zoom = () => (crop ? onedit('start') : set('zoom in', { start: zoomDefault(defaults, ZOOM_START) ?? fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'));
 
 	function paste(next: Crop | null) {
 		if (onpaste) onpaste(next);
@@ -85,8 +97,17 @@
 </script>
 
 {#snippet presets()}
-	{#each PRESETS as z (z)}
-		<button class="btn small" onmousedown={keep} onclick={() => apply(`zoom to ${z}×`, rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5))} data-preset={z}>{z}×</button>
+	{#each ZOOM_PRESETS as z (z)}
+		{@const saved = zoomDefault(defaults, z) !== null}
+		<button
+			class="btn small"
+			class:saved
+			title={saved ? `${z}× · saved for this video` : undefined}
+			onmousedown={keep}
+			onclick={() => apply(`zoom to ${z}×`, presetRect(z))}
+			data-preset={z}
+			data-saved={saved || undefined}>{z}×</button
+		>
 	{/each}
 {/snippet}
 
@@ -153,6 +174,20 @@
 					{crop.end ? `${end === 'end' ? 'End' : 'Start'} ` : ''}{readout.text}{readout.soft ? ' · soft' : ''}
 				</p>
 			{/if}
+			{#if level && rect}
+				<div class="row" data-zoom-default={level}>
+					{#if levelSaved && sameRect(levelSaved, rect)}
+						<span class="soft" data-default-saved>Saved as this video’s {level}×</span>
+					{:else}
+						<button class="btn small" onmousedown={keep} onclick={() => onsave(level, rect)} data-set-default>Set as this video’s {level}×</button>
+					{/if}
+					{#if levelSaved}
+						<button class="btn small quiet" title="The {level}× preset keeps the framing’s center again" onmousedown={keep} onclick={() => onsave(level, null)} data-clear-default
+							>Clear</button
+						>
+					{/if}
+				</div>
+			{/if}
 		{/if}
 		<div class="row">
 			<button class="btn small" onmousedown={keep} onclick={copy} data-copy-framing>Copy framing</button>
@@ -191,6 +226,11 @@
 	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
 	.seg button:hover { color: var(--ink); }
 	.seg button.on { background: var(--raised); color: var(--ink); }
+	/* A preset the video has a rect saved for. The dot sits in the corner, so the button keeps its size. */
+	.btn.saved { position: relative; }
+	.btn.saved::after { content: ''; position: absolute; top: 2px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--ok); }
+	.btn.quiet { border-color: transparent; background: none; color: var(--ink-soft); }
+	.btn.quiet:hover { color: var(--ink); }
 	.readout { color: var(--ink-soft); }
 	.readout.soft { color: var(--accent); }
 	.hint { line-height: 1.45; }

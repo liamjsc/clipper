@@ -39,6 +39,7 @@
 	import { clipLine, lineAt, reelTimeOf, sameLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 	import { songStatus, type SongJob } from '$lib/ytdlp';
+	import type { ZoomPreset } from '$lib/zoomDefaults';
 
 	let { data } = $props();
 
@@ -526,6 +527,20 @@
 	});
 
 	const zoomBy = (steps: number) => framing?.onchange(zoomRect(framing.rect, zoomStep(framing.rect) + steps * ZOOM_STEP), false);
+
+	/** Saves or clears a preset's rect for the selected line's video. It belongs to the video, not the line, so it is not a step in the history. */
+	async function saveZoomDefault(zoom: ZoomPreset, rect: Rect | null) {
+		const clip = selectedClip;
+		if (!clip) return;
+		try {
+			await call('PUT', `/api/videos/${clip.sourceId}/zoom-defaults`, { zoom, rect });
+			await invalidateAll();
+			lineNote = { text: rect ? `Saved as ${clip.fileName}’s ${zoom}×. ${zoom}× puts any line from it there.` : `Cleared ${clip.fileName}’s ${zoom}×.`, tone: 'info' };
+		} catch (e) {
+			lineNote = { text: `Not saved: ${failure(e)}`, tone: 'error' };
+		}
+	}
+
 	const cropOf = (clipId: number) => draft?.lines.find((l) => l.clipId === clipId)?.crop ?? null;
 
 	const tagFlow = new TagFlow({
@@ -761,6 +776,8 @@
 						crop={selectedLine.crop}
 						heading="{draft.index + 1} · {selectedClip.name}"
 						source={selectedClip.sourceSize}
+						defaults={selectedClip.zoomDefaults}
+						onsave={(zoom, rect) => void saveZoomDefault(zoom, rect)}
 						editable={draft.editable}
 						{editing}
 						onedit={editEnd}
