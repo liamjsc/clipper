@@ -24,6 +24,7 @@
 		reelName,
 		reelSpecOf,
 		TITLE_LENGTHS,
+		type Padding,
 		type ReelFilter,
 		type ReelSpec
 	} from '$lib/reels';
@@ -225,6 +226,53 @@
 	}
 
 	const step = (s: number, by: number) => Math.min(PAD_MAX_S, Math.max(0, Math.round((s + by) / PAD_STEP_S) * PAD_STEP_S));
+	const padHelp = $derived(
+		`Room before and after each clip, for the cut and the music.${ownPadding.length ? ` Actions with their own padding (${ownPadding.join(', ')}) keep it.` : ''}`
+	);
+
+	/** The lines the last padding change made. Its note shows while the timeline still holds them. */
+	let repadded = $state.raw<Line[] | null>(null);
+	let padding = Promise.resolve();
+
+	/**
+	 * Steps one side of the open draft's padding and pads every line again on the server, as one undo
+	 * step. Hand trims are replaced. Steps run one at a time, each from the lines the last one left.
+	 */
+	function pad(key: 'padBeforeS' | 'padAfterS', by: number) {
+		const reel = opened;
+		const lines = draft;
+		if (!reel || !lines?.editable) return;
+		const was: Padding = { padBeforeS: spec.padBeforeS, padAfterS: spec.padAfterS };
+		const next: Padding = { ...was, [key]: step(was[key], by) };
+		if (next[key] === was[key]) return;
+		const show = (p: Padding) => {
+			spec.padBeforeS = p.padBeforeS;
+			spec.padAfterS = p.padAfterS;
+		};
+		const put = async (p: Padding) => {
+			const saved: OpenReel = await call('PUT', `/api/reels/${reel.id}/padding`, p);
+			if (opened?.id === saved.id) opened = saved;
+			return saved;
+		};
+		const undoable = (p: Padding) => async () => {
+			await put(p);
+			show(p);
+		};
+		show(next);
+		padding = padding.then(async () => {
+			try {
+				await lines.flush();
+				const before = lines.lines;
+				const saved = await put(next);
+				lines.commit('change the padding', before, saved.lines, { undo: undoable(was), redo: undoable(next) });
+				repadded = lines.lines;
+			} catch (e) {
+				show(was);
+				error = failure(e);
+			}
+		});
+	}
+
 	const titleAt = (by: number) => TITLE_LENGTHS[TITLE_LENGTHS.indexOf(spec.titleS as (typeof TITLE_LENGTHS)[number]) + by];
 
 	/** The render options and name, which a draft saves 300 ms after they change. */
@@ -635,23 +683,6 @@
 						{#each REEL_ORDERS as o (o)}<button class:on={spec.order === o} onclick={() => (spec.order = o)}>{ORDER_LABELS[o]}</button>{/each}
 					</div>
 				</div>
-				<div class="opt">
-					<span class="label">Padding</span>
-					<div class="steppers">
-						{#each PADS as [key, label] (key)}
-							<span class="stepper" data-pad={key}>
-								<span class="faint">{label}</span>
-								<button aria-label="{label} less" disabled={spec[key] <= 0} onclick={() => (spec[key] = step(spec[key], -PAD_STEP_S))}>−</button>
-								<b class="mono">{spec[key].toFixed(1)} s</b>
-								<button aria-label="{label} more" disabled={spec[key] >= PAD_MAX_S} onclick={() => (spec[key] = step(spec[key], PAD_STEP_S))}>+</button>
-							</span>
-						{/each}
-					</div>
-					<p class="help faint">
-						Room before and after each clip, for the cut and the music.
-						{#if ownPadding.length}Actions with their own padding ({ownPadding.join(', ')}) keep it.{/if}
-					</p>
-				</div>
 				<span class="spacer"></span>
 				<div class="go-fill">
 					<p class="total" data-total>
@@ -707,7 +738,19 @@
 			<h2>Timeline</h2>
 			{#if draft}
 				<span class="mono faint" data-length>{count(draft.lines.length, 'line')} · {formatLength(timelineDuration(draft.lines, titleS))}</span>
+				<div class="pad" role="group" aria-label="Padding" title={padHelp} data-padding>
+					<span class="label">Padding</span>
+					{#each PADS as [key, label] (key)}
+						<span class="stepper" data-pad={key}>
+							<span class="faint">{label}</span>
+							<button aria-label="{label} less" disabled={!draft.editable || spec[key] <= 0} onclick={() => pad(key, -PAD_STEP_S)}>−</button>
+							<b class="mono">{spec[key].toFixed(1)} s</b>
+							<button aria-label="{label} more" disabled={!draft.editable || spec[key] >= PAD_MAX_S} onclick={() => pad(key, PAD_STEP_S)}>+</button>
+						</span>
+					{/each}
+				</div>
 				{#if draft.saving || savingOptions}<span class="saving" data-saving title="Saving the draft">● Saving</span>{/if}
+				{#if repadded && draft.lines === repadded}<span class="faint pad-note" data-pad-note>Padding applied to all lines; hand trims were replaced. Cmd+Z undoes.</span>{/if}
 				{#if !draft.editable}<span class="faint">Rendered, so it no longer changes</span>{/if}
 			{/if}
 		</div>
@@ -1006,7 +1049,9 @@
 	.side { display: grid; gap: 8px; align-content: start; }
 	.side-hint { font-size: 12px; line-height: 1.45; }
 	.timeline { display: grid; gap: 8px; min-width: 0; }
-	.tl-head { display: flex; align-items: baseline; gap: 12px; }
+	.tl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+	.pad { display: inline-flex; align-items: center; gap: 12px; margin-left: 8px; }
+	.pad-note { font-size: 12px; }
 	.tl-head h2 { margin: 0; }
 	.saving { font-size: 12px; color: var(--accent); }
 	.lost { font-size: 13px; color: var(--accent); }
@@ -1022,7 +1067,6 @@
 	.seg button:hover { color: var(--ink); }
 	.seg button.on { background: var(--raised); color: var(--ink); }
 	fieldset:disabled .seg button:not(.on) { opacity: 0.4; cursor: default; }
-	.steppers { display: flex; gap: 16px; }
 	.stepper { display: inline-flex; align-items: center; gap: 6px; height: 30px; font-size: 12px; }
 	.stepper button {
 		width: 24px;

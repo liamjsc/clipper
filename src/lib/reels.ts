@@ -321,6 +321,22 @@ function idList(v: unknown, what: string): Parsed<number[]> {
 	return [...new Set(v as number[])];
 }
 
+const num = (v: unknown, fallback: number) => (v === undefined || v === null || v === '' ? fallback : Number(v));
+
+/** Room before and after each clip, in seconds. */
+export type Padding = { padBeforeS: number; padAfterS: number };
+
+/** Reads a reel's padding from a request: each side 0 to PAD_MAX_S seconds, and a side left out keeps `current`'s. */
+export function parsePadding(input: unknown, current: Padding): Parsed<Padding> {
+	const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+	const padBeforeS = num(o.padBeforeS, current.padBeforeS);
+	const padAfterS = num(o.padAfterS, current.padAfterS);
+	for (const p of [padBeforeS, padAfterS]) {
+		if (!(p >= 0 && p <= PAD_MAX_S)) return { error: `Padding is 0 to ${PAD_MAX_S} seconds` };
+	}
+	return { padBeforeS, padAfterS };
+}
+
 /** Reads a reel's filter and settings from a request body. Missing fields take the defaults. */
 export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
@@ -332,12 +348,8 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	const keys = f.actionKeys ?? [];
 	if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string' && k.length === 1)) return { error: 'actionKeys must be a list of letters' };
 
-	const num = (v: unknown, fallback: number) => (v === undefined || v === null || v === '' ? fallback : Number(v));
-	const padBeforeS = num(o.padBeforeS, DEFAULT_SPEC.padBeforeS);
-	const padAfterS = num(o.padAfterS, DEFAULT_SPEC.padAfterS);
-	for (const p of [padBeforeS, padAfterS]) {
-		if (!(p >= 0 && p <= PAD_MAX_S)) return { error: `Padding is 0 to ${PAD_MAX_S} seconds` };
-	}
+	const padding = parsePadding(o, DEFAULT_SPEC);
+	if ('error' in padding) return padding;
 	const order = o.order ?? DEFAULT_SPEC.order;
 	if (!REEL_ORDERS.includes(order as ReelOrder)) return { error: `Order is ${REEL_ORDERS.join(', ')}` };
 	const audio = o.audio ?? DEFAULT_SPEC.audio;
@@ -358,8 +370,7 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 			actionKeys: [...new Set((keys as string[]).map((k) => k.toLowerCase()))],
 			excludeClipIds: excludeClipIds as number[]
 		},
-		padBeforeS,
-		padAfterS,
+		...padding,
 		order: order as ReelOrder,
 		audio: audio as ReelAudio,
 		titleS,

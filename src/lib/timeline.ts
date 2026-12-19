@@ -1,5 +1,5 @@
 import { parseCrop, sameCrop, type Crop } from './crop.ts';
-import { partFrames, REEL_FPS, reelDuration, titleFrames, type ReelLine } from './reels.ts';
+import { paddedSpan, partFrames, REEL_FPS, reelDuration, titleFrames, type Padding, type ReelCandidate, type ReelLine } from './reels.ts';
 import { frameStart, toFrame } from './timecode.ts';
 
 /** A span of a source file, in seconds: what the reel clock needs of a line. */
@@ -18,6 +18,18 @@ export type Line = Span & { clipId: number; crop: Crop | null };
  */
 export function clipLine(l: ReelLine): Line {
 	return { clipId: l.clip.id, inS: l.inS, outS: l.outS, crop: l.clip.crop };
+}
+
+/**
+ * The lines padded again: each line's span becomes its clip's span padded by `pad` (`paddedSpan`,
+ * so an action's own padding still wins), replacing any hand trim. Each line keeps its place and
+ * its framing. A line whose clip `clipOf` doesn't know stays as it is.
+ */
+export function repadLines(lines: readonly Line[], clipOf: (clipId: number) => ReelCandidate | undefined, pad: Padding): Line[] {
+	return lines.map((l) => {
+		const clip = clipOf(l.clipId);
+		return clip ? { ...l, ...paddedSpan(clip, pad) } : l;
+	});
 }
 
 /** True when two lines cut the same span of the same clip, framed the same way. */

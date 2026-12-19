@@ -1,10 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Size } from '../crop.ts';
-import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
+import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type Padding, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
 import type { FlowTag } from '../tagflow.svelte.ts';
-import { clipLine, type Line, type LineSource } from '../timeline.ts';
+import { clipLine, repadLines, type Line, type LineSource } from '../timeline.ts';
 import { actions, clips, db, gyms, players, reelClips, reels, sessions, sources, type Db } from './db/index.ts';
 import { running, uploadStates } from './jobs.ts';
 import { sessionOverview } from './queries.ts';
@@ -152,6 +152,15 @@ export async function fillDraft(reelId: number, spec: ReelSpec): Promise<void> {
 	db().transaction((tx) => {
 		tx.update(reels).set({ filter: spec.filter, order: spec.order, padBeforeS: spec.padBeforeS, padAfterS: spec.padAfterS }).where(eq(reels.id, reelId)).run();
 		writeLines(tx, reelId, lines);
+	});
+}
+
+/** Saves a draft's padding and pads every line again from its clip (`repadLines`), replacing hand trims. */
+export async function repadDraft(reelId: number, pad: Padding): Promise<void> {
+	const clipOf = new Map((await reelCandidates()).map((c) => [c.id, c]));
+	db().transaction((tx) => {
+		tx.update(reels).set(pad).where(eq(reels.id, reelId)).run();
+		writeLines(tx, reelId, repadLines(linesOf(reelId), (id) => clipOf.get(id), pad));
 	});
 }
 

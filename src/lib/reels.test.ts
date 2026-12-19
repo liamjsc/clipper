@@ -18,6 +18,7 @@ import {
 	reelSlug,
 	reelSpecOf,
 	DEFAULT_SPEC,
+	parsePadding,
 	type ReelCandidate,
 	type ReelTag
 } from './reels.ts';
@@ -257,6 +258,22 @@ describe('reelFileName', () => {
 	it('counts up past names in use', () => {
 		const used = new Set(['andrew-highlights-20261212.mp4', 'andrew-highlights-20261212-2.mp4']);
 		expect(reelFileName('Andrew highlights', new Date(2026, 11, 12), (f) => used.has(f))).toBe('andrew-highlights-20261212-3.mp4');
+	});
+});
+
+describe('parsePadding', () => {
+	const current = { padBeforeS: 1, padAfterS: 0.5 };
+
+	it('reads both sides, and keeps the current one for a side left out', () => {
+		expect(parsePadding({ padBeforeS: 2, padAfterS: '1.5' }, current)).toEqual({ padBeforeS: 2, padAfterS: 1.5 });
+		expect(parsePadding({ padAfterS: 0 }, current)).toEqual({ padBeforeS: 1, padAfterS: 0 });
+		expect(parsePadding(null, current)).toEqual(current);
+	});
+
+	it('refuses padding below 0, past the limit, or not a number', () => {
+		for (const bad of [{ padBeforeS: -0.5 }, { padAfterS: 10.5 }, { padBeforeS: 'lots' }]) {
+			expect(parsePadding(bad, current)).toEqual({ error: 'Padding is 0 to 10 seconds' });
+		}
 	});
 });
 

@@ -9,6 +9,7 @@ import {
 	parseLines,
 	reelTimeOf,
 	removeLine,
+	repadLines,
 	sameLine,
 	stripSegments,
 	timelineDuration,
@@ -96,6 +97,46 @@ describe('clipLine and sameLine', () => {
 		expect(sameLine(line, { ...line, crop: null })).toBe(false);
 		expect(sameLine(line, { ...line, outS: 14.517 })).toBe(false);
 		expect(sameLine(line, { ...line, clipId: 8 })).toBe(false);
+	});
+});
+
+describe('repadLines', () => {
+	const candidate = (id: number, inS: number, outS: number, padBeforeS: number | null, padAfterS: number | null): ReelCandidate => ({
+		id,
+		sessionId: 1,
+		sessionDate: '2026-07-09',
+		order: id,
+		name: `Clip ${id}`,
+		sourceId: 1,
+		sourceDurationS: 75,
+		sourceFps: 60,
+		inS,
+		outS,
+		crop: null,
+		tags: [{ playerId: null, playerName: null, actionKey: padBeforeS === null ? 's' : 'f', padBeforeS, padAfterS }]
+	});
+	const score = candidate(1, 10, 14, null, null);
+	const freeThrow = candidate(2, 30, 32, 0.5, 0.25);
+	const zoom = { start: { x: 0.5, y: 0, w: 0.5, h: 0.5 }, end: null };
+	const clipOf = (id: number) => [score, freeThrow].find((c) => c.id === id);
+	const trimmed: Line[] = [
+		{ clipId: 2, inS: 29.517, outS: 32.25, crop: null },
+		{ clipId: 1, inS: 9.5, outS: 14.5, crop: zoom },
+		{ clipId: 9, inS: 1, outS: 2, crop: null }
+	];
+
+	it('pads each clip again, replacing hand trims, with an action’s own padding still winning', () => {
+		expect(repadLines(trimmed, clipOf, { padBeforeS: 2, padAfterS: 1 })).toEqual([
+			{ clipId: 2, inS: 29.5, outS: 32.25, crop: null },
+			{ clipId: 1, inS: 8, outS: 15, crop: zoom },
+			{ clipId: 9, inS: 1, outS: 2, crop: null }
+		]);
+	});
+
+	it('keeps each line’s place and framing', () => {
+		const out = repadLines(trimmed, clipOf, { padBeforeS: 0, padAfterS: 0 });
+		expect(out.map((l) => [l.clipId, l.crop])).toEqual(trimmed.map((l) => [l.clipId, l.crop]));
+		expect(out[1]).toEqual({ clipId: 1, inS: 10, outS: 14, crop: zoom });
 	});
 });
 

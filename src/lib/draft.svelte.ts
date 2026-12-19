@@ -53,11 +53,17 @@ export class DraftLines {
 		this.lines = next;
 	}
 
-	/** Records an edit from `before` to `after` and saves it. */
-	commit(label: string, before: Line[], after: Line[] = this.lines): void {
+	/**
+	 * Records an edit from `before` to `after` and saves it. For an edit that also wrote to the
+	 * server, such as new padding, `server` holds the requests that undo and redo run before the lines.
+	 */
+	commit(label: string, before: Line[], after: Line[] = this.lines, server?: Requests): void {
 		if (!this.editable) return;
-		const apply = (lines: Line[]) => async () => this.#apply(lines);
-		this.history = record(this.history, { label, undo: apply(before), redo: apply(after) });
+		const apply = (lines: Line[], write?: () => Promise<unknown>) => async () => {
+			await write?.();
+			this.#apply(lines);
+		};
+		this.history = record(this.history, { label, undo: apply(before, server?.undo), redo: apply(after, server?.redo) });
 		this.#apply(after);
 	}
 
