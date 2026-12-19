@@ -76,7 +76,7 @@ Footage can also stay where it is: on another drive, or on the GoPro card. clipp
 file where it is and never copies, changes, or deletes it. The **Footage** list shows where
 clipper looks:
 
-- **Add folder** adds a folder. clipper reads the videos at its top level, not in its subfolders.
+- **Add folder** adds a folder. clipper reads the videos in it and in its subfolders.
 - **Add file** adds one `.mp4` or `.mov` file.
 - **Remove** stops clipper reading a folder or file. Its sessions and clips stay, marked missing,
   until you add the folder or file again.

@@ -98,7 +98,7 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | Table | Holds |
 |---|---|
 | `sessions` | `date` (`YYYY-MM-DD`, not unique), `name` (null until someone types one), `gym_id`, `notes`. See Sessions and facts. |
-| `folders` | A footage folder: `path` (unique), `added_at`. Scans read its top level only. |
+| `folders` | A footage folder: `path` (unique), `added_at`. Scans read it and its subfolders at any depth, skipping hidden entries and symlinks to folders (`listFolders`). |
 | `sources` | One video file, read in place: `session_id`, `path` (unique), `file_name` (unique whatever the case, and the video's key in URLs), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
 | `clips` | `source_id`, `session_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
 | `clip_tags` | `action_id`, `player_id` (null for a tag with no player), `points`, which only tags from before round 2 have (2 or 3). The app never sets it. |
@@ -642,6 +642,7 @@ Files dropped on the window, or picked with Choose videos, go through `Importer`
    the source, and starts the queue. A file ffprobe can't read is deleted and the error says what
    ffprobe said.
 
+A scan reads each footage folder's subfolders too, so a file name can turn up twice in one folder.
 A scan skips a file with a name the library already has, without probing it, and the Videos page
 shows "Skipped <name>: another video with this name is already in the library, at <path>".
 
