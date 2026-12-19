@@ -283,7 +283,8 @@ clip saves when you let go, and Cmd + Z undoes the whole drag.
 A clip can hold a framing, which shows part of the picture scaled up to fill a highlight. Each line a
 fill makes from the clip starts with that framing. Framing in the editor works as it does on
 Highlights (see Zoom in on part of the frame), on the selected clip, under **Framing** in the box
-under the clip list.
+under the clip list. **Framing** is one row, such as "Framing · Full frame", with **Zoom** and the
+presets. Click it to see the rest of the controls.
 
 1. Select a clip, then press **Zoom**. The video pauses and shows a box at 1.5× over the whole
    picture.

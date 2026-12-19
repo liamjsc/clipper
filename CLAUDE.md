@@ -253,7 +253,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`, and `titleLayout` with each line's baseline, which the Highlights player draws too), and `-progress` parsing |
 | `reels.ts` | A reel's filter and spec, and the lines a fill makes: `matchClips`, `clipPadding`, `padSpan`, `paddedSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `fillSummary`, `copyName`, `reelDates`, `reelFileName`, `parsePadding`, and `parseReelSpec` |
 | `timeline.ts` | A reel's lines: the line a fill makes of a clip (`clipLine`), `sameLine`, `trimLine`, `moveLine`, `removeLines`, padding every line again (`repadLines`), the strip's selection (`Selection`, `pickLine`, `allLines`, `keepSelected`), the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
-| `crop.ts` | A line's or a clip's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), `sameCrop`, the rect at a moment of a line (`rectAt`), the Highlights player's transform (`cssTransform`), the editor's (`letterbox`, `boxTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the badge (`cropBadge`) and words (`cropLabel`), and `parseRect` and `parseCrop` for requests |
+| `crop.ts` | A line's or a clip's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), `sameCrop`, the rect at a moment of a line (`rectAt`), the Highlights player's transform (`cssTransform`), the editor's (`letterbox`, `boxTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the badge (`cropBadge`) and words (`cropLabel`, and `cropSummary` for the editor's folded Framing row), and `parseRect` and `parseCrop` for requests |
 | `framing.svelte.ts` | `framingClipboard`, what Copy framing took, for Paste framing on Highlights and in the editor |
 | `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with the strip's selection, undo, and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
@@ -605,7 +605,10 @@ its out. In the editor, Paste framing sets the selected clip's crop. The clipboa
 singleton, so it survives Open video and Back, and a reload empties it.
 
 **Framing a clip** happens in the editor's clip box, under the tags, with the same `FramingControls`
-and `CropOverlay`. Each change saves the clip with `PATCH /api/clips/<id>` and `{ crop }`, which
+and `CropOverlay`. There `collapsible` folds it to one row, "Framing · Full frame" or "Framing · 2×
+hold" (`cropSummary`), with Zoom and the 1.5x, 2x, and 3x presets, which work from the folded row.
+The row's chevron opens the rest, and it stays open while an end is framed, so Zoom opens it and
+Esc or Done folds it again. Each change saves the clip with `PATCH /api/clips/<id>` and `{ crop }`, which
 `readCrop` checks with `parseCrop`, and is one entry in the editor's history. A drag or a burst of
 scrolls shows through `shownCrop` and saves once, when it ends. The editor's `Framing` is `off`,
 `frame` (an end, over the full frame), or `result`. It starts off, so scrubbing and marking show the
@@ -761,8 +764,11 @@ bright, so the row and the sheet pair up.
 Liam asked on 2026-12-12 for the selected clip's controls to stay in view while the list scrolls.
 The box sits under the list rather than above it, so the list starts right under its heading and the
 palette lines up with the timeline and the key legend. At 1440x900 a 7-clip video's rows all fit
-above it with no clip selected. Framing made the box taller on 2026-12-18. With a clip selected that
-has a held crop, three rows show above it. Selecting a clip scrolls its row into view with
+above it with no clip selected. Framing made the box taller on 2026-12-18, and three rows showed
+above it with a tagged clip selected. Folded Framing is one row, so on 2026-12-18 five of seven
+rows showed with a tagged, unframed clip selected, on a video tagged like Liam's `GX010092.MP4`
+(two rows with two chips) and his 8 actions. All seven would need the box 106 px shorter again.
+Selecting a clip scrolls its row into view with
 `block: 'nearest'`, so clicking a row that shows leaves the list where it is. The palette's buttons
 feed the same inputs as the keys. They prevent default on mousedown, so they never take focus.
 Space and Enter keep working after a click, and a click on a suggestion or an action leaves the

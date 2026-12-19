@@ -770,6 +770,7 @@
 					onedit={frameAt}
 					onset={(label, next) => void setCrop(label, next, focusedCrop)}
 					note="Applies in highlights. Exports stay full frame."
+					collapsible
 				/>
 			{/if}
 			<div class="statusline">

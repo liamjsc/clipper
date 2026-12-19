@@ -190,6 +190,11 @@ export function cropLabel(crop: Crop | null): string {
 	return crop ? `Zoom ${cropBadge(crop)}${crop.end ? '' : ', held'}` : 'Full frame';
 }
 
+/** A framing in a few words, for the editor's folded Framing row: "Full frame", "2× hold", "1.5→2×", or "2× pan". */
+export function cropSummary(crop: Crop | null): string {
+	return crop ? `${cropBadge(crop)}${crop.end ? '' : ' hold'}` : 'Full frame';
+}
+
 type Parsed<T> = T | { error: string };
 
 /** Fractions may drift this far past their limits in a request and still be read. */

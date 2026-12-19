@@ -4,6 +4,7 @@ import {
 	cropBadge,
 	cropFilter,
 	cropLabel,
+	cropSummary,
 	cssTransform,
 	effectiveHeight,
 	fitRect,
@@ -223,6 +224,15 @@ describe('cropLabel', () => {
 		expect(cropLabel(null)).toBe('Full frame');
 		expect(cropLabel({ start: middle, end: null })).toBe('Zoom 2×, held');
 		expect(cropLabel({ start: fitRect(1.5, 0.5, 0.5), end: middle })).toBe('Zoom 1.5→2×');
+	});
+});
+
+describe('cropSummary', () => {
+	it('says a framing in a few words', () => {
+		expect(cropSummary(null)).toBe('Full frame');
+		expect(cropSummary({ start: middle, end: null })).toBe('2× hold');
+		expect(cropSummary({ start: fitRect(1.5, 0.5, 0.5), end: middle })).toBe('1.5→2×');
+		expect(cropSummary({ start: middle, end: moveRect(middle, 0.2, 0) })).toBe('2× pan');
 	});
 });
 

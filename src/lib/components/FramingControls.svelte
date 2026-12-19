@@ -1,12 +1,14 @@
 <script lang="ts">
-	import { cropLabel, fitRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
+	import { cropLabel, cropSummary, fitRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
 	import { framingClipboard } from '$lib/framing.svelte';
 
 	/**
 	 * A line's or a clip's framing: Full frame or Zoom, Hold or Move, which end the stage frames,
 	 * the presets, and Copy and Paste framing. `onset` gets each change, which the page records as
 	 * one undo step. `onedit` picks the end the stage frames (null shows the result), and the page
-	 * seeks its player there. With several lines selected it offers Paste framing alone.
+	 * seeks its player there. With several lines selected it offers Paste framing alone. `collapsible`
+	 * folds it to one row, the framing in a few words with Zoom and the presets, until it is opened or
+	 * while an end is framed.
 	 */
 	let {
 		crop,
@@ -15,6 +17,7 @@
 		onedit,
 		onset,
 		editable = true,
+		collapsible = false,
 		heading = '',
 		note = '',
 		count = 1,
@@ -27,6 +30,7 @@
 		onedit: (end: CropEnd | null) => void;
 		onset: (label: string, crop: Crop | null) => void;
 		editable?: boolean;
+		collapsible?: boolean;
 		/** What is framed, after the eyebrow: "2 · Clip 1". */
 		heading?: string;
 		/** Said in place of the hint while no end is being framed, such as where the framing applies. */
@@ -40,6 +44,15 @@
 	} = $props();
 
 	const copied = $derived(framingClipboard.copied);
+
+	let open = $state(false);
+	const expanded = $derived(!collapsible || open || editing !== null);
+
+	/** Folding while an end is framed shows the result. */
+	function toggle() {
+		open = !expanded;
+		if (!open && editing) onedit(null);
+	}
 
 	const PRESETS = [1.5, 2, 3];
 
@@ -58,6 +71,9 @@
 		set(label, crop ? { ...crop, [end]: r } : { start: r, end: null }, editing);
 	}
 
+	/** Frames the start of the framing, zooming a full-frame one in first. */
+	const zoom = () => (crop ? onedit('start') : set('zoom in', { start: fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'));
+
 	function paste(next: Crop | null) {
 		if (onpaste) onpaste(next);
 		else onset('paste the framing', next);
@@ -68,9 +84,32 @@
 	const keep = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<div class="framing" data-framing={crop ? (crop.end ? 'move' : 'hold') : 'full'}>
-	<h2 class="head"><span class="eyebrow">Framing</span> <span class="which">{count > 1 ? `${count} lines selected` : heading}</span></h2>
-	{#if count > 1}
+{#snippet presets()}
+	{#each PRESETS as z (z)}
+		<button class="btn small" onmousedown={keep} onclick={() => apply(`zoom to ${z}×`, rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5))} data-preset={z}>{z}×</button>
+	{/each}
+{/snippet}
+
+<div class="framing" data-framing={crop ? (crop.end ? 'move' : 'hold') : 'full'} data-open={expanded}>
+	{#if collapsible}
+		<div class="fold">
+			<button class="toggle" aria-expanded={expanded} onmousedown={keep} onclick={toggle} data-framing-toggle>
+				<svg class="caret" class:shut={!expanded} viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"
+					><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg
+				>
+				<span class="which"><span class="soft">Framing</span> · {cropSummary(crop)}</span>
+			</button>
+			{#if !expanded && editable}
+				<span class="zooms">
+					<button class="btn small" onmousedown={keep} onclick={zoom} data-mode="zoom">Zoom</button>
+					{@render presets()}
+				</span>
+			{/if}
+		</div>
+	{:else}
+		<h2 class="head"><span class="eyebrow">Framing</span> <span class="which">{count > 1 ? `${count} lines selected` : heading}</span></h2>
+	{/if}
+	{#if expanded && count > 1}
 		{#if editable}
 			<div class="row">
 				<button class="btn small" disabled={!copied} onmousedown={keep} onclick={() => copied && paste(copied.crop)} data-paste>Paste framing</button>
@@ -79,15 +118,13 @@
 		<p class="faint hint">
 			{copied ? `Paste puts ${cropLabel(copied.crop)} on all ${count} lines.` : 'Copy a line’s framing, then paste it here.'} Select one line to change its framing.
 		</p>
-	{:else if editable}
+	{:else if expanded && editable}
 		<div class="row">
 			<div class="seg" role="group" aria-label="Framing">
 				<button class:on={!crop} onmousedown={keep} onclick={() => crop && set('show the full frame', null, null)} data-mode="full">Full frame</button>
-				<button class:on={!!crop} onmousedown={keep} onclick={() => (crop ? onedit('start') : set('zoom in', { start: fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'))} data-mode="zoom">Zoom</button>
+				<button class:on={!!crop} onmousedown={keep} onclick={zoom} data-mode="zoom">Zoom</button>
 			</div>
-			{#each PRESETS as z (z)}
-				<button class="btn small" onmousedown={keep} onclick={() => apply(`zoom to ${z}×`, rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5))} data-preset={z}>{z}×</button>
-			{/each}
+			{@render presets()}
 		</div>
 		{#if crop}
 			<div class="row">
@@ -129,7 +166,7 @@
 				: note ||
 					(crop ? 'The player shows the result. Adjust frames it again.' : 'Zoom in on part of the frame, such as the scoreboard. The highlight stays 1080p.')}
 		</p>
-	{:else}
+	{:else if expanded}
 		<p data-read-only><b>{cropLabel(crop)}</b></p>
 		<div class="row"><button class="btn small" onmousedown={keep} onclick={copy} data-copy-framing>Copy framing</button></div>
 	{/if}
@@ -140,6 +177,15 @@
 	.head { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; }
 	.eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
 	.which { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	/* One line however long the summary: it shortens, and the buttons keep their size. */
+	.fold { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+	.toggle { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: none; background: none; color: var(--ink); cursor: pointer; font-size: 12px; }
+	.toggle:hover .soft { color: var(--ink); }
+	.caret { flex: none; color: var(--ink-soft); transition: transform 0.15s; }
+	.caret.shut { transform: rotate(-90deg); }
+	.soft { color: var(--ink-soft); }
+	.zooms { display: flex; flex: none; gap: 4px; margin-left: auto; }
+	.zooms .btn { padding: 0 6px; }
 	.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.seg { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); justify-self: start; }
 	.seg button { height: 24px; padding: 0 10px; border: none; border-radius: 4px; background: none; color: var(--ink-soft); cursor: pointer; font-size: 12px; }
