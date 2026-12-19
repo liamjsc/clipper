@@ -81,12 +81,28 @@ const origin = new URL(page.url()).origin;
 const appPid = listenerPid(debugPort);
 const shot = (name) => page.screenshot({ path: join(out, `mac-${name}.png`) });
 const api = (path) => page.evaluate((p) => fetch(p).then((r) => r.json()), path);
+const inFlight = new Set();
+page.on('request', (r) => inFlight.add(r));
+for (const end of ['requestfinished', 'requestfailed']) page.on(end, (r) => inFlight.delete(r));
+const loading = () => [...inFlight].map((r) => `${r.method()} ${r.url().replace(origin, '')}`).join(', ') || 'none';
+process.on('uncaughtException', async (e) => {
+	console.error(e);
+	console.error(`on ${page.url()}, requests in flight: ${loading()}`);
+	await shot('failure').catch(() => {});
+	process.exit(1);
+});
 const probe = (path) => JSON.parse(sh(join(bin, 'ffprobe'), ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', path]));
 const streams = (p) => p.streams.map((s) => `${s.codec_type} ${s.codec_name}${s.width ? ` ${s.width}x${s.height}` : ''}`).join(', ');
 
 /** Opens a new draft of the session, which Render renders in place, and returns the draft's id. */
 async function openDraft(sessionId) {
-	await page.goto(`${origin}/highlights?session=${sessionId}`);
+	await page.goto(`${origin}/highlights?session=${sessionId}`, { waitUntil: 'commit' });
+	const loaded = await page.waitForLoadState('load', { timeout: 30000 }).then(() => true, () => false);
+	if (!loaded) {
+		console.log(`NOTE the Highlights page fired no load event in 30 s, with requests in flight: ${loading()}`);
+		await shot('highlights-loading');
+	}
+	await page.locator('[data-render]').waitFor({ timeout: 30000 });
 	return Number(new URL(page.url()).searchParams.get('reel'));
 }
 async function render(reelId) {
