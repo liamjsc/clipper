@@ -1,4 +1,5 @@
 import { isAbsolute, join, resolve } from 'node:path';
+import { parseRect, type Rect } from './crop.ts';
 
 /** A Google OAuth client of type Desktop app, which the user makes once per Google account. */
 export type YouTubeClient = { clientId: string; clientSecret: string };
@@ -6,8 +7,11 @@ export type YouTubeClient = { clientId: string; clientSecret: string };
 /** The client, and once connected, the refresh token and the channel it uploads to. Never logged or sent to the browser. */
 export type YouTubeSettings = YouTubeClient & { refreshToken?: string; channelTitle?: string };
 
+/** Framing the user saved: the Scoreboard rect, one for each library, keyed by the library's folder. */
+export type CropSettings = { scoreboard: Record<string, Rect> };
+
 /** The settings file, `~/Library/Application Support/clipper/settings.json`. */
-export type Settings = { library?: string; youtube?: YouTubeSettings };
+export type Settings = { library?: string; youtube?: YouTubeSettings; crop?: CropSettings };
 
 const text = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
@@ -32,6 +36,13 @@ export function parseSettings(source: string | null): Settings {
 		const channelTitle = text(y.channelTitle);
 		settings.youtube = { clientId, clientSecret, ...(refreshToken && { refreshToken }), ...(channelTitle && { channelTitle }) };
 	}
+	const boards = ((raw.crop ?? {}) as Record<string, unknown>).scoreboard;
+	const scoreboard: Record<string, Rect> = {};
+	for (const [folder, value] of Object.entries(boards && typeof boards === 'object' ? boards : {})) {
+		const rect = parseRect(value);
+		if (isAbsolute(folder) && !('error' in rect)) scoreboard[folder] = rect;
+	}
+	if (Object.keys(scoreboard).length) settings.crop = { scoreboard };
 	return settings;
 }
 

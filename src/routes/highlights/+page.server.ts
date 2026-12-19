@@ -5,6 +5,7 @@ import { library } from '$lib/server/library';
 import { listSongs } from '$lib/server/music';
 import { recentPlayerIds } from '$lib/server/queries';
 import { createDraft, known, liveReels, previewReel, reelCandidates, reelWithLines } from '$lib/server/reels';
+import { readSettings, SETTINGS_FILE } from '$lib/server/settings';
 import { connection } from '$lib/server/youtube';
 import type { PageServerLoad } from './$types';
 
@@ -42,6 +43,9 @@ export const load: PageServerLoad = async ({ url }) => {
 		preview: await previewReel(spec),
 		reels: liveReels(),
 		songs: await listSongs(library()),
-		youtube: connection()
+		youtube: connection(),
+		/** The open library's Scoreboard preset, and whether there is a settings file to save one in. */
+		scoreboard: readSettings().crop?.scoreboard?.[library().root] ?? null,
+		canSaveScoreboard: SETTINGS_FILE !== null
 	};
 };

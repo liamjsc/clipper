@@ -5,6 +5,9 @@ import { lineAt, lineLength, lineStarts, timelineDuration, type Line } from './t
 /** A line with what playing it needs: the proxy it plays from and that file's frame rate. */
 export type PlayLine = Line & { sourceId: number; fps: number };
 
+/** What a deck shows: a line, and the time in its file of the frame it is on. */
+export type Shown = { line: PlayLine; sourceS: number };
+
 /** One of the two <video> elements: the line it is cued to, and whether the cue has landed. */
 type Deck = {
 	video: HTMLVideoElement;
@@ -39,6 +42,8 @@ export class ReelPlayback {
 	playing = $state(false);
 	/** The deck on screen, 0 or 1. */
 	active = $state(0);
+	/** What each deck shows, kept current every frame while it plays, so each can wear its own line's crop. */
+	shown = $state.raw<(Shown | null)[]>([null, null]);
 
 	#lines = $state.raw<PlayLine[]>([]);
 	#titleS = $state(0);
@@ -65,6 +70,7 @@ export class ReelPlayback {
 
 	attach(a: HTMLVideoElement, b: HTMLVideoElement): () => void {
 		this.#decks = [a, b].map((video) => ({ video, line: -1, sourceId: null, token: 0, cued: null, ready: false }));
+		this.shown = [null, null];
 		untrack(() => this.#cueAt(this.t));
 		return () => {
 			this.#stop();
@@ -155,6 +161,7 @@ export class ReelPlayback {
 		const v = deck.video;
 		deck.line = index;
 		deck.ready = false;
+		this.#show(deck, line, sourceS);
 		if (deck.sourceId !== line.sourceId) {
 			deck.sourceId = line.sourceId;
 			const loaded = settle(v, 'loadedmetadata');
@@ -254,6 +261,7 @@ export class ReelPlayback {
 			const frameMs = this.#vsync * 1000;
 			const c = deck.video.currentTime;
 			this.t = this.#starts[i] + Math.max(0, Math.min(lineLength(line), c - line.inS));
+			this.#show(deck, line, c);
 			const due = outAt ? outAt - frameMs - now : (line.outS - this.#vsync - 0.25 / line.fps - c) * 1000;
 			if (waiting.line === i + 1 && waiting.ready && due + frameMs - this.#lag * 1000 <= frameMs / 2) this.#start(waiting);
 			if (due <= frameMs / 2) {
@@ -268,6 +276,11 @@ export class ReelPlayback {
 			this.#raf = requestAnimationFrame(tick);
 		};
 		this.#raf = requestAnimationFrame(tick);
+	}
+
+	#show(deck: Deck, line: PlayLine, sourceS: number): void {
+		const i = this.#decks.indexOf(deck);
+		this.shown = this.shown.map((s, k) => (k === i ? { line, sourceS } : s));
 	}
 
 	/** Puts the waiting deck on screen playing line `next`, and cues the other one to the line after. */

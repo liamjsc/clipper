@@ -3,8 +3,10 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { chipLabel, playerNames } from '$lib/clips';
+	import FramingControls from '$lib/components/FramingControls.svelte';
 	import LinePanel from '$lib/components/LinePanel.svelte';
-	import ReelPlayer from '$lib/components/ReelPlayer.svelte';
+	import ReelPlayer, { type Framing } from '$lib/components/ReelPlayer.svelte';
+	import { ZOOM_STEP, zoomRect, zoomStep, type CropEnd, type Rect } from '$lib/crop';
 	import ReelTimeline from '$lib/components/ReelTimeline.svelte';
 	import { REEL_AUDIO, REEL_ORDERS, YOUTUBE_PRIVACY, type ReelAudio, type ReelOrder, type YouTubePrivacy } from '$lib/domain';
 	import { DraftLines } from '$lib/draft.svelte';
@@ -29,7 +31,7 @@
 	import { sessionLabel, videoUrl } from '$lib/sessions';
 	import { call, TagFlow, type Tone } from '$lib/tagflow.svelte';
 	import { frameContaining, frameStart } from '$lib/timecode';
-	import { lineAt, removeLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
+	import { lineAt, reelTimeOf, removeLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 	import { songStatus, type SongJob } from '$lib/ytdlp';
 
@@ -418,10 +420,72 @@
 
 	/** What the line panel's status line says: the tag step's prompt, or the last message. */
 	let lineNote = $state.raw<{ text: string; tone: Tone } | null>(null);
+	/** The end of the selected line's crop the stage is framing over the full frame, or null to show the result. */
+	let editing = $state<CropEnd | null>(null);
 	$effect(() => {
 		void draft?.selected;
 		lineNote = null;
+		editing = null;
 	});
+	/** Playing shows the result. */
+	$effect(() => {
+		if (playback.playing) untrack(() => (editing = null));
+	});
+
+	/** The open library's Scoreboard preset. */
+	let scoreboard = $state.raw<Rect | null>(first.scoreboard);
+	async function saveScoreboard(rect: Rect) {
+		try {
+			scoreboard = await call('PUT', '/api/crop/scoreboard', rect);
+			lineNote = { text: 'Saved as the scoreboard for this library.', tone: 'info' };
+		} catch (e) {
+			lineNote = { text: `Not saved: ${failure(e)}`, tone: 'error' };
+		}
+	}
+
+	const playheadInSelected = $derived.by(() => {
+		if (!draft || !selectedLine) return false;
+		const place = lineAt(draft.lines, playback.t, titleS);
+		return place?.kind === 'line' && place.index === draft.index;
+	});
+
+	/** Picks the end to frame, pausing, and seeks to it: a move's end always, a hold only when the playhead is outside the line. */
+	function editEnd(end: CropEnd | null) {
+		editing = end;
+		if (!end || !draft || !selectedLine || !selectedClip) return;
+		playback.pause();
+		if (!selectedLine.crop?.end && playheadInSelected) return;
+		const at = end === 'start' ? selectedLine.inS : selectedLine.outS - 1 / selectedClip.sourceFps;
+		playback.seek(reelTimeOf(draft.lines, draft.index, at, titleS));
+	}
+
+	/** The lines before a drag or a burst of scrolls on the overlay began, so the whole gesture is one undo step. */
+	let cropBefore: Line[] | null = null;
+	function frameEnd(end: CropEnd, rect: Rect, live: boolean) {
+		const crop = selectedLine?.crop;
+		if (!draft || !selectedLine || !crop) return;
+		const id = selectedLine.clipId;
+		const next = draft.lines.map((l) => (l.clipId === id ? { ...l, crop: { ...crop, [end]: rect } } : l));
+		if (live) {
+			cropBefore ??= draft.lines;
+			draft.preview(next);
+			return;
+		}
+		const before = cropBefore ?? draft.lines;
+		cropBefore = null;
+		if (!same(before, next)) draft.commit('frame the line', before, next);
+	}
+
+	/** The rect the stage frames, while a crop is being adjusted, paused, with the playhead in its line. */
+	const framing = $derived.by((): Framing | null => {
+		const crop = selectedLine?.crop;
+		const end = editing;
+		if (!end || !crop || !selectedClip || !draft?.editable || playback.playing || !playheadInSelected) return null;
+		return { rect: end === 'end' && crop.end ? crop.end : crop.start, source: selectedClip.sourceSize, onchange: (rect, live) => frameEnd(end, rect, live) };
+	});
+
+	const zoomBy = (steps: number) => framing?.onchange(zoomRect(framing.rect, zoomStep(framing.rect) + steps * ZOOM_STEP), false);
+	const cropOf = (clipId: number) => draft?.lines.find((l) => l.clipId === clipId)?.crop ?? null;
 
 	const tagFlow = new TagFlow({
 		actions: () => data.actions,
@@ -480,7 +544,7 @@
 		' ': (e) => e.repeat || playback.toggle(),
 		ArrowLeft: (e) => (e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
 		ArrowRight: (e) => (e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
-		Escape: () => draft && (draft.selected = null),
+		Escape: () => (editing ? (editing = null) : draft && (draft.selected = null)),
 		'[': () => endAtPlayhead('in'),
 		']': () => endAtPlayhead('out'),
 		Delete: removeSelected,
@@ -516,6 +580,16 @@
 	function onkeydown(e: KeyboardEvent) {
 		const el = e.target as HTMLElement;
 		if (e.defaultPrevented || el.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (framing && ['+', '=', '-', '_'].includes(e.key)) {
+			e.preventDefault();
+			zoomBy(e.key === '+' || e.key === '=' ? 1 : -1);
+			return;
+		}
+		if (editing && e.key === 'Escape') {
+			e.preventDefault();
+			editing = null;
+			return;
+		}
 		if (e.key === ' ' && opened) {
 			e.preventDefault();
 			playback.toggle();
@@ -620,7 +694,24 @@
 
 	{#if opened}
 		<section class="preview" aria-label="Preview">
-			<ReelPlayer player={playback} name={name.trim() || defaultName} muted={spec.audio === 'none'} note={spec.musicPath ? 'Music plays in the rendered reel' : ''} />
+			<ReelPlayer player={playback} name={name.trim() || defaultName} muted={spec.audio === 'none'} note={spec.musicPath ? 'Music plays in the rendered reel' : ''} {cropOf} {framing} />
+			<aside class="side">
+				{#if draft && selectedLine && selectedClip}
+					<FramingControls
+						{draft}
+						line={selectedLine}
+						heading="{draft.index + 1} · {selectedClip.name}"
+						source={selectedClip.sourceSize}
+						{editing}
+						onedit={editEnd}
+						{scoreboard}
+						onsavescoreboard={data.canSaveScoreboard ? saveScoreboard : null}
+					/>
+				{:else}
+					<h2 class="eyebrow">Framing</h2>
+					<p class="faint side-hint">Select a line on the timeline to zoom in on part of its frame.</p>
+				{/if}
+			</aside>
 		</section>
 	{/if}
 
@@ -925,7 +1016,9 @@
 	.removed .chip { cursor: pointer; color: var(--ink-soft); }
 	.removed .chip:hover { color: var(--ink); }
 
-	.preview { max-width: 960px; }
+	.preview { display: grid; grid-template-columns: minmax(0, 960px) minmax(240px, 1fr); gap: 24px; align-items: start; }
+	.side { display: grid; gap: 8px; align-content: start; }
+	.side-hint { font-size: 12px; line-height: 1.45; }
 	.timeline { display: grid; gap: 8px; min-width: 0; }
 	.tl-head { display: flex; align-items: baseline; gap: 12px; }
 	.tl-head h2 { margin: 0; }

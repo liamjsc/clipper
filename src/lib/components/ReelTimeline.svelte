@@ -7,6 +7,7 @@
 
 <script lang="ts">
 	import Thumb from '$lib/components/Thumb.svelte';
+	import { cropBadge } from '$lib/crop';
 	import type { DraftLines } from '$lib/draft.svelte';
 	import type { ReelPlayback } from '$lib/reelplayer.svelte';
 	import { REEL_FPS, titleFrames } from '$lib/reels';
@@ -162,6 +163,7 @@
 						<span class="len mono">{lineLength(line).toFixed(1)} s</span>
 					</span>
 				</span>
+				{#if line.crop}<span class="zoom mono" title="Zoomed in" data-zoom>{cropBadge(line.crop)}</span>{/if}
 				{#if draft.selected === line.clipId && draft.editable}
 					<span class="edge in" data-edge="in" title="Drag to move the start"></span>
 					<span class="edge out" data-edge="out" title="Drag to move the end"></span>
@@ -210,6 +212,7 @@
 	.text { display: grid; min-width: 0; gap: 2px; }
 	.name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.len { font-size: 11px; color: var(--ink-faint); }
+	.zoom { position: absolute; top: 7px; right: 5px; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 14px; pointer-events: none; }
 	.edge { position: absolute; top: -2px; bottom: -2px; width: 8px; border-radius: 3px; background: var(--clip); cursor: ew-resize; }
 	.edge.in { left: -3px; }
 	.edge.out { right: -3px; }

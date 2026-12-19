@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Size } from '../crop.ts';
 import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
 import type { FlowTag } from '../tagflow.svelte.ts';
@@ -40,7 +41,7 @@ export async function reelCandidates() {
 		s.videos
 			.flatMap((v) => v.clips.map((c) => ({ v, c })))
 			.map(
-				({ v, c }, order): ReelCandidate & { fileName: string; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
+				({ v, c }, order): ReelCandidate & { fileName: string; sourceSize: Size; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
 					id: c.id,
 					sessionId: s.id,
 					sessionDate: s.date,
@@ -49,6 +50,7 @@ export async function reelCandidates() {
 					sourceId: v.id,
 					sourceDurationS: v.durationS,
 					sourceFps: v.fps,
+					sourceSize: { width: v.width, height: v.height },
 					fileName: v.fileName,
 					sprite: v.sprite,
 					inS: c.inS,

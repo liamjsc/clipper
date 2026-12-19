@@ -15,6 +15,20 @@ describe('parseSettings', () => {
 	});
 });
 
+describe('parseSettings for the scoreboard', () => {
+	it('keeps a scoreboard rect for each library folder', () => {
+		const rect = { x: 0.5, y: 0, w: 0.25, h: 0.25 };
+		expect(parseSettings(JSON.stringify({ crop: { scoreboard: { '/A': rect, '/B': { ...rect, x: 0 } } } }))).toEqual({ crop: { scoreboard: { '/A': rect, '/B': { ...rect, x: 0 } } } });
+	});
+
+	it('drops a rect it can’t read and a folder that isn’t absolute', () => {
+		const rect = { x: 0.5, y: 0, w: 0.25, h: 0.25 };
+		expect(parseSettings(JSON.stringify({ crop: { scoreboard: { '/A': { x: 0.9, y: 0, w: 0.5, h: 0.5 }, B: rect } } }))).toEqual({});
+		expect(parseSettings(JSON.stringify({ crop: { scoreboard: { '/A': rect, '/C': 'top' } } }))).toEqual({ crop: { scoreboard: { '/A': rect } } });
+		expect(parseSettings('{"crop":7}')).toEqual({});
+	});
+});
+
 describe('parseSettings for YouTube', () => {
 	it('keeps a client with its token and channel, and the library beside them', () => {
 		const text = JSON.stringify({ library: '/L', youtube: { clientId: 'id', clientSecret: 'secret', refreshToken: 'r', channelTitle: 'Liam' } });
