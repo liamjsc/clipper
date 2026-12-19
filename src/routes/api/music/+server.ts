@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { library } from '$lib/server/library';
-import { listSongs, songPath } from '$lib/server/music';
+import { listSongLengths, songPath } from '$lib/server/music';
 import type { RequestHandler } from './$types';
 
-/** The songs in the library's music folder. */
-export const GET: RequestHandler = async () => json(await listSongs(library()));
+/** The songs in the library's music folder, each with its length in seconds (null when ffprobe can't read one). */
+export const GET: RequestHandler = async () => json(await listSongLengths(library()));
 
 /**
  * Copies one song into the library's music folder. The body is the file, and `?name=&size=` say what
@@ -29,7 +29,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (there) {
 		if (there.size !== size) error(409, `The music folder already has a different ${name}. Rename the file and add it again.`);
 		await request.arrayBuffer();
-		return json({ name, songs: await listSongs(lib) });
+		return json({ name, songs: await listSongLengths(lib) });
 	}
 
 	const part = join(lib.music, `.${name}.${randomUUID()}.part`);
@@ -44,5 +44,5 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		error(400, `The copy stopped: ${e instanceof Error ? e.message : String(e)}`);
 	}
 	await rm(part, { force: true });
-	return json({ name, songs: await listSongs(lib) }, { status: 201 });
+	return json({ name, songs: await listSongLengths(lib) }, { status: 201 });
 };

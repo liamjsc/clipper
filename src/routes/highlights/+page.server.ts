@@ -2,7 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { firstName } from '$lib/clips';
 import { ALL_CLIPS, DEFAULT_SPEC, reelSpecOf } from '$lib/reels';
 import { library } from '$lib/server/library';
-import { listSongs } from '$lib/server/music';
+import { listSongLengths } from '$lib/server/music';
 import { recentPlayerIds } from '$lib/server/queries';
 import { createDraft, known, liveReels, previewReel, reelCandidates, reelWithLines } from '$lib/server/reels';
 import { connection } from '$lib/server/youtube';
@@ -41,7 +41,7 @@ export const load: PageServerLoad = async ({ url }) => {
 		recent: recentPlayerIds(),
 		preview: await previewReel(spec),
 		reels: liveReels(),
-		songs: await listSongs(library()),
+		songs: await listSongLengths(library()),
 		youtube: connection()
 	};
 };

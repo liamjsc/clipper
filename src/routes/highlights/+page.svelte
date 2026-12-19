@@ -14,6 +14,7 @@
 	import { framingClipboard } from '$lib/framing.svelte';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
+	import type { Song } from '$lib/music';
 	import { ReelPlayback, type PlayLine } from '$lib/reelplayer.svelte';
 	import {
 		DEFAULT_SPEC,
@@ -57,7 +58,7 @@
 	let autoplay = $state(false);
 	let error = $state('');
 	let sending = $state(false);
-	let songs = $state.raw<string[]>(first.songs);
+	let songs = $state.raw<Song[]>(first.songs);
 	let songNote = $state('');
 	let adding = $state(false);
 	let listening = $state(false);
@@ -333,7 +334,7 @@
 			songNote = res ? ((await res.json().catch(() => null))?.message ?? `Not added (${res.status})`) : "Can't reach clipper's server.";
 			return;
 		}
-		const added: { name: string; songs: string[] } = await res.json();
+		const added: { name: string; songs: Song[] } = await res.json();
 		songs = added.songs;
 		pickSong(added.name);
 		songNote = `Added ${added.name} to the music folder.`;
@@ -386,10 +387,23 @@
 	function listen() {
 		if (!songPlayer) return;
 		if (songPlayer.paused) {
+			playback.pause();
 			songPlayer.volume = spec.musicGain;
 			void songPlayer.play();
 		} else songPlayer.pause();
 	}
+
+	/** Playing the highlight stops the song playing on its own. */
+	$effect(() => {
+		if (playback.playing) untrack(() => songPlayer?.pause());
+	});
+
+	/** The picked song's length: ffprobe's, or the browser's when ffprobe couldn't read it. */
+	let heardS = $state(0);
+	const songS = $derived(songs.find((s) => s.name === spec.musicPath)?.durationS ?? (heardS > 0 ? heardS : null));
+	const stageSong = $derived(
+		spec.musicPath ? { src: `/media/music/${encodeURIComponent(spec.musicPath)}`, startS: spec.musicStartS, songS: songS ?? Infinity, gain: spec.musicGain } : null
+	);
 
 	const percent = (g: number) => `${Math.round(g * 100)}%`;
 
@@ -778,7 +792,15 @@
 
 	{#if opened}
 		<section class="preview" aria-label="Preview">
-			<ReelPlayer player={playback} name={name.trim() || defaultName} muted={spec.audio === 'none'} note={spec.musicPath ? 'Music plays in the rendered highlight' : ''} {cropOf} {framing} />
+			<ReelPlayer
+				player={playback}
+				name={name.trim() || defaultName}
+				muted={spec.audio === 'none'}
+				volume={spec.musicPath ? spec.originalGain : 1}
+				song={stageSong}
+				{cropOf}
+				{framing}
+			/>
 			<aside class="side">
 				{#if draft && selectedLine && selectedClip}
 					<FramingControls
@@ -882,7 +904,7 @@
 				<div class="song">
 					<select class="field" value={spec.musicPath ?? ''} onchange={(e) => pickSong(e.currentTarget.value || null)} aria-label="Song">
 						<option value="">None</option>
-						{#each songs as song (song)}<option value={song}>{song}</option>{/each}
+						{#each songs as song (song.name)}<option value={song.name}>{song.name}</option>{/each}
 					</select>
 					<button class="btn small" disabled={!spec.musicPath} onclick={listen} aria-label="Preview the song">{listening ? '■' : '▶'}</button>
 					<button class="btn small" disabled={adding} onclick={() => songInput?.click()}>Add a song</button>
@@ -914,7 +936,13 @@
 				</form>
 				<p class="help faint" data-song-note>{songNote || 'Drop a song here. It loops if short and fades out at the end.'}</p>
 				{#if spec.musicPath}
-					<audio bind:this={songPlayer} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
+					<audio
+						bind:this={songPlayer}
+						bind:duration={heardS}
+						src="/media/music/{encodeURIComponent(spec.musicPath)}"
+						onplay={() => (listening = true)}
+						onpause={() => (listening = false)}
+					></audio>
 					<label class="slider">
 						<span class="faint">Music</span>
 						<input type="range" min="0" max="1" step="0.05" bind:value={spec.musicGain} oninput={() => songPlayer && (songPlayer.volume = spec.musicGain)} />

@@ -1,15 +1,19 @@
 <script lang="ts" module>
 	import type { Rect, Size } from '$lib/crop';
+	import type { PreviewSong } from '$lib/reelplayer.svelte';
 
 	/** The rect being framed on the stage, over the full frame, and where its changes go. */
 	export type Framing = { rect: Rect; source: Size; onchange: (rect: Rect, live: boolean) => void };
+
+	/** The song under the preview: its file, where it starts and how long it is, and its volume. */
+	export type StageSong = PreviewSong & { src: string; gain: number };
 </script>
 
 <script lang="ts">
 	import CropOverlay from '$lib/components/CropOverlay.svelte';
 	import { cssTransform, rectAt, type Crop } from '$lib/crop';
 	import { TITLE_DIM, TITLE_FADE_IN_S, TITLE_FADE_OUT_S, titleLayout } from '$lib/ffmpeg';
-	import type { ReelPlayback } from '$lib/reelplayer.svelte';
+	import { SongFollower, type ReelPlayback } from '$lib/reelplayer.svelte';
 	import { REEL_FPS, titleFrames } from '$lib/reels';
 	import { formatTimecode } from '$lib/timecode';
 	import { lineLength } from '$lib/timeline';
@@ -17,21 +21,37 @@
 	/**
 	 * The stage a reel previews on, with the opening title drawn the way the render draws it. Each
 	 * deck shows its line's crop, read live from `cropOf` so a drag shows at once. With `framing`,
-	 * the stage shows the full frame and the rect being framed instead.
+	 * the stage shows the full frame and the rect being framed instead. The clips play at `volume`,
+	 * and `song` plays under them in step with the playhead, where the render puts it.
 	 */
 	let {
 		player,
 		name,
 		muted = false,
-		note = '',
+		volume = 1,
+		song = null,
 		cropOf,
 		framing = null
-	}: { player: ReelPlayback; name: string; muted?: boolean; note?: string; cropOf: (clipId: number) => Crop | null; framing?: Framing | null } = $props();
+	}: { player: ReelPlayback; name: string; muted?: boolean; volume?: number; song?: StageSong | null; cropOf: (clipId: number) => Crop | null; framing?: Framing | null } = $props();
 
 	let a = $state<HTMLVideoElement>();
 	let b = $state<HTMLVideoElement>();
 	$effect(() => {
 		if (a && b) return player.attach(a, b);
+	});
+	$effect(() => {
+		for (const deck of [a, b]) if (deck) deck.volume = volume;
+	});
+
+	let songDeck = $state<HTMLAudioElement>();
+	const follower = $derived(songDeck ? new SongFollower(songDeck) : null);
+	const startS = $derived(song?.startS ?? 0);
+	const songS = $derived(song?.songS ?? Infinity);
+	$effect(() => {
+		follower?.follow(player.t, player.moving, { startS, songS });
+	});
+	$effect(() => {
+		if (songDeck && song) songDeck.volume = song.gain;
 	});
 
 	const layout = $derived(titleLayout(name));
@@ -67,11 +87,11 @@
 		{/if}
 		{#if black > 0}<div class="black" style:opacity={black}></div>{/if}
 		{#if framing}<CropOverlay rect={framing.rect} source={framing.source} onchange={framing.onchange} />{/if}
+		{#if song}<audio bind:this={songDeck} src={song.src} preload="auto" data-song></audio>{/if}
 	</div>
 	<div class="bar">
 		<button class="play" data-play onclick={() => player.toggle()} aria-label={player.playing ? 'Pause' : 'Play'}>{player.playing ? '❚❚' : '▶'}</button>
 		<span class="mono time" data-clock><b>{clock(player.t)}</b> / {clock(player.duration)}</span>
-		{#if note}<span class="faint note">{note}</span>{/if}
 	</div>
 </div>
 
@@ -87,5 +107,4 @@
 	.play { width: 28px; height: 24px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--raised); cursor: pointer; font-size: 11px; }
 	.time { color: var(--ink-soft); }
 	.time b { color: var(--ink); font-weight: 600; }
-	.note { margin-left: auto; }
 </style>

@@ -1,4 +1,5 @@
 import { untrack } from 'svelte';
+import { songTimeAt } from './music.ts';
 import { frameContaining, seekTime } from './timecode.ts';
 import { lineAt, lineLength, lineStarts, timelineDuration, type Line } from './timeline.ts';
 
@@ -40,6 +41,8 @@ const settle = (v: HTMLVideoElement, event: string) =>
 export class ReelPlayback {
 	t = $state(0);
 	playing = $state(false);
+	/** True while the playhead advances: from the first moving frame after a play or seek until the next pause or seek. */
+	moving = $state(false);
 	/** The deck on screen, 0 or 1. */
 	active = $state(0);
 	/** What each deck shows, kept current every frame while it plays, so each can wear its own line's crop. */
@@ -139,6 +142,7 @@ export class ReelPlayback {
 		cancelAnimationFrame(this.#raf);
 		for (const d of this.#decks) if (!d.video.paused) d.video.pause();
 		this.playing = false;
+		this.moving = false;
 	}
 
 	/** Cues the deck on screen to `t`, and the other deck to the start of the line after it. */
@@ -190,12 +194,16 @@ export class ReelPlayback {
 		const fps = this.#lines[deck.line].fps;
 		const from = frameContaining(v.currentTime, fps);
 		void v.play().catch(() => undefined);
-		if (!('requestVideoFrameCallback' in v)) return;
+		if (!('requestVideoFrameCallback' in v)) {
+			this.moving = this.playing;
+			return;
+		}
 		const token = deck.token;
 		const seen: VideoFrameRequestCallback = (_now, meta) => {
 			if (token !== deck.token || v.paused) return;
 			const k = Math.round(meta.mediaTime * fps) - from;
 			if (k <= 0) return void v.requestVideoFrameCallback(seen);
+			this.moving = this.playing;
 			const lag = (meta.expectedDisplayTime - at) / 1000 - k / fps;
 			this.#lag = Math.min(0.2, Math.max(0, 0.5 * this.#lag + 0.5 * lag));
 		};
@@ -212,6 +220,7 @@ export class ReelPlayback {
 			await new Promise<void>((resolve) => {
 				const tick = (now: number) => {
 					if (run !== this.#run) return resolve();
+					this.moving = true;
 					this.t = Math.min(titleEnd, (now - started) / 1000);
 					if (first.line === 0 && first.ready && titleEnd - this.t <= this.#lag) this.#start(first);
 					if (this.t >= titleEnd) return resolve();
@@ -308,5 +317,87 @@ export class ReelPlayback {
 		old.video.pause();
 		deck.cued = this.#cue(deck, next, this.#lines[next].inS);
 		void deck.cued.then(start);
+	}
+}
+
+/** A reel's song as the preview plays it: the reel time of its first sample, and its length. */
+export type PreviewSong = { startS: number; songS: number };
+
+/** How far the song may drift from the playback clock before it is moved back. Each move is an audible skip. */
+const SONG_SLACK_S = 0.03;
+/** How long after the song starts or moves before its drift is measured, so its own start-up isn't counted as drift. */
+const SONG_SETTLE_MS = 300;
+/** How many readings of the song against the clock are averaged before it is moved or `#lead` is learned. */
+const SONG_READINGS = 8;
+/**
+ * How far the clock moves after it starts before the song starts. A deck's clock creeps for about
+ * 100 ms after it starts (12, 1, 0, 6 ms steps in Chrome), and a song started on the creep ran 50 ms
+ * ahead of the picture.
+ */
+const SONG_AFTER_S = 0.03;
+
+/** `d` seconds of drift taken around the song's loop, so 0.01 s before the loop's end reads as 0.01 s early. */
+const aroundLoop = (d: number, songS: number) => (Number.isFinite(songS) ? ((((d % songS) + songS * 1.5) % songS) - songS / 2) : d);
+
+/**
+ * Plays a reel's song on an <audio> where the render puts it: silent before its first sample, then
+ * from the song's start, looping. `follow` takes the playback clock each time it changes. The song
+ * plays only while the clock moves (`ReelPlayback.moving`), so after a play or a seek it waits for
+ * the decks' frames to move, and then for the clock to move 30 ms. While it plays it keeps its own
+ * clock, and it is moved only when 8 readings in a row average more than 30 ms off. It loops the
+ * song itself, since Chrome's own `loop` stalls at the seam like a seek.
+ */
+export class SongFollower {
+	#audio: HTMLAudioElement;
+	/** The clock when it last started moving, or null while it is held. */
+	#from: number | null = null;
+	#settled = 0;
+	#readings: number[] = [];
+	/**
+	 * How long the song takes to move after `play()` or a seek, learned from each one. In Chrome it
+	 * was about 45 ms, and a song put exactly where the clock was then ran that far behind it.
+	 */
+	#lead = 0.045;
+	/** True from a start or a move until its first settled readings teach `#lead`. */
+	#learning = false;
+
+	constructor(audio: HTMLAudioElement) {
+		this.#audio = audio;
+	}
+
+	follow(t: number, moving: boolean, song: PreviewSong): void {
+		const a = this.#audio;
+		const want = songTimeAt(t, song.startS, song.songS);
+		this.#from = moving ? (this.#from ?? t) : null;
+		const held = this.#from === null || t - this.#from < SONG_AFTER_S;
+		if (held || want === null) {
+			if (!a.paused) a.pause();
+			const cue = want ?? 0;
+			if (Math.abs(a.currentTime - cue) > 0.001) a.currentTime = cue;
+			return;
+		}
+		if (a.paused) {
+			this.#place(want, song.songS);
+			void a.play().catch(() => undefined);
+			return;
+		}
+		if (performance.now() < this.#settled || a.seeking) return;
+		this.#readings.push(aroundLoop(a.currentTime - want, song.songS));
+		if (this.#readings.length < SONG_READINGS) return;
+		const off = this.#readings.reduce((sum, d) => sum + d, 0) / this.#readings.length;
+		this.#readings = [];
+		if (this.#learning) {
+			this.#lead = Math.min(0.25, Math.max(0, this.#lead - 0.5 * off));
+			this.#learning = false;
+		}
+		if (Math.abs(off) > SONG_SLACK_S) this.#place(want, song.songS);
+	}
+
+	/** Puts the song `#lead` ahead of `want`, where it will be once it moves again. */
+	#place(want: number, songS: number): void {
+		this.#audio.currentTime = (want + this.#lead) % songS;
+		this.#settled = performance.now() + SONG_SETTLE_MS;
+		this.#readings = [];
+		this.#learning = true;
 	}
 }
