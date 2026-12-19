@@ -11,7 +11,7 @@ export const BROWSE = {
 	addFolder: {
 		mode: 'folder',
 		title: 'Add a footage folder',
-		hint: 'clipper reads the videos at the top level of this folder, in place, and never changes them.'
+		hint: 'clipper reads the videos in this folder and its subfolders, in place, and never changes them.'
 	},
 	addFile: {
 		mode: 'file',

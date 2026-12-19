@@ -28,7 +28,7 @@ export const sessions = sqliteTable('sessions', {
 	notes: text('notes')
 });
 
-/** A folder clipper scans for footage, top level only. */
+/** A folder clipper scans for footage, subfolders included. */
 export const folders = sqliteTable('folders', {
 	id: id(),
 	path: text('path').notNull().unique(),

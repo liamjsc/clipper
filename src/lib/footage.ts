@@ -2,7 +2,7 @@ import type { Missing } from './domain.ts';
 
 export type KnownSource = { id: number; path: string; folderId: number | null; missing: Missing | null };
 
-/** A video file found at the top level of a footage folder. */
+/** A video file found in a footage folder or one of its subfolders. */
 export type FoundFile = { path: string; folderId: number };
 
 export type SourceChange = { id: number; folderId: number | null; missing: Missing | null };

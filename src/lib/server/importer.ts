@@ -49,14 +49,26 @@ async function probeAll(files: NewFile[], failed: ImportResult['failed']): Promi
 	return probed.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt) || a.fileName.localeCompare(b.fileName));
 }
 
-/** Video files at the top level of each folder. A folder that isn't there (an unplugged drive) lists nothing. */
-async function listFolders(all: Folder[], failed: ImportResult['failed']): Promise<FoundFile[]> {
+/**
+ * Video files in each folder and its subfolders, at any depth. Hidden entries and symlinks to
+ * folders are skipped. A folder that isn't there (an unplugged drive) lists nothing.
+ */
+export async function listFolders(all: Folder[], failed: ImportResult['failed']): Promise<FoundFile[]> {
 	const found: FoundFile[] = [];
+	async function walk(dir: string, folderId: number): Promise<void> {
+		for (const entry of await readdir(dir, { withFileTypes: true })) {
+			if (entry.name.startsWith('.')) continue;
+			const path = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				await walk(path, folderId).catch((e) => failed.push({ fileName: path, error: message(e) }));
+			} else if (isVideoFile(entry.name)) {
+				found.push({ path, folderId });
+			}
+		}
+	}
 	for (const folder of all) {
 		try {
-			for (const entry of await readdir(folder.path, { withFileTypes: true })) {
-				if (!entry.isDirectory() && isVideoFile(entry.name)) found.push({ path: join(folder.path, entry.name), folderId: folder.id });
-			}
+			await walk(folder.path, folder.id);
 		} catch (e) {
 			if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed.push({ fileName: folder.path, error: message(e) });
 		}
@@ -68,7 +80,7 @@ async function listFolders(all: Folder[], failed: ImportResult['failed']): Promi
  * The files whose name no source has, whatever the case. A file name is a video's key, so each
  * other file is reported in `failed` and never imported.
  */
-function unclaimed<F extends NewFile>(db: Db, files: readonly F[], failed: ImportResult['failed']): F[] {
+export function unclaimed<F extends NewFile>(db: Db, files: readonly F[], failed: ImportResult['failed']): F[] {
 	const holders = new Map(db.select({ fileName: sources.fileName, path: sources.path }).from(sources).all().map((s) => [s.fileName.toLowerCase(), s.path]));
 	return files.filter((f) => {
 		const name = basename(f.path);
