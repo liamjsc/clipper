@@ -17,7 +17,8 @@ decisions) live in isengard under `apps/clipper/`. Write no plans here.
 | `scripts/make-test-footage.sh` | Writes the barcode test footage into the library's `raw/`. See Test footage. |
 | `node scripts/verify-scrub.mjs <editor url> [--barcode]` | Measures the scrubber in Chrome. See Verify a change. |
 | `node --experimental-strip-types scripts/verify-reel-sync.mjs [dir] [encoder]` | Renders a reel from generated footage and measures audio against video at every join. See Reels. |
-| `node --experimental-strip-types scripts/verify-reel-music.mjs [dir]` | Mixes a generated song into a reel and measures it. `--reels <with song> <without> [gain]` measures two real reels instead. See Reels. |
+| `node --experimental-strip-types scripts/verify-reel-music.mjs [dir]` | Mixes a generated song into a reel and measures it, then a click track starting 3 s in and 5 s before. `--reels <with song> <without> [gain]` measures two real reels instead, and `--beats <reel> <click song> <start s>` finds a rendered reel's clicks (`--clicks <file.m4a>` writes the click song). See Reels. |
+| `node --experimental-strip-types scripts/verify-preview-music.mjs <highlights url with ?reel=<id>>` | Plays a draft with a song in Chrome and measures the song against the clips through play, pause, seeks, and a scrub. See The Highlights timeline. |
 | `node --experimental-strip-types scripts/verify-reel-crop.mjs [dir] [encoder]` | Renders a reel with a held and a moving crop from generated footage and compares its frames with the source. `--library <dir> --reel <id>` checks a rendered reel instead. See Framing a line. |
 | `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
 | `node scripts/verify-timeline-joins.mjs <highlights url with ?reel=<id>>` | Plays a reel's timeline in Chrome and measures the cut at every join. See The Highlights timeline. |
@@ -110,7 +111,7 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `actions` | `key` (one letter, unique), `label`, `sort`, and the action's own reel padding in seconds, `pad_before_s` and `pad_after_s`, each null to use the reel's (see Reels). 0002 seeded Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. 0008 added Free throw (0.5 s before, 0.25 s after) and Ball movement (no padding of its own). The Players page edits them. |
 | `players`, `gyms` | `players` has `name` and nothing about teams. When teams come back they belong to a session. Players had digit hotkeys until 0009. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
-| `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at`, `lost_lines` (lines a draft lost to deleted clips, until its lines are next saved). A reel's `filter`, `order`, and padding are its fill, what made its lines, and the rest are its render options. See Drafts and lines. |
+| `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `music_start_s` (the reel time of the song's first sample, negative when the reel opens partway into the song, 0 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at`, `lost_lines` (lines a draft lost to deleted clips, until its lines are next saved). A reel's `filter`, `order`, and padding are its fill, what made its lines, and the rest are its render options. See Drafts and lines. |
 | `reel_clips` | A reel's lines: `reel_id`, `clip_id`, `position`, the `in_s` and `out_s` of the clip's source that the line plays, and `crop`, the line's framing as JSON (`Crop` in `src/lib/crop.ts`), or null for the full frame. It starts as the clip's `crop`. Keyed on `(reel_id, position)`. A clip is on a reel once. |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
@@ -242,6 +243,11 @@ asked nothing. `verify-migration.mjs` ran it on a scratch library of the test fo
 clips) and kept every row identical, with no broken references. It has not run on a copy of Liam's
 library.
 
+`drizzle/0015_music_start.sql` is drizzle-kit's `ALTER TABLE reels ADD music_start_s`, which asked
+nothing. `verify-migration.mjs` ran it on a copy of a scratch library of the test footage (2
+sources, 4 clips, 2 reels, 8 reel line rows), rolled back to 0014. Every row stayed identical, both
+reels took 0, and no reference broke. It has not run on a copy of Liam's library.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -269,8 +275,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `crop.ts` | A line's or a clip's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), `sameCrop`, the rect at a moment of a line (`rectAt`), the Highlights player's transform (`cssTransform`), the editor's (`letterbox`, `boxTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the badge (`cropBadge`) and words (`cropLabel`, and `cropSummary` for the editor's folded Framing row), and `parseRect` and `parseCrop` for requests |
 | `framing.svelte.ts` | `framingClipboard`, what Copy framing took, for Paste framing on Highlights and in the editor |
 | `zoomDefaults.ts` | A video's zoom defaults (`ZoomDefaults`): the presets (`ZOOM_PRESETS`), one preset's saved rect (`zoomDefault`), saving or clearing one (`setZoomDefault`), the preset a rect is at (`presetOf`), and `parseZoomDefault` for the PUT |
-| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with the strip's selection, undo, and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
-| `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
+| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with the strip's selection, undo, and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`), and `SongFollower`, which plays the song on an `<audio>` in step with it |
+| `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types, a song with its length (`Song`) and title (`songTitle`), the render's filters for the song's start (`musicFilter`), and the music lane's math: each play of the song on the reel (`musicSpan`), its start held to the reel (`clampMusicStart`) and snapped to cuts (`snapMusicStart`), where in the song the reel is (`songTimeAt`), and the readout (`songClock`) |
 | `ytdlp.ts` | Songs from YouTube: which links are one video (`parseVideoUrl`), the yt-dlp arguments (`ytdlpArgs`) and the lines clipper reads back (`readLine`), why a download failed (`songFailure`), the latest release and its checksum (`parseRelease`, `checksumFor`), and the status line (`songStatus`) |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
@@ -289,7 +295,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
 | `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, drafts and their lines (`createDraft`, `fillDraft`, `repadDraft`, `saveLines`, `updateDraft`, `queueDraft`, `copyReel`, `noteLostLines`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
 | `server/storage.ts` | What each part of a library takes on disk (`libraryBytes`) |
-| `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`, `dropRetiredSettings`). The songs in `music/` |
+| `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`, `dropRetiredSettings`). The songs in `music/` (`listSongs`), and with their lengths from ffprobe, probed once per file, size, and modified time (`listSongLengths`) |
 | `server/ytdlp.ts` | Getting and updating yt-dlp (`ensureYtdlp`, `updateYtdlp`), and the song download job (`downloadSong`) |
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
 | `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
@@ -307,7 +313,7 @@ its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>
 `Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines.
 `DELETE /api/videos/<id>` deletes a video, and `PUT /api/videos/<id>/zoom-defaults` saves or
 clears one of its zoom defaults (see Framing a line). `POST /api/reveal` opens an export, a reel, or one of
-the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in,
+the library's folders in Finder. `GET` and `POST /api/music` list songs with their lengths and copy one in,
 `POST /api/music/youtube` queues a song from a YouTube link and `DELETE /api/music/youtube/<id>`
 stops it (see Songs from YouTube), and `/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
 `/api/reels/<id>/youtube`. See YouTube.
@@ -438,9 +444,11 @@ overlap, and the overlap plays twice. Liam asked on 2026-12-16 for free throws c
    to AAC 160k once, into `<slug>-<yyyymmdd>.part.mp4`, which is renamed when ffmpeg exits 0. A name
    another file holds gets `-2`, `-3`. A song is
    mixed in here (`musicGraph`), so the parts keep their PCM audio. The song input loops
-   (`-stream_loop -1`). It is stamped again by sample count, cut to the reel's length, faded out
-   over the last 2 s, and summed with the clips' sound at `original_gain` by `amerge` and `pan`. A
-   song missing from `music/` fails the render before any part is encoded.
+   (`-stream_loop -1`). It is stamped again by sample count and put at `music_start_s` by
+   `musicFilter`. A song that starts late gets `adelay` by whole samples, and one that began before
+   the reel gets `atrim=start_sample` and a fresh stamp. Then it is cut to the reel's length, faded
+   out over the last 2 s, and summed with the clips' sound at `original_gain` by `amerge` and `pan`.
+   A song missing from `music/` fails the render before any part is encoded.
 4. The temp folder is deleted whether the render worked or not.
 
 Progress is by part. The parts take 97% and the concat the rest. `GET /api/reels` reports the
@@ -466,7 +474,7 @@ Why the parts look like this:
 - **Rate.** On 2026-12-12 a 14-clip, 2:11 reel of Liam's 1080p30 footage rendered in 28.4 s
   (4.62 times real time) at nice 10. About a third of each part is decoding.
 
-Why the song mix looks like this. Both came from `verify-reel-music.mjs`, which checks that the
+Why the song mix looks like this. Each came from `verify-reel-music.mjs`, which checks that the
 reel's audio is as long as its video to 5 ms:
 
 - **Stamped again.** Looping an mp3 leaves a gap in its timestamps at each loop, about 25 ms for the
@@ -475,6 +483,15 @@ reel's audio is as long as its video to 5 ms:
 - **amerge and pan, not amix.** With the video copied, `amix` in ffmpeg 6.1 cut 27 to 70 ms off the
   end of the reel's audio in every shape tried but one, a song that ended before the reel. `amerge`
   and `pan` kept every sample in each shape.
+- **The start in samples.** `musicFilter` counts the offset in samples at 48 kHz, so the song's first
+  sample lands exactly. On 2026-12-19 `verify-reel-music.mjs` put a 7.5 s AAC click track 3 s into a
+  19 s reel and 5 s before it, and every click landed within 0.04 ms of where the start puts it,
+  loops included. Two reels rendered by the app at +3 s and −5 s measured within 0.02 ms with
+  `--beats`.
+- **A looped AAC song loses its first frame at each seam.** With `-stream_loop -1`, an `.m4a` song
+  restarts without its priming frame, so about 23 ms after each seam comes out near silent (a click
+  there peaked at 0.012 against 0.805 in the same song as `.wav`). The first play is whole. The
+  click track keeps its clicks off the seam for this reason.
 
 A reel's length is the title's frames plus the sum of its padded spans, each cut to whole 30 fps
 frames (`reelDuration`). Liam's three July clips at 1.5 s padding span 23.957 s and render as 718
@@ -516,6 +533,17 @@ first frame. Then:
   frame and starts the waiting deck that much early.
 - **The title** is drawn from `titleLayout`, the render's own layout numbers, as an SVG over line
   1's first frame. It fades in from black only while playing, so a paused stage at 0 shows the name.
+- **The song** plays on an `<audio>` in `ReelPlayer.svelte`, which `SongFollower` drives from `t` to
+  where the render puts the song. It is silent before `music_start_s`, then plays from the song's
+  start and loops. It plays at `music_gain`, and the decks play at `original_gain` (1 with no song,
+  muted under Audio None). `ReelPlayback.moving` is true from a deck's first moving frame, or the
+  title's first tick, until a pause or seek. The song plays only while it is true, and only once `t`
+  has run 30 ms, since a deck's `currentTime` creeps for about 80 ms as it starts (5, 0, 11, 0, 0,
+  12 ms steps). The song is put a learned lead ahead (about 45 ms), because Chrome's audio takes
+  that long to move after `play()` or a seek. It is moved again only when 8 readings average more
+  than 30 ms off. The follower loops the song itself, since Chrome's `loop` stalls at the seam like
+  a seek and fell 88 ms behind. Playing the highlight stops the ▶ audition under Music, and the
+  audition pauses the highlight. Liam asked on 2026-12-19 to hear the song against the clips.
 
 `scripts/verify-timeline-joins.mjs` measures every join. It records each frame both decks present
 and when each goes on screen. Then it reports the last frame of the line ending, any frame past its
@@ -533,10 +561,20 @@ earlier line, and the joins around it fail. On 2026-12-19 a reel of both barcode
 the same 4 checks before and after a change, and a reel of its lines from one chapter passed every
 check. Measure a reel whose lines come from one file, or whose frame ranges don't overlap.
 
-**The strip** is `ReelTimeline.svelte`, two lanes on one track that scrolls sideways.
-`stripSegments` lays out the title and then each line, as wide as its length but no narrower than
-44 px, and both lanes share that layout. A drag keeps the scale it started with, so the strip
-doesn't rescale under the pointer. The playhead crosses both lanes.
+`scripts/verify-preview-music.mjs` measures the song against the clips. Every animation frame it
+turns the on-screen deck's `currentTime` and the song's into reel time, then plays from 0, pauses,
+seeks three times on the scrub lane, and scrubs, all while playing. A frame counts when both clocks
+ran at 40% speed or more. It fails past 50 ms and prints the worst over the start-up frames it left
+out. The reel's lines must come from one file without overlapping, so the deck's time names its
+line. On 2026-12-19, headless and unmuted, on test-footage drafts with a 7.5 s click track at +3 s
+and −5 s, four runs passed every step. The medians were −10 to +11 ms, and the worst frame was
+44.8 ms, each the first frame after a start. The picture itself is late after the title: line 1's
+second frame showed 25 to 30 ms after a perfect cut (`verify-timeline-joins.mjs`).
+
+**The strip** is `ReelTimeline.svelte`, two lanes on one track that scrolls sideways, or three with
+a song. `stripSegments` lays out the title and then each line, as wide as its length but no
+narrower than 44 px, and every lane shares that layout. A drag keeps the scale it started with, so
+the strip doesn't rescale under the pointer. The playhead crosses every lane.
 
 - **The scrub lane** (`data-scrub`, 48 px) is on top. It holds the ruler, a faint tint on every
   other segment so the lanes read as one timeline, the playhead's triangle, and a marker with the
@@ -545,6 +583,18 @@ doesn't rescale under the pointer. The playhead crosses both lanes.
   old 72 px strip and a press almost always landed on one.
 - **The lines lane** (36 px) holds a faint title block and the line blocks, with their thumbnail,
   name, length, and zoom and offline badges.
+- **The music lane** (`data-music`, 20 px) is at the bottom while the draft has a song. Its height
+  comes out of the scrub lane, which is 32 px then, so the strip still ends above the fold: 897 of
+  900 px at 1440x900 and 767 of 768 at 1024x768. A 22 px lane under a 48 px scrub lane ended 15
+  to 17 px below. Each play of the song is a bar (`musicSpan`, `data-song-bar` with the play's
+  number). The first names the song and says "at 0:03.0", or "from 0:12.0 in" with a ◂ when the
+  song began before the reel, and the loops are fainter. A press on any bar is a `song` drag,
+  which slides the song's start with the reel time under the pointer, carried past either end of
+  the strip at its scale. The start is held to [−song length, reel length) (`clampMusicStart`) and
+  snapped to 0 and each line's start within 6 px (`snapMusicStart`), unless Alt is down. The page
+  records each drag as one undo step (`slideSong`), and the options save it. A click selects the
+  bar. A line selected unselects it. On a rendered reel the lane is read-only, and a press scrubs.
+  Liam asked on 2026-12-19 to slide the song as a track, to line a beat up with a cut.
 
 The ruler is `rulerTicks` in `src/lib/ruler.ts`. Its interval is one of the editor ruler's steps,
 the finest that keeps ticks 72 px apart where the strip packs the most seconds into a pixel
@@ -554,11 +604,11 @@ strip leaves off a tick whose label can't fit before its end.
 
 One `Drag` union says what the pointer is doing: `press`, `move` (reorder, with the other blocks
 sliding to open a gap), `trim` (the selected block's edges, through `trimLine`, with the player
-showing the frame under the handle by `show`), or `scrub` (a press in the scrub lane, or between
-blocks in the lines lane). A click on a line selects it and seeks there. A draft with no lines
-shows only its hint, across both lanes. The selected line's panel, `LinePanel.svelte`, has its
-ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves, Reset to clip, Remove, Open
-video, and its clip's tags.
+showing the frame under the handle by `show`), `scrub` (a press in the scrub lane, or off a block in
+the lines or music lane), or `song` (the song's bar, above). A click on a line selects it and seeks
+there. A draft with no lines shows only its hint, across the lanes. The selected line's panel,
+`LinePanel.svelte`, has its ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves,
+Reset to clip, Remove, Open video, and its clip's tags.
 
 **Offline lines.** A render cuts from the originals, so a draft with a line whose video is offline
 (see The Videos page) can't render. Its block shows an "offline" badge, Render is off, and a note
@@ -577,15 +627,16 @@ selected, the panel shows the first line's ends, the count, and Remove for all o
 one line. Liam asked on 2026-12-18 to copy a crop onto a long run of clips.
 
 **Keys** work while the timeline or its panel has focus: Space plays, the arrows step a frame (with
-Shift, a second), `[` and `]` set the selected line's ends to the playhead when the playhead is in
-it, Delete removes the selected lines, Esc stops framing or else deselects, and Cmd+Z and
-Cmd+Shift+Z step the undo history. Cmd+A, Cmd+C, and Cmd+V select every line, copy the panel's
-line's framing, and paste it on the selected lines (`commandKeys`). A Cmd key whose `when` is false
-stays with the browser. While framing, + and − zoom the rect, from anywhere outside a text field. A
-rendered reel takes Space, the arrows, and Esc. With one line selected and no name field open, an
-action key starts tagging its clip through `TagFlow`, as in the editor, and the tag writes join the
-same undo history. When a tag step ends, focus goes back to the strip. Liam asked on 2026-12-16 for
-tagging on the timeline.
+Shift, a second) or, with the song's bar selected, nudge the song 0.1 s (with Shift, 1 s) as one
+undo step each, `[` and `]` set the selected line's ends to the playhead when the playhead is in it,
+Delete removes the selected lines, Esc stops framing or else deselects the song or the lines, and
+Cmd+Z and Cmd+Shift+Z step the undo history. Cmd+A, Cmd+C, and Cmd+V select every line, copy the
+panel's line's framing, and paste it on the selected lines (`commandKeys`). A Cmd key whose `when`
+is false stays with the browser. While framing, + and − zoom the rect, from anywhere outside a text
+field. A rendered reel takes Space, the arrows, and Esc. With one line selected and no name field
+open, an action key starts tagging its clip through `TagFlow`, as in the editor, and the tag writes
+join the same undo history. When a tag step ends, focus goes back to the strip. Liam asked on
+2026-12-16 for tagging on the timeline.
 
 ## Framing a line
 
@@ -1317,12 +1368,16 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    server and run the script with `--library` and `--reel` on it.
 7. For changes to the Highlights player, run `scripts/verify-timeline-joins.mjs` on a reel of the
    test footage and on a real reel. No line may show a frame past its out frame, and every cut
-   must land within two frames. For timeline edits, trim a line and read it back with
+   must land within two frames. For the song in the preview, run `scripts/verify-preview-music.mjs`
+   on a draft of the test footage with a song at a positive and at a negative start. For timeline
+   edits, trim a line and read it back with
    `GET /api/reels/<id>`: its ends must be whole frames. Render a draft you trimmed and reordered,
    and read each part's first barcode in the file.
 8. For changes to the song mix, run `scripts/verify-reel-music.mjs`, and on a real reel, render it
    with and without a song made by `ffmpeg -f lavfi -i sine=frequency=440:duration=10` and run it
-   with `--reels`. It checks that the audio is as long as the video, that the song holds steady,
+   with `--reels`. For the song's start, render a draft with the click song (`--clicks`) at a
+   positive and at a negative start, and run `--beats` on each. `--reels` checks that the audio is
+   as long as the video, that the song holds steady,
    loops, and falls over the last 2 s, and that the clips' sound is under it at `original_gain`.
 9. For YouTube changes, run `npm test` (the mock tests) and then Connect and Upload against the mock
    (see YouTube). There is no real upload until a user connects.

@@ -369,13 +369,14 @@ You make a highlight in three steps. Pick the clips, adjust the timeline, and re
 ### Adjust the timeline
 
 The player plays the timeline from the proxies, opening title included. Press Space or click
-the picture to play or pause. The song plays only in the rendered highlight.
+the picture to play or pause. A song plays under the clips where the rendered highlight will have
+it, at the volumes set under **Music**.
 
 Under the player, the timeline has two lanes. The top lane is a time ruler. Press or drag anywhere
 on it to scrub through the highlight, and hover it to see the time under the pointer. The lane
 below shows each clip as a block as wide as it is long. A clip on the timeline is a line. Changing
 a line never changes its clip, and changing the clip in the editor later never changes the line.
-Click a line to select it.
+Click a line to select it. With a song, a third lane under the lines holds it (see Slide the song).
 
 **Padding**, in the timeline's header, sets how long each line runs before and after its clip's
 in and out. A new highlight pads 1 second before and half a second after, which leaves room for the cut
@@ -399,19 +400,36 @@ These keys work while the timeline has focus:
 | Key | Does |
 |---|---|
 | Space | Play or pause |
-| ← and → | Step one frame |
-| Shift+← and Shift+→ | Step one second |
+| ← and → | Step one frame, or nudge the selected song a tenth of a second |
+| Shift+← and Shift+→ | Step one second, or nudge the selected song a second |
 | [ and ] | Set the selected line's start or end to the playhead |
 | Delete | Remove the selected lines |
 | S, A, F, and the other action keys | Tag the selected line's clip |
 | Cmd+A | Select every line |
 | Cmd+C and Cmd+V | Copy the selected line's framing, and paste it on every selected line |
-| Esc | Stop framing, or deselect the lines |
+| Esc | Stop framing, or deselect the song or the lines |
 | Cmd+Z and Cmd+Shift+Z | Undo and redo |
 
 The draft saves each change a moment after you make it, while "Saving" shows beside the timeline.
 If you delete a clip that is on a draft's timeline, its line goes with it, and the timeline says
 so.
+
+### Slide the song
+
+With a song picked under **Music**, the lane under the lines shows it as a bar named for the song,
+from where it starts for as long as it plays. Fainter bars after it show where it loops. Slide the
+song to line a beat up with a cut.
+
+- Drag the bar left or right. Its start snaps to the highlight's start and to the start of each
+  line. Hold Alt to slide it without the snap. The bar says where the song starts, such as
+  "at 0:03.0".
+- Drag it left past the start to open the highlight partway into the song. The bar shows ◂ and
+  says how far in, such as "from 0:12.0 in".
+- Click the bar to select it, then press ← or → to nudge it a tenth of a second, or a second with
+  Shift. Esc deselects it.
+
+Each drag and each nudge is one step for Cmd+Z. A rendered highlight shows its song's lane and
+can't change it.
 
 ### Zoom in on part of the frame
 
@@ -509,8 +527,9 @@ Keep `proxy/`. A deleted proxy encodes again from its original, so a video with 
 
 ## Add a song
 
-A highlight can play a song under its clips. The song starts with the highlight, starts again if it ends
-first, and fades out over the highlight's last 2 seconds.
+A highlight can play a song under its clips. The song starts with the highlight until you slide it
+on the timeline (see Slide the song). It starts again if it ends first, and fades out over the
+highlight's last 2 seconds.
 
 1. Under **Music** on the Highlights page, press **Add a song** and choose a file, or drop the file
    on **Music**. clipper copies it into the library's `music/` folder. You can also put files
@@ -523,7 +542,9 @@ first, and fades out over the highlight's last 2 seconds.
 2. Pick the song in the list. ▶ plays it so you can check it.
 3. Set the two volumes. **Music** is the song. **Original** is the clips' own sound under it, 35% at
    first so the squeaks and the calls stay.
-4. Press **Render**.
+4. Play the highlight to hear them together, and slide the song on the timeline to put a beat on
+   a cut.
+5. Press **Render**.
 
 clipper takes `.mp3`, `.m4a`, `.wav`, and `.aac` files. Pick **None** to take the song off.
 
