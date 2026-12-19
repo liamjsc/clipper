@@ -3,6 +3,7 @@ import {
 	boxTransform,
 	cropBadge,
 	cropFilter,
+	cropLabel,
 	cssTransform,
 	effectiveHeight,
 	fitRect,
@@ -214,6 +215,14 @@ describe('cropBadge', () => {
 		expect(cropBadge({ start: middle, end: null })).toBe('2×');
 		expect(cropBadge({ start: fitRect(1.5, 0.5, 0.5), end: middle })).toBe('1.5→2×');
 		expect(cropBadge({ start: middle, end: moveRect(middle, 0.2, 0) })).toBe('2× pan');
+	});
+});
+
+describe('cropLabel', () => {
+	it('says a framing in words', () => {
+		expect(cropLabel(null)).toBe('Full frame');
+		expect(cropLabel({ start: middle, end: null })).toBe('Zoom 2×, held');
+		expect(cropLabel({ start: fitRect(1.5, 0.5, 0.5), end: middle })).toBe('Zoom 1.5→2×');
 	});
 });
 

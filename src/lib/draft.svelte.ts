@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import { call, type Requests } from './tagflow.svelte.ts';
-import type { Line } from './timeline.ts';
+import { allLines, keepSelected, NO_SELECTION, pickLine, removeLines, type Line, type Pick, type Selection } from './timeline.ts';
 import { emptyHistory, record, redo, undo, type Entry, type History } from './undo.ts';
 
 /** How long after the last edit a draft's lines are saved. */
@@ -16,8 +16,12 @@ export class DraftLines {
 	readonly editable: boolean;
 	lines = $state.raw<Line[]>([]);
 	settled = $state.raw<Line[]>([]);
-	/** The selected line's clip. A clip is on a timeline once, so it names the line. */
-	selected = $state<number | null>(null);
+	/** The selected lines. A clip is on a timeline once, so its id names its line. */
+	selection = $state.raw<Selection>(NO_SELECTION);
+	/** The line the panel and Framing show: the first selected one in timeline order. */
+	readonly selected = $derived(this.lines.find((l) => this.selection.ids.has(l.clipId))?.clipId ?? null);
+	/** How many lines are selected. Trims, nudges, and tags act on one only. */
+	readonly count = $derived(this.selection.ids.size);
 	history = $state.raw<History>(emptyHistory());
 	/** True from an edit until the save that follows it lands. */
 	saving = $state(false);
@@ -41,6 +45,25 @@ export class DraftLines {
 
 	get index(): number {
 		return this.lines.findIndex((l) => l.clipId === this.selected);
+	}
+
+	/** Selects lines as a click does: one, a toggle (Cmd+click), or a range (Shift+click). */
+	select(clipId: number, pick: Pick = 'one'): void {
+		this.selection = pickLine(this.selection, this.lines, clipId, pick);
+	}
+
+	selectAll(): void {
+		this.selection = allLines(this.lines);
+	}
+
+	deselect(): void {
+		this.selection = NO_SELECTION;
+	}
+
+	/** Removes every selected line as one undo step. */
+	removeSelected(): void {
+		if (!this.count) return;
+		this.set(this.count === 1 ? 'remove a line' : `remove ${this.count} lines`, removeLines(this.lines, this.selection.ids));
 	}
 
 	/** Replaces the lines as one undo step named `label`. */
@@ -79,7 +102,7 @@ export class DraftLines {
 	#apply(lines: Line[]): void {
 		this.lines = lines;
 		this.settled = lines;
-		if (this.selected !== null && !lines.some((l) => l.clipId === this.selected)) this.selected = null;
+		this.selection = keepSelected(this.selection, lines);
 		this.#schedule();
 	}
 

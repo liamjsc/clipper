@@ -4,11 +4,12 @@
 	import type { DraftLines } from '$lib/draft.svelte';
 	import type { FlowAction, FlowTag, TagFlow } from '$lib/tagflow.svelte';
 	import { formatTimecode, toFrame } from '$lib/timecode';
-	import { lineLength, moveLine, removeLine, sameLine, trimLine, type Line } from '$lib/timeline';
+	import { lineLength, moveLine, sameLine, trimLine, type Line } from '$lib/timeline';
 
 	/**
 	 * The selected line: its ends as timecodes in its video with nudges, its place, Reset to clip,
-	 * Remove, Open video, and its clip's tags. A rendered reel's line shows its ends only.
+	 * Remove, Open video, and its clip's tags. A rendered reel's line shows its ends only. With
+	 * several lines selected it shows the first one's ends, the count, and Remove for all of them.
 	 */
 	let {
 		draft,
@@ -34,6 +35,7 @@
 	} = $props();
 
 	const fps = $derived(clip.sourceFps);
+	const many = $derived(draft.count > 1);
 	const index = $derived(draft.index);
 	const source = $derived({ durationS: clip.sourceDurationS, fps: clip.sourceFps });
 	const NUDGES = [
@@ -63,21 +65,24 @@
 		<span class="n mono">{index + 1}</span>
 		<b class="name">{clip.name}</b>
 		<span class="faint mono">{lineLength(line).toFixed(2)} s</span>
+		{#if many}<span class="count" data-count>{draft.count} lines selected</span>{/if}
 		<span class="spacer"></span>
-		{#if draft.editable}
+		{#if many}
+			{#if draft.editable}<button class="btn small danger" onmousedown={keep} onclick={() => draft.removeSelected()} data-remove>Remove {draft.count}</button>{/if}
+		{:else if draft.editable}
 			<button class="btn small" onmousedown={keep} disabled={index <= 0} onclick={() => draft.set('move a line', moveLine(draft.lines, index, index - 1))} aria-label="Move earlier">‹</button>
 			<button class="btn small" onmousedown={keep} disabled={index >= draft.lines.length - 1} onclick={() => draft.set('move a line', moveLine(draft.lines, index, index + 1))} aria-label="Move later">›</button>
 			<button class="btn small" onmousedown={keep} disabled={sameLine(line, fromClip)} onclick={reset} data-reset>Reset to clip</button>
-			<button class="btn small danger" onmousedown={keep} onclick={() => draft.set('remove a line', removeLine(draft.lines, index))} data-remove>Remove</button>
+			<button class="btn small danger" onmousedown={keep} onclick={() => draft.removeSelected()} data-remove>Remove</button>
 		{/if}
-		<a class="btn small" {href} data-open>Open video</a>
+		{#if !many}<a class="btn small" {href} data-open>Open video</a>{/if}
 	</div>
 	<div class="ends">
 		{#each [['in', 'In', line.inS], ['out', 'Out', line.outS]] as const as [side, label, at] (side)}
 			<div class="end" data-end={side}>
 				<span class="label">{label}</span>
 				<b class="mono" data-tc>{tc(at)}</b>
-				{#if draft.editable}
+				{#if draft.editable && !many}
 					{#each NUDGES as [text, by, unit] (text)}
 						<button class="nudge mono" onmousedown={keep} onclick={() => nudge(side, by, unit)} data-nudge="{side}{by > 0 ? '+' : ''}{by}{unit}">{text}</button>
 					{/each}
@@ -85,7 +90,9 @@
 			</div>
 		{/each}
 	</div>
-	{#if draft.editable}
+	{#if many}
+		{#if status}<p class="status {status.tone}" data-status>{status.text}</p>{/if}
+	{:else if draft.editable}
 		<div class="tags">
 			<TagChips {flow} clipId={line.clipId} tags={clip.tags} label={chip} />
 			{#if status}<p class="status {status.tone}" data-status>{status.text}</p>{/if}
@@ -100,6 +107,7 @@
 	.n { color: var(--clip); font-weight: 700; }
 	.name { font-size: 15px; }
 	.spacer { flex: 1; }
+	.count { font-size: 13px; color: var(--clip); font-weight: 600; }
 	.head .btn { align-self: center; }
 	.ends { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 	.end { display: flex; align-items: center; gap: 6px; font-size: 12px; }

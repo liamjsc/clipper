@@ -11,7 +11,7 @@
 	import type { DraftLines } from '$lib/draft.svelte';
 	import type { ReelPlayback } from '$lib/reelplayer.svelte';
 	import { REEL_FPS, titleFrames } from '$lib/reels';
-	import { lineLength, moveLine, reelTimeOf, stripSegments, timeOfX, trimLine, xOfTime, type Line } from '$lib/timeline';
+	import { lineLength, moveLine, reelTimeOf, stripSegments, timeOfX, trimLine, xOfTime, type Line, type Pick } from '$lib/timeline';
 
 	let { draft, clips, titleS, playback, strip = $bindable() }: { draft: DraftLines; clips: ReadonlyMap<number, StripClip>; titleS: number; playback: ReelPlayback; strip?: HTMLElement } = $props();
 
@@ -106,10 +106,11 @@
 		const to = target;
 		drag = { kind: 'none' };
 		if (d.kind === 'press') {
-			draft.selected = draft.lines[d.index].clipId;
-			playback.seek(timeOfX(layout.segments, localX(e)));
+			const pick: Pick = e.shiftKey ? 'range' : e.metaKey || e.ctrlKey ? 'toggle' : 'one';
+			draft.select(draft.lines[d.index].clipId, pick);
+			if (pick === 'one') playback.seek(timeOfX(layout.segments, localX(e)));
 		} else if (d.kind === 'move') {
-			draft.selected = draft.lines[d.index].clipId;
+			draft.select(draft.lines[d.index].clipId);
 			if (to !== d.index && to >= 0) draft.set('move a line', moveLine(draft.lines, d.index, to));
 		} else if (d.kind === 'trim') {
 			const line = draft.lines[d.index];
@@ -129,6 +130,7 @@
 	tabindex="0"
 	role="listbox"
 	aria-label="Timeline"
+	aria-multiselectable="true"
 	aria-activedescendant={draft.selected === null ? undefined : `line-${draft.selected}`}
 	onpointerdown={down}
 	onpointermove={move}
@@ -146,13 +148,13 @@
 			<div
 				id="line-{line.clipId}"
 				class="line"
-				class:selected={draft.selected === line.clipId}
+				class:selected={draft.selection.ids.has(line.clipId)}
 				class:lifted={drag.kind === 'move' && drag.index === i}
 				style:left="{b.x}px"
 				style:width="{b.w}px"
 				style:translate="{shift(i)}px 0"
 				role="option"
-				aria-selected={draft.selected === line.clipId}
+				aria-selected={draft.selection.ids.has(line.clipId)}
 				data-line={line.clipId}
 				data-index={i}
 			>
@@ -164,7 +166,7 @@
 					</span>
 				</span>
 				{#if line.crop}<span class="zoom mono" title="Zoomed in" data-zoom>{cropBadge(line.crop)}</span>{/if}
-				{#if draft.selected === line.clipId && draft.editable}
+				{#if draft.count === 1 && draft.selected === line.clipId && draft.editable}
 					<span class="edge in" data-edge="in" title="Drag to move the start"></span>
 					<span class="edge out" data-edge="out" title="Drag to move the end"></span>
 				{/if}

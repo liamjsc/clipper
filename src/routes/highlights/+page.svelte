@@ -6,10 +6,11 @@
 	import FramingControls from '$lib/components/FramingControls.svelte';
 	import LinePanel from '$lib/components/LinePanel.svelte';
 	import ReelPlayer, { type Framing } from '$lib/components/ReelPlayer.svelte';
-	import { ZOOM_STEP, zoomRect, zoomStep, type CropEnd, type Rect } from '$lib/crop';
+	import { cropLabel, ZOOM_STEP, zoomRect, zoomStep, type Crop, type CropEnd, type Rect } from '$lib/crop';
 	import ReelTimeline from '$lib/components/ReelTimeline.svelte';
 	import { REEL_AUDIO, REEL_ORDERS, YOUTUBE_PRIVACY, type ReelAudio, type ReelOrder, type YouTubePrivacy } from '$lib/domain';
 	import { DraftLines } from '$lib/draft.svelte';
+	import { framingClipboard } from '$lib/framing.svelte';
 	import { formatLength, formatWhen } from '$lib/format';
 	import { count } from '$lib/library';
 	import { ReelPlayback, type PlayLine } from '$lib/reelplayer.svelte';
@@ -32,7 +33,7 @@
 	import { sessionLabel, videoUrl } from '$lib/sessions';
 	import { call, TagFlow, type Tone } from '$lib/tagflow.svelte';
 	import { frameContaining, frameStart } from '$lib/timecode';
-	import { clipLine, lineAt, reelTimeOf, removeLine, sameLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
+	import { clipLine, lineAt, reelTimeOf, sameLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 	import { songStatus, type SongJob } from '$lib/ytdlp';
 
@@ -515,7 +516,7 @@
 	const framing = $derived.by((): Framing | null => {
 		const crop = selectedLine?.crop;
 		const end = editing;
-		if (!end || !crop || !selectedClip || !draft?.editable || playback.playing || !playheadInSelected) return null;
+		if (!end || !crop || !selectedClip || !draft?.editable || draft.count !== 1 || playback.playing || !playheadInSelected) return null;
 		return { rect: end === 'end' && crop.end ? crop.end : crop.start, source: selectedClip.sourceSize, onchange: (rect, live) => frameEnd(end, rect, live) };
 	});
 
@@ -526,7 +527,7 @@
 		actions: () => data.actions,
 		players: () => data.players,
 		recent: () => data.recent,
-		target: () => (draft?.editable ? draft.selected : null),
+		target: () => (draft?.editable && draft.count === 1 ? draft.selected : null),
 		tags: () => data.clips.flatMap((c) => c.tagRows),
 		refresh: invalidateAll,
 		commit: (label, server) => draft?.recordRequests(label, server, invalidateAll),
@@ -561,6 +562,10 @@
 	/** `[` and `]`: the selected line's start or end to the frame under the playhead, when the playhead is in that line. */
 	function endAtPlayhead(side: 'in' | 'out') {
 		if (!draft || !selectedLine || !selectedClip) return;
+		if (draft.count > 1) {
+			lineNote = { text: 'Select one line to trim it.', tone: 'hint' };
+			return;
+		}
 		const lines = draft.lines;
 		const place = lineAt(lines, playback.t, titleS);
 		if (place?.kind !== 'line' || lines[place.index].clipId !== selectedLine.clipId) {
@@ -573,13 +578,34 @@
 		draft.set(`set the ${side === 'in' ? 'start' : 'end'} to the playhead`, lines.map((l) => (l.clipId === next.clipId ? next : l)));
 	}
 
-	const removeSelected = () => draft?.selected != null && draft.set('remove a line', removeLine(draft.lines, draft.index));
+	const removeSelected = () => draft?.removeSelected();
+
+	/** Copies the panel's line's framing, or the full frame, for Paste framing here or in the editor. */
+	function copyFraming() {
+		if (!selectedLine) return;
+		framingClipboard.copied = { crop: selectedLine.crop };
+		lineNote = { text: `Copied the framing: ${cropLabel(selectedLine.crop)}.`, tone: 'info' };
+	}
+
+	/** Puts `crop` on every selected line: one save and one undo step. A move keeps its rects, which run from each line's in to its out. */
+	function frameSelected(crop: Crop | null) {
+		if (!draft?.count) return;
+		const ids = draft.selection.ids;
+		draft.set(draft.count === 1 ? 'paste the framing' : `paste the framing on ${draft.count} lines`, draft.lines.map((l) => (ids.has(l.clipId) ? { ...l, crop } : l)));
+	}
+
+	/** Puts the panel's line's framing on every line. */
+	function frameAll() {
+		if (!draft || !selectedLine) return;
+		const crop = selectedLine.crop;
+		draft.set('apply the framing to every line', draft.lines.map((l) => ({ ...l, crop })));
+	}
 	/** Keys with the timeline focused. A rendered reel takes only the ones in READ_ONLY_KEYS. */
 	const timelineKeys: Record<string, (e: KeyboardEvent) => void> = {
 		' ': (e) => e.repeat || playback.toggle(),
 		ArrowLeft: (e) => (e.shiftKey ? playback.seek(playback.t - 1) : playback.step(-1)),
 		ArrowRight: (e) => (e.shiftKey ? playback.seek(playback.t + 1) : playback.step(1)),
-		Escape: () => (editing ? (editing = null) : draft && (draft.selected = null)),
+		Escape: () => (editing ? (editing = null) : draft?.deselect()),
 		'[': () => endAtPlayhead('in'),
 		']': () => endAtPlayhead('out'),
 		Delete: removeSelected,
@@ -587,20 +613,31 @@
 	};
 	const READ_ONLY_KEYS = new Set([' ', 'ArrowLeft', 'ArrowRight', 'Escape']);
 
+	/** Cmd (or Ctrl) keys with the timeline focused. A key whose `when` is false stays with the browser. */
+	const commandKeys: Record<string, { when: () => boolean; run: (e: KeyboardEvent) => void }> = {
+		z: { when: () => !!draft?.editable, run: (e) => void stepHistory(e.shiftKey ? 'redo' : 'undo') },
+		a: { when: () => !!draft?.editable, run: () => draft?.selectAll() },
+		c: { when: () => selectedLine !== null, run: copyFraming },
+		v: { when: () => !!draft?.editable && draft.count > 0 && framingClipboard.copied !== null, run: () => frameSelected(framingClipboard.copied?.crop ?? null) }
+	};
+
 	/**
 	 * Keys while the timeline or its panel has focus. With a line selected and no name field open,
 	 * an action key starts tagging its clip. The name field keeps its own keys.
 	 */
 	function timelineKey(e: KeyboardEvent) {
 		if (!draft || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
-		if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
-			e.preventDefault();
-			if (draft.editable) void stepHistory(e.shiftKey ? 'redo' : 'undo');
+		if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+			const command = commandKeys[e.key.toLowerCase()];
+			if (command?.when()) {
+				e.preventDefault();
+				command.run(e);
+			}
 			return;
 		}
-		if (e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.altKey) return;
 		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-		const action = draft.editable && draft.selected !== null ? data.actions.find((a) => a.key === key) : undefined;
+		const action = draft.editable && draft.count === 1 ? data.actions.find((a) => a.key === key) : undefined;
 		if (action) {
 			e.preventDefault();
 			if (!e.repeat) tagFlow.feed({ kind: 'action', actionId: action.id });
@@ -723,6 +760,9 @@
 						{editing}
 						onedit={editEnd}
 						onset={(label, crop) => draft && draft.set(label, draft.lines.map((l) => (l.clipId === selectedLine.clipId ? { ...l, crop } : l)))}
+						count={draft.count}
+						onpaste={frameSelected}
+						onapplyall={frameAll}
 					/>
 				{:else}
 					<h2 class="eyebrow">Framing</h2>

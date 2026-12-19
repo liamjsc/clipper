@@ -185,6 +185,11 @@ export function cropBadge(crop: Crop): string {
 	return a === b ? `${a}× pan` : `${a}→${b}×`;
 }
 
+/** A framing in words: "Full frame", "Zoom 2×, held", "Zoom 1.5→2×", or "Zoom 2× pan". */
+export function cropLabel(crop: Crop | null): string {
+	return crop ? `Zoom ${cropBadge(crop)}${crop.end ? '' : ', held'}` : 'Full frame';
+}
+
 type Parsed<T> = T | { error: string };
 
 /** Fractions may drift this far past their limits in a request and still be read. */

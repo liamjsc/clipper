@@ -8,7 +8,11 @@ import {
 	moveLine,
 	parseLines,
 	reelTimeOf,
-	removeLine,
+	allLines,
+	keepSelected,
+	NO_SELECTION,
+	pickLine,
+	removeLines,
 	repadLines,
 	sameLine,
 	stripSegments,
@@ -54,7 +58,7 @@ describe('trimLine', () => {
 	});
 });
 
-describe('moveLine and removeLine', () => {
+describe('moveLine and removeLines', () => {
 	it('moves a line to a new index', () => {
 		expect(ids(moveLine([a, b, c], 0, 2))).toEqual([2, 3, 1]);
 		expect(ids(moveLine([a, b, c], 2, 0))).toEqual([3, 1, 2]);
@@ -64,7 +68,8 @@ describe('moveLine and removeLine', () => {
 
 	it('removes a line and leaves the input alone', () => {
 		const lines = [a, b, c];
-		expect(ids(removeLine(lines, 1))).toEqual([1, 3]);
+		expect(ids(removeLines(lines, new Set([2])))).toEqual([1, 3]);
+		expect(ids(removeLines(lines, new Set([1, 3, 9])))).toEqual([2]);
 		expect(ids(lines)).toEqual([1, 2, 3]);
 	});
 });
@@ -97,6 +102,36 @@ describe('clipLine and sameLine', () => {
 		expect(sameLine(line, { ...line, crop: null })).toBe(false);
 		expect(sameLine(line, { ...line, outS: 14.517 })).toBe(false);
 		expect(sameLine(line, { ...line, clipId: 8 })).toBe(false);
+	});
+});
+
+describe('pickLine, allLines, and keepSelected', () => {
+	const lines = [{ clipId: 5 }, { clipId: 2 }, { clipId: 9 }, { clipId: 4 }, { clipId: 7 }];
+	const sel = (ids: number[], anchor: number | null) => ({ ids: new Set(ids), anchor });
+
+	it('selects one line with a plain click, and makes it the anchor', () => {
+		expect(pickLine(sel([5, 2], 5), lines, 9, 'one')).toEqual(sel([9], 9));
+	});
+
+	it('toggles one line with Cmd+click, and ranges from the last one clicked', () => {
+		const a = pickLine(sel([2], 2), lines, 4, 'toggle');
+		expect(a).toEqual(sel([2, 4], 4));
+		expect(pickLine(a, lines, 2, 'toggle')).toEqual(sel([4], 2));
+		expect(pickLine(a, lines, 5, 'range')).toEqual(sel([5, 2, 9, 4], 4));
+	});
+
+	it('selects the run between the anchor and the line in timeline order, either way', () => {
+		expect(pickLine(sel([2], 2), lines, 7, 'range')).toEqual(sel([2, 9, 4, 7], 2));
+		expect(pickLine(sel([4], 4), lines, 5, 'range')).toEqual(sel([5, 2, 9, 4], 4));
+		expect(pickLine(NO_SELECTION, lines, 9, 'range')).toEqual(sel([9], 9));
+	});
+
+	it('selects every line, and drops lines that left the timeline', () => {
+		expect(allLines(lines)).toEqual(sel([5, 2, 9, 4, 7], 5));
+		expect(allLines([])).toEqual(NO_SELECTION);
+		const kept = sel([2, 9], 2);
+		expect(keepSelected(kept, lines)).toBe(kept);
+		expect(keepSelected(sel([2, 8], 8), lines)).toEqual(sel([2], null));
 	});
 });
 

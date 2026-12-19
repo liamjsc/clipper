@@ -37,6 +37,44 @@ export function sameLine(a: Line, b: Line): boolean {
 	return a.clipId === b.clipId && a.inS === b.inS && a.outS === b.outS && sameCrop(a.crop, b.crop);
 }
 
+/** The lines the strip has selected, by clip, and the line a Shift+click ranges from. */
+export type Selection = { ids: ReadonlySet<number>; anchor: number | null };
+
+export const NO_SELECTION: Selection = { ids: new Set(), anchor: null };
+
+/** How a click picks lines: that line alone, a toggle of it (Cmd+click), or the run from the anchor to it (Shift+click). */
+export type Pick = 'one' | 'toggle' | 'range';
+
+/**
+ * The selection after a click on a line. A plain click or a toggle makes that line the anchor. A
+ * range runs from the anchor to the line, in timeline order, and is a plain click with no anchor.
+ */
+export function pickLine(sel: Selection, lines: readonly { clipId: number }[], clipId: number, pick: Pick): Selection {
+	if (pick === 'toggle') {
+		const ids = new Set(sel.ids);
+		if (!ids.delete(clipId)) ids.add(clipId);
+		return { ids, anchor: clipId };
+	}
+	const from = lines.findIndex((l) => l.clipId === sel.anchor);
+	const to = lines.findIndex((l) => l.clipId === clipId);
+	if (pick === 'range' && from >= 0 && to >= 0) {
+		return { ids: new Set(lines.slice(Math.min(from, to), Math.max(from, to) + 1).map((l) => l.clipId)), anchor: sel.anchor };
+	}
+	return { ids: new Set([clipId]), anchor: clipId };
+}
+
+/** Every line selected, ranging from the first. */
+export function allLines(lines: readonly { clipId: number }[]): Selection {
+	return { ids: new Set(lines.map((l) => l.clipId)), anchor: lines[0]?.clipId ?? null };
+}
+
+/** The selection less the lines no longer on the timeline. It comes back unchanged when they all are. */
+export function keepSelected(sel: Selection, lines: readonly { clipId: number }[]): Selection {
+	const on = new Set(lines.map((l) => l.clipId));
+	if ([...sel.ids].every((id) => on.has(id)) && (sel.anchor === null || on.has(sel.anchor))) return sel;
+	return { ids: new Set([...sel.ids].filter((id) => on.has(id))), anchor: sel.anchor !== null && on.has(sel.anchor) ? sel.anchor : null };
+}
+
 /** The file a line is cut from, which bounds its span. */
 export type LineSource = { durationS: number; fps: number };
 
@@ -64,8 +102,9 @@ export function moveLine<L>(lines: readonly L[], from: number, to: number): L[] 
 	return out;
 }
 
-export function removeLine<L>(lines: readonly L[], index: number): L[] {
-	return lines.filter((_, i) => i !== index);
+/** The lines less those of the clips in `ids`. */
+export function removeLines<L extends { clipId: number }>(lines: readonly L[], ids: ReadonlySet<number>): L[] {
+	return lines.filter((l) => !ids.has(l.clipId));
 }
 
 /** How long a line plays in the reel: its span on whole 30 fps frames, as the render cuts it. */

@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { cropBadge, fitRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
+	import { cropLabel, fitRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
+	import { framingClipboard } from '$lib/framing.svelte';
 
 	/**
 	 * A line's or a clip's framing: Full frame or Zoom, Hold or Move, which end the stage frames,
-	 * and the presets. `onset` gets each change, which the page records as one undo step. `onedit`
-	 * picks the end the stage frames (null shows the result), and the page seeks its player there.
+	 * the presets, and Copy and Paste framing. `onset` gets each change, which the page records as
+	 * one undo step. `onedit` picks the end the stage frames (null shows the result), and the page
+	 * seeks its player there. With several lines selected it offers Paste framing alone.
 	 */
 	let {
 		crop,
@@ -14,7 +16,10 @@
 		onset,
 		editable = true,
 		heading = '',
-		note = ''
+		note = '',
+		count = 1,
+		onpaste,
+		onapplyall
 	}: {
 		crop: Crop | null;
 		source: Size;
@@ -24,9 +29,17 @@
 		editable?: boolean;
 		/** What is framed, after the eyebrow: "2 · Clip 1". */
 		heading?: string;
-		/** Said after the hint, such as where the framing applies. */
+		/** Said in place of the hint while no end is being framed, such as where the framing applies. */
 		note?: string;
+		/** How many lines are selected, on a timeline. */
+		count?: number;
+		/** Puts a pasted framing on every selected line. Without it, Paste sets this one's framing through `onset`. */
+		onpaste?: (crop: Crop | null) => void;
+		/** Puts this framing on every line of the timeline. */
+		onapplyall?: () => void;
 	} = $props();
+
+	const copied = $derived(framingClipboard.copied);
 
 	const PRESETS = [1.5, 2, 3];
 
@@ -45,15 +58,36 @@
 		set(label, crop ? { ...crop, [end]: r } : { start: r, end: null }, editing);
 	}
 
+	function paste(next: Crop | null) {
+		if (onpaste) onpaste(next);
+		else onset('paste the framing', next);
+		onedit(null);
+	}
+
+	const copy = () => (framingClipboard.copied = { crop });
 	const keep = (e: MouseEvent) => e.preventDefault();
 </script>
 
 <div class="framing" data-framing={crop ? (crop.end ? 'move' : 'hold') : 'full'}>
-	<h2 class="head"><span class="eyebrow">Framing</span> <span class="which">{heading}</span></h2>
-	{#if editable}
-		<div class="seg" role="group" aria-label="Framing">
-			<button class:on={!crop} onmousedown={keep} onclick={() => crop && set('show the full frame', null, null)} data-mode="full">Full frame</button>
-			<button class:on={!!crop} onmousedown={keep} onclick={() => (crop ? onedit('start') : set('zoom in', { start: fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'))} data-mode="zoom">Zoom</button>
+	<h2 class="head"><span class="eyebrow">Framing</span> <span class="which">{count > 1 ? `${count} lines selected` : heading}</span></h2>
+	{#if count > 1}
+		{#if editable}
+			<div class="row">
+				<button class="btn small" disabled={!copied} onmousedown={keep} onclick={() => copied && paste(copied.crop)} data-paste>Paste framing</button>
+			</div>
+		{/if}
+		<p class="faint hint">
+			{copied ? `Paste puts ${cropLabel(copied.crop)} on all ${count} lines.` : 'Copy a line’s framing, then paste it here.'} Select one line to change its framing.
+		</p>
+	{:else if editable}
+		<div class="row">
+			<div class="seg" role="group" aria-label="Framing">
+				<button class:on={!crop} onmousedown={keep} onclick={() => crop && set('show the full frame', null, null)} data-mode="full">Full frame</button>
+				<button class:on={!!crop} onmousedown={keep} onclick={() => (crop ? onedit('start') : set('zoom in', { start: fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'))} data-mode="zoom">Zoom</button>
+			</div>
+			{#each PRESETS as z (z)}
+				<button class="btn small" onmousedown={keep} onclick={() => apply(`zoom to ${z}×`, rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5))} data-preset={z}>{z}×</button>
+			{/each}
 		</div>
 		{#if crop}
 			<div class="row">
@@ -84,25 +118,25 @@
 			{/if}
 		{/if}
 		<div class="row">
-			{#each PRESETS as z (z)}
-				<button class="btn small" onmousedown={keep} onclick={() => apply(`zoom to ${z}×`, rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5))} data-preset={z}>{z}×</button>
-			{/each}
+			<button class="btn small" onmousedown={keep} onclick={copy} data-copy-framing>Copy framing</button>
+			<button class="btn small" disabled={!copied} title={copied ? `Paste ${cropLabel(copied.crop)}` : 'Copy a framing first'} onmousedown={keep} onclick={() => copied && paste(copied.crop)} data-paste>Paste framing</button>
+			{#if onapplyall}<button class="btn small" onmousedown={keep} onclick={onapplyall} data-apply-all>Apply to all lines</button>{/if}
 		</div>
+		{#if copied}<p class="faint" data-copied>Copied: {cropLabel(copied.crop)}</p>{/if}
 		<p class="faint hint">
 			{editing
 				? 'Drag the frame to move it, a corner to resize it. Scroll or press + and − to zoom, double-click to center. Play or Done shows the result.'
-				: crop
-					? 'The player shows the result. Adjust frames it again.'
-					: 'Zoom in on part of the frame, such as the scoreboard. The reel stays 1080p.'}
-			{note}
+				: note ||
+					(crop ? 'The player shows the result. Adjust frames it again.' : 'Zoom in on part of the frame, such as the scoreboard. The reel stays 1080p.')}
 		</p>
 	{:else}
-		<p data-read-only><b>{crop ? `Zoom ${cropBadge(crop)}${crop.end ? '' : ', held'}` : 'Full frame'}</b></p>
+		<p data-read-only><b>{cropLabel(crop)}</b></p>
+		<div class="row"><button class="btn small" onmousedown={keep} onclick={copy} data-copy-framing>Copy framing</button></div>
 	{/if}
 </div>
 
 <style>
-	.framing { display: grid; gap: 10px; align-content: start; font-size: 12px; }
+	.framing { display: grid; gap: 8px; align-content: start; font-size: 12px; }
 	.head { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; }
 	.eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); }
 	.which { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
