@@ -1,40 +1,42 @@
 <script lang="ts">
 	import { cropBadge, fitRect, ZOOM_START, zoomReadout, zoomRect, type Crop, type CropEnd, type Rect, type Size } from '$lib/crop';
-	import type { DraftLines } from '$lib/draft.svelte';
-	import type { Line } from '$lib/timeline';
 
 	/**
-	 * The selected line's framing: Full frame or Zoom, Hold or Move, which end the stage frames,
-	 * and the presets. Each change is one undo step on the draft. `onedit`
-	 * picks the end the stage frames (null shows the result), and the page seeks the player there.
+	 * A line's or a clip's framing: Full frame or Zoom, Hold or Move, which end the stage frames,
+	 * and the presets. `onset` gets each change, which the page records as one undo step. `onedit`
+	 * picks the end the stage frames (null shows the result), and the page seeks its player there.
 	 */
 	let {
-		draft,
-		line,
-		heading,
+		crop,
 		source,
 		editing,
-		onedit
+		onedit,
+		onset,
+		editable = true,
+		heading = '',
+		note = ''
 	}: {
-		draft: DraftLines;
-		line: Line;
-		/** Which line this is: "2 · Clip 1". */
-		heading: string;
+		crop: Crop | null;
 		source: Size;
 		editing: CropEnd | null;
 		onedit: (end: CropEnd | null) => void;
+		onset: (label: string, crop: Crop | null) => void;
+		editable?: boolean;
+		/** What is framed, after the eyebrow: "2 · Clip 1". */
+		heading?: string;
+		/** Said after the hint, such as where the framing applies. */
+		note?: string;
 	} = $props();
 
 	const PRESETS = [1.5, 2, 3];
 
-	const crop = $derived(line.crop);
 	/** The end the presets and the readout are about: the one being framed, or the start. */
 	const end = $derived<CropEnd>(editing === 'end' && crop?.end ? 'end' : 'start');
 	const rect = $derived(crop ? (end === 'end' && crop.end ? crop.end : crop.start) : null);
 	const readout = $derived(rect ? zoomReadout(rect, source) : null);
 
 	function set(label: string, next: Crop | null, edit: CropEnd | null) {
-		draft.set(label, draft.lines.map((l) => (l.clipId === line.clipId ? { ...l, crop: next } : l)));
+		onset(label, next);
 		onedit(edit);
 	}
 
@@ -48,7 +50,7 @@
 
 <div class="framing" data-framing={crop ? (crop.end ? 'move' : 'hold') : 'full'}>
 	<h2 class="head"><span class="eyebrow">Framing</span> <span class="which">{heading}</span></h2>
-	{#if draft.editable}
+	{#if editable}
 		<div class="seg" role="group" aria-label="Framing">
 			<button class:on={!crop} onmousedown={keep} onclick={() => crop && set('show the full frame', null, null)} data-mode="full">Full frame</button>
 			<button class:on={!!crop} onmousedown={keep} onclick={() => (crop ? onedit('start') : set('zoom in', { start: fitRect(ZOOM_START, 0.5, 0.5), end: null }, 'start'))} data-mode="zoom">Zoom</button>
@@ -92,6 +94,7 @@
 				: crop
 					? 'The player shows the result. Adjust frames it again.'
 					: 'Zoom in on part of the frame, such as the scoreboard. The reel stays 1080p.'}
+			{note}
 		</p>
 	{:else}
 		<p data-read-only><b>{crop ? `Zoom ${cropBadge(crop)}${crop.end ? '' : ', held'}` : 'Full frame'}</b></p>

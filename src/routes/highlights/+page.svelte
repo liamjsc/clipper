@@ -685,12 +685,13 @@
 			<aside class="side">
 				{#if draft && selectedLine && selectedClip}
 					<FramingControls
-						{draft}
-						line={selectedLine}
+						crop={selectedLine.crop}
 						heading="{draft.index + 1} · {selectedClip.name}"
 						source={selectedClip.sourceSize}
+						editable={draft.editable}
 						{editing}
 						onedit={editEnd}
+						onset={(label, crop) => draft && draft.set(label, draft.lines.map((l) => (l.clipId === selectedLine.clipId ? { ...l, crop } : l)))}
 					/>
 				{:else}
 					<h2 class="eyebrow">Framing</h2>

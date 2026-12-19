@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ClipCard } from '$lib/clipFilter';
+	import { cropBadge } from '$lib/crop';
 	import { Player } from '$lib/scrubber/player.svelte';
 	import { shortDate, videoUrl } from '$lib/sessions';
 	import { fluidTile } from '$lib/sprite';
@@ -58,6 +59,7 @@
 		{:else}
 			<span class="state faint">{clip.state}</span>
 		{/if}
+		{#if clip.crop}<span class="zoom mono" title="Zoomed in reels" data-zoom>{cropBadge(clip.crop)}</span>{/if}
 	</button>
 	<div class="body">
 		<p class="title"><span class="n mono">{clip.n}</span> <span class="name" title={clip.title}>{clip.title}</span></p>
@@ -108,6 +110,7 @@
 	.thumb:hover .play, .thumb:focus-visible .play { opacity: 1; }
 	.scrub { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
 	.state { font-size: 12px; }
+	.zoom { position: absolute; top: 8px; right: 8px; padding: 0 5px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 16px; pointer-events: none; }
 	.body { display: grid; gap: 6px; padding: 10px 12px 12px; min-width: 0; }
 	.title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 	.n { color: var(--clip); font-size: 12px; }

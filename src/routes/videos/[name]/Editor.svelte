@@ -4,7 +4,10 @@
 	import { untrack } from 'svelte';
 	import { highlightsUrl } from '$lib/clipFilter';
 	import { assignLanes, chipLabel, clipName, clipNumbers, clipTitle, playerNames } from '$lib/clips';
+	import CropOverlay from '$lib/components/CropOverlay.svelte';
+	import FramingControls from '$lib/components/FramingControls.svelte';
 	import Timeline from '$lib/components/Timeline.svelte';
+	import { boxTransform, cropBadge, letterbox, rectAt, sameCrop, ZOOM_STEP, zoomRect, zoomStep, type Crop, type CropEnd, type Rect } from '$lib/crop';
 	import { formatFps } from '$lib/format';
 	import { isRange, markIn, markOut, NO_MARKS, nudge, type Marks } from '$lib/marks';
 	import { Player } from '$lib/scrubber/player.svelte';
@@ -41,6 +44,19 @@
 	/** The clip playing over and over: the clip `loop` last started, until it is no longer the selected clip. */
 	let looping = $state<number | null>(null);
 
+	/**
+	 * What the stage shows of the selected clip's framing. `off` is the full frame, which scrubbing
+	 * and marking need. `frame` draws the rect at one end over the full frame to adjust it, and
+	 * `result` wears the crop as the reel will. A change to the focus or the marks turns it off.
+	 */
+	type Framing = { kind: 'off' } | { kind: 'frame'; end: CropEnd } | { kind: 'result' };
+	const FRAMING_OFF: Framing = { kind: 'off' };
+	let framing = $state.raw<Framing>(FRAMING_OFF);
+	/** A crop the stage shows before the clip's row has it: during a drag or a burst of scrolls, and while its save is in flight. */
+	let shownCrop = $state.raw<{ clipId: number; crop: Crop | null } | null>(null);
+	let stageWidth = $state(0);
+	let stageHeight = $state(0);
+
 	type ClipRow = (typeof data.clips)[number];
 	const actionByKey = $derived(new Map(data.actions.map((a) => [a.key, a])));
 	const actionKeys = $derived(data.actions.map((a) => a.key.toUpperCase()).join(' '));
@@ -60,6 +76,10 @@
 	const here = $derived(data.clips.filter((c) => c.sourceId === source.id));
 	/** The selected clip, whose controls stay pinned under the clip list. */
 	const focused = $derived(selected === null ? undefined : data.clips.find((c) => c.id === selected));
+	const focusedCrop = $derived(focused ? (shownCrop?.clipId === focused.id ? shownCrop.crop : focused.crop) : null);
+	/** The selected clip's frames in this video, [in, out). */
+	const span = $derived(focused?.sourceId === source.id ? { in: toFrame(focused.inS, fps), out: toFrame(focused.outS, fps) } : null);
+	const inClip = (frame: number) => span !== null && frame >= span.in && frame < span.out;
 	const bars = $derived.by(() => {
 		const lanes = assignLanes(here);
 		return here.map((c) => ({
@@ -365,9 +385,9 @@
 		const views = { before, after: view() };
 		await invalidateAll();
 		wrote(null);
-		const { id, sourceId, inS, outS, note: clipNote, tags } = clip;
+		const { id, sourceId, inS, outS, note: clipNote, crop, tags } = clip;
 		commit(`delete clip ${n}`, views, {
-			undo: () => call('POST', '/api/clips', { id, sourceId, inS, outS, note: clipNote, tags: tags.map(tagBody) }),
+			undo: () => call('POST', '/api/clips', { id, sourceId, inS, outS, note: clipNote, crop, tags: tags.map(tagBody) }),
 			redo: () => call('DELETE', `/api/clips/${id}`)
 		});
 		say(`Clip ${n} deleted.`);
@@ -382,6 +402,81 @@
 			say(`Not deleted: ${(e as Error).message}`, 'error');
 		}
 	}
+
+	$effect(() => {
+		void focus;
+		void marks;
+		untrack(() => (framing = FRAMING_OFF));
+	});
+
+	/** Playing shows the result. */
+	$effect(() => {
+		const playing = player.transport.kind !== 'paused';
+		untrack(() => {
+			if (playing && framing.kind === 'frame') framing = { kind: 'result' };
+		});
+	});
+
+	/** Picks the end to frame and pauses there: a move's end always, a hold only when the playhead is outside the clip. Null shows the result. */
+	function frameAt(end: CropEnd | null) {
+		if (!span) return;
+		if (!end) {
+			framing = { kind: 'result' };
+			return;
+		}
+		framing = { kind: 'frame', end };
+		player.pause();
+		if (!focusedCrop?.end && inClip(player.frame)) return;
+		player.seek(end === 'start' ? span.in : span.out - 1);
+	}
+
+	/** Saves the selected clip's crop as one undo step back to `was`, what it showed before. The stage shows it at once. */
+	async function setCrop(label: string, next: Crop | null, was: Crop | null) {
+		const clip = focused;
+		if (!clip) return;
+		shownCrop = { clipId: clip.id, crop: next };
+		if (!sameCrop(next, was) && (await api('PATCH', `/api/clips/${clip.id}`, { crop: next }))) {
+			await invalidateAll();
+			wrote(clip.id);
+			commit(label, null, {
+				undo: () => call('PATCH', `/api/clips/${clip.id}`, { crop: was }),
+				redo: () => call('PATCH', `/api/clips/${clip.id}`, { crop: next })
+			});
+		}
+		if (shownCrop?.clipId === clip.id && shownCrop.crop === next) shownCrop = null;
+	}
+
+	/** The crop before a drag or a burst of scrolls on the overlay began, so the gesture saves once, as one undo step. */
+	let gestureFrom: Crop | null = null;
+	function frameEnd(end: CropEnd, rect: Rect, live: boolean) {
+		const crop = focusedCrop;
+		if (!focused || !crop) return;
+		const next = { ...crop, [end]: rect };
+		if (live) {
+			gestureFrom ??= crop;
+			shownCrop = { clipId: focused.id, crop: next };
+			return;
+		}
+		const before = gestureFrom ?? crop;
+		gestureFrom = null;
+		void setCrop('frame the clip', next, before);
+	}
+
+	/** The rect the overlay frames: while framing an end, paused, with the playhead in the clip. */
+	const overlay = $derived.by(() => {
+		const crop = focusedCrop;
+		if (framing.kind !== 'frame' || !crop || player.transport.kind !== 'paused' || !inClip(player.frame)) return null;
+		const end = framing.end;
+		return { rect: end === 'end' && crop.end ? crop.end : crop.start, onchange: (rect: Rect, live: boolean) => frameEnd(end, rect, live) };
+	});
+	const zoomBy = (steps: number) => overlay?.onchange(zoomRect(overlay.rect, zoomStep(overlay.rect) + steps * ZOOM_STEP), false);
+	const frame = $derived(letterbox({ width: stageWidth, height: stageHeight }));
+	/** The video's transform while it shows the result: the crop at the frame on screen, inside the clip. */
+	const zoomed = $derived.by(() => {
+		const crop = focusedCrop;
+		if (framing.kind !== 'result' || !crop || !span || !inClip(player.shown)) return null;
+		return boxTransform(rectAt(crop, (player.shown - span.in) / (span.out - span.in)), frame);
+	});
 
 	const tagFlow = new TagFlow({
 		actions: () => data.actions,
@@ -445,6 +540,7 @@
 		e: () => edit(),
 		Escape: () => {
 			if (tagFlow.step.kind !== 'idle') tagFlow.cancel();
+			else if (framing.kind !== 'off') framing = FRAMING_OFF;
 			else if (editing !== null) cancelEdit();
 			else clear();
 		},
@@ -464,6 +560,11 @@
 		}
 		if (e.metaKey || e.ctrlKey || e.altKey) return;
 		if (typing) return;
+		if (overlay && ['+', '=', '-', '_'].includes(e.key)) {
+			e.preventDefault();
+			zoomBy(e.key === '+' || e.key === '=' ? 1 : -1);
+			return;
+		}
 		const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 		const action = actionByKey.get(key);
 		if (action) {
@@ -502,9 +603,23 @@
 		</header>
 
 		{#if source.proxyStatus === 'ready'}
-			<div class="stage">
+			<div class="stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
 				<!-- svelte-ignore a11y_media_has_caption -->
-				<video bind:this={video} src="/media/proxy/{source.id}" preload="auto" playsinline disablepictureinpicture></video>
+				<video
+					bind:this={video}
+					src="/media/proxy/{source.id}"
+					preload="auto"
+					playsinline
+					disablepictureinpicture
+					style:transform={zoomed?.transform}
+					style:transform-origin={zoomed?.origin}
+				></video>
+				{#if zoomed}<div class="mask" style:left="{frame.left}px" style:top="{frame.top}px" style:width="{frame.width}px" style:height="{frame.height}px"></div>{/if}
+				{#if overlay}
+					<div class="frame" style:left="{frame.left}px" style:top="{frame.top}px" style:width="{frame.width}px" style:height="{frame.height}px">
+						<CropOverlay rect={overlay.rect} {source} onchange={overlay.onchange} />
+					</div>
+				{/if}
 			</div>
 
 			<div class="readout">
@@ -613,6 +728,7 @@
 						<span class="line">
 							<span class="n mono">{n}</span>
 							<span class="name" data-testid="clip-name">{titles.get(clip.id)}</span>
+							{#if clip.crop}<span class="zoom mono" title="Zoomed in reels" data-zoom>{cropBadge(clip.crop)}</span>{/if}
 							{#if saved?.clipId === clip.id}<span class="row-saved" data-testid="row-saved">✓ Saved</span>{/if}
 						</span>
 						<span class="meta">
@@ -642,6 +758,14 @@
 					{/if}
 				</div>
 				<TagChips flow={tagFlow} clipId={focused.id} tags={focused.tags} label={(tag) => chipLabel(tag, shortNames)} />
+				<FramingControls
+					crop={focusedCrop}
+					{source}
+					editing={framing.kind === 'frame' ? framing.end : null}
+					onedit={frameAt}
+					onset={(label, next) => void setCrop(label, next, focusedCrop)}
+					note="Applies in reels. Exports stay full frame."
+				/>
 			{/if}
 			<div class="statusline">
 				<p class="status {status.tone}" data-testid="status">{status.text}</p>
@@ -695,6 +819,9 @@
 		object-fit: contain;
 		display: block;
 	}
+	.frame { position: absolute; }
+	/* The zoomed picture spills past the frame. This covers the stage outside it. */
+	.mask { position: absolute; box-shadow: 0 0 0 100vmax #000; pointer-events: none; }
 	.readout {
 		display: flex;
 		align-items: baseline;
@@ -812,6 +939,7 @@
 	.untagged { color: var(--ink-faint); line-height: 18px; }
 	.when { font-size: 11px; line-height: 18px; color: var(--ink-faint); white-space: nowrap; }
 	.n { color: var(--clip); font-weight: 700; }
+	.zoom { flex: none; align-self: center; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 14px; }
 	.chips { display: flex; flex-wrap: wrap; gap: 3px; }
 	.chip.small { height: 18px; padding: 0 6px; font-size: 11px; }
 	.empty { font-size: 13px; padding: 8px 0; }

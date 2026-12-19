@@ -16,6 +16,9 @@ export type CropEnd = 'start' | 'end';
 
 export type Size = { width: number; height: number };
 
+/** A box in a stage, in pixels from the stage's top left. */
+export type Box = { left: number; top: number; width: number; height: number };
+
 export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 4;
 export const ZOOM_STEP = 0.1;
@@ -94,6 +97,23 @@ export function rectAt(crop: Crop, t01: number): Rect {
  */
 export function cssTransform(r: Rect): string {
 	return `scale(${1 / r.w}) translate(${-r.x * 100}%, ${-r.y * 100}%)`;
+}
+
+/** Where the 16:9 frame shows in a stage that letterboxes it, as `object-fit: contain` does: the largest 16:9 box, centered. */
+export function letterbox(stage: Size): Box {
+	const width = Math.min(stage.width, (stage.height * 16) / 9);
+	const height = (width * 9) / 16;
+	return { left: (stage.width - width) / 2, top: (stage.height - height) / 2, width, height };
+}
+
+/**
+ * The transform that shows `r` filling `box`, the frame's place in a stage of another shape, for a
+ * `<video>` that fills the stage and letterboxes its picture: `cssTransform`'s scale and shift, with
+ * its origin at the box's corner and its shift in pixels of the box. The scaled picture spills past
+ * the box, so the stage covers what lies outside it.
+ */
+export function boxTransform(r: Rect, box: Box): { transform: string; origin: string } {
+	return { transform: `scale(${1 / r.w}) translate(${-r.x * box.width}px, ${-r.y * box.height}px)`, origin: `${box.left}px ${box.top}px` };
 }
 
 const even = (n: number) => 2 * Math.round(n / 2);

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+	boxTransform,
 	cropBadge,
 	cropFilter,
 	cssTransform,
 	effectiveHeight,
 	fitRect,
 	frameSize,
+	letterbox,
 	moveRect,
 	parseCrop,
 	parseRect,
@@ -110,6 +112,31 @@ describe('cssTransform', () => {
 		const [x1, y1] = send(t, 0.5 * 1600, 0.7 * 900);
 		expect([x0, y0].map((n) => Math.round(n * 1e6) / 1e6)).toEqual([0, 0]);
 		expect([x1, y1].map((n) => Math.round(n * 1e6) / 1e6)).toEqual([1600, 900]);
+	});
+});
+
+describe('letterbox and boxTransform', () => {
+	it('centers the largest 16:9 box in a stage of any shape', () => {
+		expect(letterbox({ width: 1600, height: 900 })).toEqual({ left: 0, top: 0, width: 1600, height: 900 });
+		expect(letterbox({ width: 1096, height: 450 })).toEqual({ left: 148, top: 0, width: 800, height: 450 });
+		expect(letterbox({ width: 800, height: 900 })).toEqual({ left: 0, top: 225, width: 800, height: 450 });
+	});
+
+	it('maps the rect onto the box: its corners land on the box’s corners', () => {
+		const box = letterbox({ width: 1096, height: 450 });
+		const { transform, origin } = boxTransform(middle, box);
+		expect(origin).toBe('148px 0px');
+		expect(transform).toBe('scale(2) translate(-200px, -112.5px)');
+		const s = 1 / middle.w;
+		const [ox, oy] = [box.left, box.top];
+		const at = (px: number, py: number) => [ox + s * (px - ox - middle.x * box.width), oy + s * (py - oy - middle.y * box.height)];
+		expect(at(box.left + middle.x * box.width, box.top + middle.y * box.height)).toEqual([box.left, box.top]);
+		expect(at(box.left + (middle.x + middle.w) * box.width, box.top + (middle.y + middle.h) * box.height)).toEqual([box.left + box.width, box.top + box.height]);
+	});
+
+	it('is cssTransform’s scale and shift when the stage is 16:9', () => {
+		expect(boxTransform(topLeft, letterbox({ width: 1600, height: 900 }))).toEqual({ transform: 'scale(4) translate(0px, 0px)', origin: '0px 0px' });
+		expect(boxTransform(middle, letterbox({ width: 1600, height: 900 })).transform).toBe('scale(2) translate(-400px, -225px)');
 	});
 });
 
