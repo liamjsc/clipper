@@ -31,6 +31,7 @@
 	import { frameContaining, frameStart } from '$lib/timecode';
 	import { lineAt, removeLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
+	import { songStatus, type SongJob } from '$lib/ytdlp';
 
 	let { data } = $props();
 
@@ -54,6 +55,9 @@
 	let listening = $state(false);
 	let songPlayer = $state<HTMLAudioElement>();
 	let songInput = $state<HTMLInputElement>();
+	/** The YouTube link typed under Music, and the download it started, which the page follows on `/api/jobs`. */
+	let songLink = $state('');
+	let songJobId = $state<number | null>(null);
 	let dialog = $state<HTMLDialogElement>();
 	/** The reel the Upload dialog is for, and what it will ask YouTube for. */
 	let toUpload = $state<{ reel: LiveReel; meta: VideoMeta } | null>(null);
@@ -270,6 +274,50 @@
 		pickSong(added.name);
 		songNote = `Added ${added.name} to the music folder.`;
 	}
+
+	async function downloadFromYoutube() {
+		const url = songLink.trim();
+		if (!url || songJobId !== null) return;
+		try {
+			songNote = 'Starting the download…';
+			songJobId = (await call('POST', '/api/music/youtube', { url })).jobId;
+		} catch (e) {
+			songNote = failure(e);
+		}
+	}
+
+	async function stopDownload() {
+		const id = songJobId;
+		if (id === null) return;
+		songJobId = null;
+		songNote = 'Stopped the download.';
+		await call('DELETE', `/api/music/youtube/${id}`).catch(() => null);
+	}
+
+	$effect(() => {
+		const id = songJobId;
+		if (id === null) return;
+		const follow = async () => {
+			const jobs: { songs: [number, SongJob][] } | null = await call('GET', '/api/jobs').catch(() => null);
+			if (!jobs || songJobId !== id) return;
+			const job = jobs.songs.find(([k]) => k === id)?.[1];
+			if (!job) {
+				songJobId = null;
+				songNote = 'The download stopped.';
+				return;
+			}
+			songNote = songStatus(job);
+			if (job.status === 'failed') songJobId = null;
+			if (job.status !== 'done') return;
+			songJobId = null;
+			songLink = '';
+			songs = await call('GET', '/api/music');
+			if (editable) pickSong(job.file);
+		};
+		void follow();
+		const timer = setInterval(follow, 500);
+		return () => clearInterval(timer);
+	});
 
 	function listen() {
 		if (!songPlayer) return;
@@ -649,6 +697,31 @@
 					<button class="btn small" disabled={adding} onclick={() => songInput?.click()}>Add a song</button>
 					<input type="file" hidden accept=".mp3,.m4a,.wav,.aac" bind:this={songInput} onchange={(e) => addSong(e.currentTarget.files?.[0])} />
 				</div>
+				<form
+					class="song"
+					onsubmit={(e) => {
+						e.preventDefault();
+						void downloadFromYoutube();
+					}}
+				>
+					<input
+						class="field"
+						bind:value={songLink}
+						placeholder="YouTube URL"
+						aria-label="YouTube URL"
+						inputmode="url"
+						autocomplete="off"
+						spellcheck="false"
+						disabled={songJobId !== null}
+						data-youtube-url
+					/>
+					{#if songJobId === null}
+						<button class="btn small" disabled={!songLink.trim()} data-download>Download</button>
+					{:else}
+						<button type="button" class="btn small" onclick={stopDownload} data-stop-download>Stop</button>
+					{/if}
+				</form>
+				<p class="help faint" data-song-note>{songNote || 'Drop a song here. It loops if short and fades out at the end.'}</p>
 				{#if spec.musicPath}
 					<audio bind:this={songPlayer} src="/media/music/{encodeURIComponent(spec.musicPath)}" onplay={() => (listening = true)} onpause={() => (listening = false)}></audio>
 					<label class="slider">
@@ -662,7 +735,6 @@
 						<b class="mono">{spec.audio === 'none' ? 'off' : percent(spec.originalGain)}</b>
 					</label>
 				{/if}
-				<p class="help faint" data-song-note>{songNote || 'Drop a song here. It loops if short and fades out at the end.'}</p>
 			</div>
 		</fieldset>
 
@@ -886,7 +958,7 @@
 	.help { font-size: 12px; max-width: 300px; }
 	.music { flex: 1; min-width: 280px; max-width: 420px; }
 	.song { display: flex; gap: 6px; align-items: center; }
-	.song select { flex: 1; min-width: 0; }
+	.song select, .song input { flex: 1; min-width: 0; }
 	.slider { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 	.slider .faint { width: 48px; }
 	.slider input { flex: 1; min-width: 0; accent-color: var(--accent); }

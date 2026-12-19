@@ -8,12 +8,14 @@ import { ENCODERS, exportArgs, proxyArgs, spriteArgs, spriteIndex, type Encoder 
 import { sourceOffsets } from '../sources.ts';
 import { formatClock } from '../timecode.ts';
 import type { VideoMeta } from '../youtube.ts';
+import type { SongJob } from '../ytdlp.ts';
 import { clips, exports, reels, sessions, sources, type Source } from './db/index.ts';
 import { runFfmpeg } from './ffmpeg-runner.ts';
 import { library, type Library } from './library.ts';
 import { sessionClips, sessionSources } from './queries.ts';
 import { renderReel } from './render.ts';
 import { uploadReel } from './youtube.ts';
+import { downloadSong } from './ytdlp.ts';
 
 type Job = { kind: 'proxy'; source: Source } | { kind: 'export'; clipId: number; mode: ExportMode } | { kind: 'reel'; reelId: number };
 
@@ -60,6 +62,21 @@ const state: State = (cache.clipperJobs ??= {
 	uploads: new Map(),
 	uploading: null
 });
+
+/**
+ * Song downloads from YouTube, one at a time in their own lane, since they wait on the network. In
+ * memory only, like uploads. It has its own singleton so a hot reload never finds a queue state
+ * without it.
+ */
+type SongLane = {
+	queue: { id: number; url: string }[];
+	jobs: Map<number, { url: string; job: SongJob }>;
+	running: { id: number; stop: () => Promise<void> } | null;
+	lastId: number;
+};
+
+const songCache = globalThis as { clipperSongs?: SongLane };
+const songLane: SongLane = (songCache.clipperSongs ??= { queue: [], jobs: new Map(), running: null, lastId: 0 });
 
 export function running(): Running | null {
 	return state.running;
@@ -130,6 +147,54 @@ function pumpUploads(): void {
 	};
 }
 
+export function songJobs(): [number, SongJob][] {
+	return [...songLane.jobs].map(([id, { job }]) => [id, job]);
+}
+
+/** Queues a song's download from a watch URL and returns its job. A video already waiting or downloading keeps its job. */
+export function queueSong(url: string): number {
+	for (const [id, entry] of songLane.jobs) if (entry.url === url && entry.job.status !== 'done' && entry.job.status !== 'failed') return id;
+	const id = ++songLane.lastId;
+	songLane.jobs.set(id, { url, job: { status: 'queued' } });
+	songLane.queue.push({ id, url });
+	pumpSongs();
+	return id;
+}
+
+/** Stops a song's download, waiting or running, and forgets it. */
+export async function stopSong(id: number): Promise<void> {
+	songLane.queue = songLane.queue.filter((j) => j.id !== id);
+	songLane.jobs.delete(id);
+	if (songLane.running?.id === id) await songLane.running.stop();
+}
+
+function pumpSongs(): void {
+	if (state.held || songLane.running) return;
+	const next = songLane.queue.shift();
+	if (!next) return;
+	const entry = songLane.jobs.get(next.id)!;
+	const abort = new AbortController();
+	const set = (job: SongJob) => {
+		if (songLane.jobs.get(next.id) === entry) entry.job = job;
+	};
+	const done = downloadSong(library(), next.url, abort.signal, set)
+		.then(({ file, existed }) => set({ status: 'done', file, existed }))
+		.catch((e) => {
+			if (!abort.signal.aborted) set({ status: 'failed', error: e instanceof Error ? e.message : String(e) });
+		})
+		.finally(() => {
+			songLane.running = null;
+			pumpSongs();
+		});
+	songLane.running = {
+		id: next.id,
+		stop: () => {
+			abort.abort();
+			return done;
+		}
+	};
+}
+
 /** Stops a reel's render if it is the running job. Its row decides what happens next: a queued reel renders again. */
 export async function stopReel(reelId: number): Promise<void> {
 	if (state.running?.kind === 'reel' && state.running.id === reelId) await state.stop?.();
@@ -193,20 +258,23 @@ export function pump(): void {
 	};
 }
 
-/** Holds the queue, drops queued exports and uploads, and stops the running job and upload. A stopped proxy goes back to pending. */
+/** Holds the queue, drops queued exports, uploads, and songs, and stops what is running. A stopped proxy goes back to pending. */
 export async function holdJobs(): Promise<void> {
 	state.held = true;
 	state.exportQueue = [];
 	state.exportState.clear();
 	state.uploadQueue = [];
 	state.uploads.clear();
-	await Promise.all([state.stop?.(), state.uploading?.stop()]);
+	songLane.queue = [];
+	songLane.jobs.clear();
+	await Promise.all([state.stop?.(), state.uploading?.stop(), songLane.running?.stop()]);
 }
 
 export function releaseJobs(): void {
 	state.held = false;
 	pump();
 	pumpUploads();
+	pumpSongs();
 }
 
 function encoderOrder(): Encoder[] {
