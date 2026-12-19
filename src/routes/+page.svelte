@@ -133,17 +133,21 @@
 												><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg
 											>
 										</button>
+										<div class="gbody">
 										<h2>
 											<a class="gdate" href={sessionUrl(s.id)}>{s.name}</a>
 											{#if s.gym}<span class="ggym">· {s.gym}</span>{/if}
 											{#if typed}<span class="gwhen">· {monthDate(s.date)}</span>{/if}
 										</h2>
-										<span class="gcount">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
-										<span class="spacer"></span>
-										{#if s.facts.clips}
-											<a class="btn small" href={clipsUrl({ sessionIds: [s.id] })} data-clips={s.id}>Clips</a>
-											<a class="btn small" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>
-										{/if}
+										<span class="gtail">
+											<span class="gcount">{count(s.videos.length, 'video')} · {count(s.facts.clips, 'clip')}</span>
+											<span class="spacer"></span>
+											{#if s.facts.clips}
+												<a class="btn small" href={clipsUrl({ sessionIds: [s.id] })} data-clips={s.id}>Clips</a>
+												<a class="btn small" href="/highlights?session={s.id}" data-highlights={s.id}>Highlights</a>
+											{/if}
+										</span>
+										</div>
 									</div>
 								</td>
 							</tr>
@@ -244,7 +248,7 @@
 	.import { align-self: center; height: 36px; padding: 0 18px; font-size: 14px; }
 
 	.bench { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
-	.list { min-width: 0; overflow-x: auto; }
+	.list { min-width: 0; overflow-x: auto; container-type: inline-size; }
 	table { width: 100%; border-collapse: collapse; }
 	th {
 		position: sticky;
@@ -267,18 +271,24 @@
 	.group td { height: auto; padding: 26px 10px 10px 0; border-bottom: 2px solid var(--tint); }
 	tbody:first-of-type .group td { padding-top: 14px; }
 	.shut .group td { border-bottom-color: var(--line); }
-	.ghead { display: flex; align-items: baseline; gap: 12px; }
-	.caret { width: 22px; height: 22px; flex: none; align-self: center; border: none; border-radius: var(--radius-sm); background: none; color: var(--ink-soft); cursor: pointer; padding: 0; }
+	/*
+	 * The list scrolls sideways when its rows are wider than it, and a header spans the whole table.
+	 * So a header is no wider than the list's visible width and stays at its left edge, and the count
+	 * and buttons wrap under the title rather than past the right edge.
+	 */
+	.ghead { position: sticky; left: 0; display: flex; align-items: flex-start; gap: 12px; max-width: calc(100cqw - 10px); }
+	.gbody { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; }
+	.gtail { display: flex; flex: 1 0 auto; align-items: center; gap: 12px; }
+	.caret { width: 22px; height: 22px; flex: none; margin-top: 3px; border: none; border-radius: var(--radius-sm); background: none; color: var(--ink-soft); cursor: pointer; padding: 0; }
 	.caret:hover { color: var(--ink); background: var(--raised); }
 	.caret svg { margin: auto; transition: transform 0.15s; }
 	.shut .caret svg { transform: rotate(-90deg); }
 	.ghead h2 { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.2; }
 	.gdate { text-decoration: none; }
 	.gdate:hover { color: var(--accent); }
-	.ggym { font-size: 17px; font-weight: 500; color: var(--ink-soft); }
-	.gwhen { font-size: 15px; font-weight: 400; color: var(--ink-faint); }
+	.ggym { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 17px; font-weight: 500; color: var(--ink-soft); }
+	.gwhen { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 400; color: var(--ink-faint); }
 	.gcount { font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
-	.ghead .btn { align-self: center; }
 
 	.row td { background: var(--surface); }
 	.row td:first-child { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--tint) 55%, transparent); }

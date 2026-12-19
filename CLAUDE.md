@@ -843,7 +843,10 @@ file took about 2.1 s through Chrome and 1.1 s through curl with no encode runni
 The Videos page (`src/routes/+page.svelte`) is a folder view, one table grouped by session, newest
 first. Each session's header row is its date in large type (`dateName`), its gym when it has one,
 its typed name when it has one, its video and clip counts, Clips, and Highlights. The date links to the
-session's page. A session's rows share one of five tints, `--day-0` to `--day-4` in `src/app.css`,
+session's page. The list scrolls sideways when its rows are wider than it, as at 1024 wide, and a
+header spans the whole table. So a header is no wider than the list's visible width (`100cqw`, with
+`.list` as the container) and sticks to its left edge, and its count and buttons wrap under the
+title as one group. Before 2026-12-18 the buttons sat past the right edge at 1024 and 1100. A session's rows share one of five tints, `--day-0` to `--day-4` in `src/app.css`,
 picked by the session's place in date order (`sessionTints`). A tint keyed on the date alone put
 all three of Liam's sessions on one color, because their dates were multiples of five days apart.
 
