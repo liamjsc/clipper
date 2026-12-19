@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { EXPORT_MODES, MISSING, PROXY_STATUSES, REEL_AUDIO, REEL_ORDERS, REEL_STATUSES, YOUTUBE_PRIVACY } from '../../domain.ts';
+import type { Crop } from '../../crop.ts';
 import type { ReelFilter } from '../../reels.ts';
 
 const id = () => integer('id').primaryKey({ autoIncrement: true });
@@ -168,7 +169,9 @@ export const reelClips = sqliteTable(
 			.references(() => clips.id, { onDelete: 'cascade' }),
 		position: integer('position').notNull(),
 		inS: real('in_s').notNull(),
-		outS: real('out_s').notNull()
+		outS: real('out_s').notNull(),
+		/** The line's framing (`Crop` in `src/lib/crop.ts`), or null for the full frame. */
+		crop: text('crop', { mode: 'json' }).$type<Crop>()
 	},
 	(t) => [primaryKey({ columns: [t.reelId, t.position] })]
 );

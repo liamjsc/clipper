@@ -178,8 +178,9 @@
 		playback.seek(0);
 	}
 
-	const lineOf = (l: { clip: { id: number }; inS: number; outS: number }): Line => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS });
-	const same = (a: readonly Line[], b: readonly Line[]) => a.length === b.length && a.every((l, i) => l.clipId === b[i].clipId && l.inS === b[i].inS && l.outS === b[i].outS);
+	const lineOf = (l: { clip: { id: number }; inS: number; outS: number }): Line => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS, crop: null });
+	const same = (a: readonly Line[], b: readonly Line[]) =>
+		a.length === b.length && a.every((l, i) => l.clipId === b[i].clipId && l.inS === b[i].inS && l.outS === b[i].outS && JSON.stringify(l.crop) === JSON.stringify(b[i].crop));
 	/** True when the timeline is no longer what its fill made, so filling again would lose hand edits. */
 	const handEdited = $derived(!!opened && !!draft && !same(draft.lines, reelLines(reelSpecOf(opened), data.clips).lines.map(lineOf)));
 

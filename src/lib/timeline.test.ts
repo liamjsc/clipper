@@ -5,15 +5,15 @@ const NTSC = 30000 / 1001;
 const gopro = { durationS: 75, fps: 60 };
 const long = { durationS: 1317.783133, fps: NTSC };
 
-const a: Line = { clipId: 1, inS: 9, outS: 14.5 };
-const b: Line = { clipId: 2, inS: 29.5, outS: 34.25 };
-const c: Line = { clipId: 3, inS: 0, outS: 1 };
+const a: Line = { clipId: 1, inS: 9, outS: 14.5, crop: null };
+const b: Line = { clipId: 2, inS: 29.5, outS: 34.25, crop: null };
+const c: Line = { clipId: 3, inS: 0, outS: 1, crop: null };
 const ids = (ls: readonly Line[]) => ls.map((l) => l.clipId);
 
 describe('trimLine', () => {
 	it('moves an end to the nearest frame start', () => {
-		expect(trimLine(a, 'in', 8.009, gopro)).toEqual({ clipId: 1, inS: 8.017, outS: 14.5 });
-		expect(trimLine(a, 'out', 20.001, gopro)).toEqual({ clipId: 1, inS: 9, outS: 20 });
+		expect(trimLine(a, 'in', 8.009, gopro)).toEqual({ ...a, inS: 8.017 });
+		expect(trimLine(a, 'out', 20.001, gopro)).toEqual({ ...a, outS: 20 });
 		const t = trimLine({ clipId: 4, inS: 262.095, outS: 270.036 }, 'in', 263, long);
 		expect(t.inS).toBe(262.996);
 		expect(Math.abs(t.inS * NTSC - Math.round(t.inS * NTSC))).toBeLessThan(0.05);
@@ -26,9 +26,9 @@ describe('trimLine', () => {
 	});
 
 	it('keeps at least one frame', () => {
-		expect(trimLine(a, 'in', 14.5, gopro)).toEqual({ clipId: 1, inS: 14.483, outS: 14.5 });
+		expect(trimLine(a, 'in', 14.5, gopro)).toEqual({ ...a, inS: 14.483 });
 		expect(trimLine(a, 'in', 30, gopro).inS).toBe(14.483);
-		expect(trimLine(a, 'out', 2, gopro)).toEqual({ clipId: 1, inS: 9, outS: 9.017 });
+		expect(trimLine(a, 'out', 2, gopro)).toEqual({ ...a, outS: 9.017 });
 	});
 
 	it('keeps what else the line carries', () => {
@@ -99,8 +99,8 @@ describe('parseLines', () => {
 	it('snaps each span to its file’s frames', () => {
 		expect(parseLines([{ clipId: 4, inS: 262.0954, outS: 270.04 }, { clipId: 1, inS: 9, outS: 14.5 }], of)).toEqual({
 			lines: [
-				{ clipId: 4, inS: 262.095, outS: 270.036 },
-				{ clipId: 1, inS: 9, outS: 14.5 }
+				{ clipId: 4, inS: 262.095, outS: 270.036, crop: null },
+				{ clipId: 1, inS: 9, outS: 14.5, crop: null }
 			],
 			dropped: 0
 		});
@@ -118,7 +118,16 @@ describe('parseLines', () => {
 		expect(parseLines([{ clipId: 1, inS: 5, outS: 5 }], of)).toHaveProperty('error');
 		expect(parseLines([{ clipId: 1, inS: 70, outS: 75.5 }], of)).toHaveProperty('error');
 		expect(parseLines([{ clipId: 1, inS: -0.1, outS: 2 }], of)).toHaveProperty('error');
-		expect(parseLines([{ clipId: 1, inS: 74.99, outS: 75 }], of)).toEqual({ lines: [{ clipId: 1, inS: 74.983, outS: 75 }], dropped: 0 });
+		expect(parseLines([{ clipId: 1, inS: 74.99, outS: 75 }], of)).toEqual({ lines: [{ clipId: 1, inS: 74.983, outS: 75, crop: null }], dropped: 0 });
+	});
+
+	it('keeps each line’s crop, read by parseCrop', () => {
+		const hold = { start: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, end: null };
+		const move = { start: hold.start, end: { x: 0, y: 0, w: 1, h: 1 } };
+		const parsed = parseLines([{ ...a, crop: hold }, { ...b, crop: move }], of);
+		expect(parsed).toEqual({ lines: [{ ...a, crop: hold }, { ...b, crop: move }], dropped: 0 });
+		expect(parseLines([{ ...a, crop: { start: { x: 0.9, y: 0, w: 0.5, h: 0.5 }, end: null } }], of)).toEqual({ error: 'Line 1: A rect stays inside the frame' });
+		expect(parseLines([{ ...a, crop: 'zoom' }], of)).toHaveProperty('error');
 	});
 });
 

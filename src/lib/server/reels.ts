@@ -95,19 +95,19 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** Replaces a reel's lines in order, and clears the count of lines it lost. */
 function writeLines(tx: Tx, reelId: number, lines: readonly Line[]) {
 	tx.delete(reelClips).where(eq(reelClips.reelId, reelId)).run();
-	if (lines.length) tx.insert(reelClips).values(lines.map((l, position) => ({ reelId, clipId: l.clipId, position, inS: l.inS, outS: l.outS }))).run();
+	if (lines.length) tx.insert(reelClips).values(lines.map((l, position) => ({ reelId, clipId: l.clipId, position, inS: l.inS, outS: l.outS, crop: l.crop }))).run();
 	tx.update(reels).set({ lostLines: 0 }).where(eq(reels.id, reelId)).run();
 }
 
-/** The lines `spec` fills a timeline with: the matching clips in order, each padded. */
+/** The lines `spec` fills a timeline with: the matching clips in order, each padded, at full frame. */
 async function fillLines(spec: ReelSpec): Promise<Line[]> {
-	return reelLines(spec, await reelCandidates()).lines.map((l) => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS }));
+	return reelLines(spec, await reelCandidates()).lines.map((l) => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS, crop: null }));
 }
 
 /** A reel's lines in order. */
 export function linesOf(reelId: number): Line[] {
 	return db()
-		.select({ clipId: reelClips.clipId, inS: reelClips.inS, outS: reelClips.outS })
+		.select({ clipId: reelClips.clipId, inS: reelClips.inS, outS: reelClips.outS, crop: reelClips.crop })
 		.from(reelClips)
 		.where(eq(reelClips.reelId, reelId))
 		.orderBy(asc(reelClips.position))

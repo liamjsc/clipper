@@ -1,11 +1,16 @@
+import { parseCrop, type Crop } from './crop.ts';
 import { partFrames, REEL_FPS, reelDuration, titleFrames } from './reels.ts';
 import { frameStart, toFrame } from './timecode.ts';
 
+/** A span of a source file, in seconds: what the reel clock needs of a line. */
+export type Span = { inS: number; outS: number };
+
 /**
- * One clip's span on a draft reel's timeline, in seconds of the clip's source file. Its place on
- * the timeline is its index. A clip is on a timeline at most once, so `clipId` names the line.
+ * One clip's span on a draft reel's timeline, in seconds of the clip's source file, and how it is
+ * framed. Its place on the timeline is its index. A clip is on a timeline at most once, so
+ * `clipId` names the line.
  */
-export type Line = { clipId: number; inS: number; outS: number };
+export type Line = Span & { clipId: number; crop: Crop | null };
 
 /** The file a line is cut from, which bounds its span. */
 export type LineSource = { durationS: number; fps: number };
@@ -19,7 +24,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
  * Moves one end of a line to `toS`, snapped to the nearest frame start, inside the file and at
  * least one frame from the other end.
  */
-export function trimLine<L extends Line>(line: L, side: 'in' | 'out', toS: number, source: LineSource): L {
+export function trimLine<L extends Span>(line: L, side: 'in' | 'out', toS: number, source: LineSource): L {
 	const fps = source.fps;
 	const frame = Math.round(toS * fps);
 	if (side === 'in') return { ...line, inS: frameStart(clamp(frame, 0, toFrame(line.outS, fps) - 1), fps) };
@@ -39,17 +44,17 @@ export function removeLine<L>(lines: readonly L[], index: number): L[] {
 }
 
 /** How long a line plays in the reel: its span on whole 30 fps frames, as the render cuts it. */
-export function lineLength(line: Line): number {
+export function lineLength(line: Span): number {
 	return partFrames(line.inS, line.outS) / REEL_FPS;
 }
 
 /** The reel's length with these lines and an opening title of `titleS` seconds (0 for none). */
-export function timelineDuration(lines: readonly Line[], titleS: number): number {
+export function timelineDuration(lines: readonly Span[], titleS: number): number {
 	return reelDuration(lines, titleS);
 }
 
 /** Where each line starts on the reel's clock, after the title. */
-export function lineStarts(lines: readonly Line[], titleS: number): number[] {
+export function lineStarts(lines: readonly Span[], titleS: number): number[] {
 	let frames = titleFrames(titleS);
 	return lines.map((l) => {
 		const start = frames / REEL_FPS;
@@ -65,7 +70,7 @@ export type Place = { kind: 'title'; offsetS: number } | { kind: 'line'; index: 
  * What the reel shows at `t` seconds. A time past the end is the last line's end, and a time
  * before 0 is the start. With no lines there is only the title, or nothing.
  */
-export function lineAt(lines: readonly Line[], t: number, titleS: number): Place | null {
+export function lineAt(lines: readonly Span[], t: number, titleS: number): Place | null {
 	const title = titleFrames(titleS) / REEL_FPS;
 	if (lines.length === 0) return title > 0 ? { kind: 'title', offsetS: clamp(t, 0, title) } : null;
 	if (title > 0 && t < title) return { kind: 'title', offsetS: Math.max(0, t) };
@@ -76,15 +81,16 @@ export function lineAt(lines: readonly Line[], t: number, titleS: number): Place
 }
 
 /** The reel time at which line `index` shows `sourceS` of its file, held inside the line. */
-export function reelTimeOf(lines: readonly Line[], index: number, sourceS: number, titleS: number): number {
+export function reelTimeOf(lines: readonly Span[], index: number, sourceS: number, titleS: number): number {
 	const line = lines[index];
 	return lineStarts(lines, titleS)[index] + clamp(sourceS - line.inS, 0, lineLength(line));
 }
 
 /**
- * Reads a draft's lines from a request body: a list of `{ clipId, inS, outS }`. Each span is
- * snapped to its file's frames and must hold at least one frame inside the file. A line whose clip
- * `sourceOf` doesn't know was deleted, so it is dropped and counted rather than refused.
+ * Reads a draft's lines from a request body: a list of `{ clipId, inS, outS, crop }`. Each span is
+ * snapped to its file's frames and must hold at least one frame inside the file. A crop is checked
+ * by `parseCrop`, and a line without one is full frame. A line whose clip `sourceOf` doesn't know
+ * was deleted, so it is dropped and counted rather than refused.
  */
 export function parseLines(input: unknown, sourceOf: (clipId: number) => LineSource | undefined): { lines: Line[]; dropped: number } | { error: string } {
 	if (!Array.isArray(input)) return { error: 'Lines are a list' };
@@ -98,6 +104,8 @@ export function parseLines(input: unknown, sourceOf: (clipId: number) => LineSou
 		const outS = Number(o.outS);
 		if (!Number.isInteger(clipId) || clipId <= 0 || !Number.isFinite(inS) || !Number.isFinite(outS)) return { error: `Line ${i + 1} needs a clipId, inS, and outS` };
 		if (seen.has(clipId)) return { error: `Clip ${clipId} is on the timeline twice` };
+		const crop = parseCrop(o.crop);
+		if (crop && 'error' in crop) return { error: `Line ${i + 1}: ${crop.error}` };
 		seen.add(clipId);
 		const source = sourceOf(clipId);
 		if (!source) {
@@ -107,7 +115,7 @@ export function parseLines(input: unknown, sourceOf: (clipId: number) => LineSou
 		const inFrame = toFrame(inS, source.fps);
 		const outFrame = toFrame(outS, source.fps);
 		if (inFrame < 0 || outFrame > endFrame(source) || outFrame <= inFrame) return { error: `Line ${i + 1} must hold at least one frame inside its video` };
-		lines.push({ clipId, inS: frameStart(inFrame, source.fps), outS: frameStart(outFrame, source.fps) });
+		lines.push({ clipId, inS: frameStart(inFrame, source.fps), outS: frameStart(outFrame, source.fps), crop });
 	}
 	return { lines, dropped };
 }

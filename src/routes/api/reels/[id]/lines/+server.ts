@@ -4,8 +4,8 @@ import { parseLines } from '$lib/timeline';
 import type { RequestHandler } from './$types';
 
 /**
- * Replaces a draft's lines with the list in the body, each `{ clipId, inS, outS }`. A line whose
- * clip was deleted is dropped. Returns the lines saved and how many were dropped.
+ * Replaces a draft's lines with the list in the body, each `{ clipId, inS, outS, crop }`. A line
+ * whose clip was deleted is dropped. Returns the lines saved and how many were dropped.
  */
 export const PUT: RequestHandler = async ({ params, request }) => {
 	const reel = findReel(params.id, true);
