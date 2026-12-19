@@ -11,6 +11,8 @@
 	import type { DraftLines } from '$lib/draft.svelte';
 	import type { ReelPlayback } from '$lib/reelplayer.svelte';
 	import { REEL_FPS, titleFrames } from '$lib/reels';
+	import { rulerTicks } from '$lib/ruler';
+	import { formatTimecode } from '$lib/timecode';
 	import { lineLength, moveLine, reelTimeOf, stripSegments, timeOfX, trimLine, xOfTime, type Line, type Pick } from '$lib/timeline';
 
 	let { draft, clips, titleS, playback, strip = $bindable() }: { draft: DraftLines; clips: ReadonlyMap<number, StripClip>; titleS: number; playback: ReelPlayback; strip?: HTMLElement } = $props();
@@ -19,11 +21,15 @@
 	const MIN_W = 44;
 	/** How far a press moves before it is a reorder drag rather than a click. */
 	const SLOP = 4;
+	/** The room a ruler label needs, so the last one isn't cut off at the strip's end. */
+	const LABEL_W = 40;
+	/** The room the hover marker's time needs on its right; nearer the end it shows on the left. */
+	const HOVER_W = 72;
 
 	/**
 	 * A pointer on the strip. `press` is a button down on a line that hasn't moved yet. `move` drags
 	 * the line to a new place, `trim` drags one end of the selected line, and `scrub` moves the
-	 * playhead along the strip.
+	 * playhead: a press in the scrub lane, or in the lines lane between lines.
 	 */
 	type Drag =
 		| { kind: 'none' }
@@ -34,6 +40,8 @@
 
 	let drag = $state.raw<Drag>({ kind: 'none' });
 	let width = $state(0);
+	/** Where the pointer hovers over the scrub lane, in px along the track. */
+	let hoverX = $state<number | null>(null);
 
 	const titleLen = $derived(titleFrames(titleS) / REEL_FPS);
 	const layout = $derived(stripSegments(draft.lines.map(lineLength), titleLen, width, MIN_W, drag.kind === 'trim' ? drag.pps : undefined));
@@ -41,6 +49,8 @@
 	const blocks = $derived(layout.segments.slice(offset));
 	const total = $derived(layout.segments.reduce((w, s) => Math.max(w, s.x + s.w), 0));
 	const playheadX = $derived(xOfTime(layout.segments, playback.t));
+	const ticks = $derived(rulerTicks(layout.segments).filter((t) => t.x <= total - LABEL_W));
+	const clock = (t: number) => formatTimecode(Math.round(t * REEL_FPS), REEL_FPS);
 
 	/** Where a dragged line would land: the lines whose middles it has passed. */
 	const target = $derived.by(() => {
@@ -77,6 +87,7 @@
 		const edge = el.closest<HTMLElement>('[data-edge]');
 		const block = el.closest<HTMLElement>('[data-line]');
 		strip.setPointerCapture(e.pointerId);
+		hoverX = null;
 		if (edge && draft.editable) {
 			drag = { kind: 'trim', index: draft.index, side: edge.dataset.edge as 'in' | 'out', x0: e.clientX, pps: layout.pps, before: draft.lines };
 			e.preventDefault();
@@ -88,6 +99,7 @@
 	}
 
 	function move(e: PointerEvent) {
+		hoverX = drag.kind === 'none' && (e.target as HTMLElement).closest('[data-scrub]') ? localX(e) : null;
 		if (drag.kind === 'press' && draft.editable && Math.abs(e.clientX - drag.x0) > SLOP) drag = { kind: 'move', index: drag.index, x0: drag.x0, dx: 0 };
 		if (drag.kind === 'move') drag = { ...drag, dx: e.clientX - drag.x0 };
 		else if (drag.kind === 'scrub') playback.seek(timeOfX(layout.segments, localX(e)));
@@ -136,58 +148,90 @@
 	onpointermove={move}
 	onpointerup={up}
 	onpointercancel={() => (drag = { kind: 'none' })}
+	onpointerleave={() => (hoverX = null)}
 	data-strip
 >
-	<div class="track" style:width="{total}px">
-		{#if titleLen > 0}
-			<div class="title" style:left="{layout.segments[0].x}px" style:width="{layout.segments[0].w}px" data-title-block>Title</div>
-		{/if}
-		{#each draft.lines as line, i (line.clipId)}
-			{@const b = blocks[i]}
-			{@const clip = clips.get(line.clipId)}
-			<div
-				id="line-{line.clipId}"
-				class="line"
-				class:selected={draft.selection.ids.has(line.clipId)}
-				class:lifted={drag.kind === 'move' && drag.index === i}
-				style:left="{b.x}px"
-				style:width="{b.w}px"
-				style:translate="{shift(i)}px 0"
-				role="option"
-				aria-selected={draft.selection.ids.has(line.clipId)}
-				data-line={line.clipId}
-				data-index={i}
-			>
-				<span class="body">
-					{#if clip}<Thumb id={clip.sourceId} sprite={clip.sprite} seconds={line.inS} height={36} />{/if}
-					<span class="text">
-						<span class="name">{clip?.name ?? 'Clip'}</span>
-						<span class="len mono">{lineLength(line).toFixed(1)} s</span>
-					</span>
-				</span>
-				{#if line.crop}<span class="zoom mono" title="Zoomed in" data-zoom>{cropBadge(line.crop)}</span>{/if}
-				{#if clip?.offline && draft.editable}<span class="offline" title="The original isn’t on this disk, so the highlight can’t render" data-offline>offline</span>{/if}
-				{#if draft.count === 1 && draft.selected === line.clipId && draft.editable}
-					<span class="edge in" data-edge="in" title="Drag to move the start"></span>
-					<span class="edge out" data-edge="out" title="Drag to move the end"></span>
+	{#if draft.lines.length > 0}
+		<div class="track" style:width="{total}px">
+			<div class="scrub" aria-hidden="true" data-scrub>
+				{#each layout.segments as s, i (i)}
+					<span class="tint" class:alt={i % 2 === 1} style:left="{s.x}px" style:width="{s.w}px"></span>
+				{/each}
+				{#each ticks as t (t.label)}
+					<span class="tick mono" style:left="{t.x}px">{t.label}</span>
+				{/each}
+				{#if hoverX !== null}
+					<span class="hover" class:flip={hoverX > total - HOVER_W} style:translate="{hoverX}px 0" data-hover><span class="mono">{clock(timeOfX(layout.segments, hoverX))}</span></span>
 				{/if}
 			</div>
-		{/each}
-		<div class="playhead" style:translate="{playheadX}px 0" data-playhead></div>
-	</div>
-	{#if draft.lines.length === 0}
+			<div class="lines">
+				{#if titleLen > 0}
+					<div class="title" style:left="{layout.segments[0].x}px" style:width="{layout.segments[0].w}px" data-title-block>Title</div>
+				{/if}
+				{#each draft.lines as line, i (line.clipId)}
+					{@const b = blocks[i]}
+					{@const clip = clips.get(line.clipId)}
+					<div
+						id="line-{line.clipId}"
+						class="line"
+						class:selected={draft.selection.ids.has(line.clipId)}
+						class:lifted={drag.kind === 'move' && drag.index === i}
+						style:left="{b.x}px"
+						style:width="{b.w}px"
+						style:translate="{shift(i)}px 0"
+						role="option"
+						aria-selected={draft.selection.ids.has(line.clipId)}
+						data-line={line.clipId}
+						data-index={i}
+					>
+						<span class="body">
+							{#if clip}<Thumb id={clip.sourceId} sprite={clip.sprite} seconds={line.inS} height={28} />{/if}
+							<span class="text">
+								<span class="name">{clip?.name ?? 'Clip'}</span>
+								<span class="len mono">{lineLength(line).toFixed(1)} s</span>
+							</span>
+						</span>
+						{#if line.crop}<span class="zoom mono" title="Zoomed in" data-zoom>{cropBadge(line.crop)}</span>{/if}
+						{#if clip?.offline && draft.editable}<span class="offline" title="The original isn’t on this disk, so the highlight can’t render" data-offline>offline</span>{/if}
+						{#if draft.count === 1 && draft.selected === line.clipId && draft.editable}
+							<span class="edge in" data-edge="in" title="Drag to move the start"></span>
+							<span class="edge out" data-edge="out" title="Drag to move the end"></span>
+						{/if}
+					</div>
+				{/each}
+			</div>
+			<div class="playhead" style:translate="{playheadX}px 0" data-playhead></div>
+		</div>
+	{:else}
 		<p class="hint faint">Pick clips, then Fill timeline</p>
 	{/if}
 </div>
 
 <style>
-	.strip { position: relative; height: 72px; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunk); cursor: pointer; touch-action: none; user-select: none; }
+	.strip { position: relative; height: 86px; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunk); cursor: pointer; touch-action: none; user-select: none; }
 	.strip:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 	.track { position: relative; height: 100%; min-width: 100%; }
+	.scrub { position: absolute; top: 0; left: 0; right: 0; height: 48px; overflow: hidden; border-bottom: 1px solid var(--line); }
+	.tint { position: absolute; top: 0; bottom: 0; }
+	.tint.alt { background: color-mix(in srgb, var(--raised) 60%, transparent); }
+	.tick {
+		position: absolute;
+		top: 2px;
+		padding-left: 4px;
+		border-left: 1px solid var(--line-strong);
+		font-size: 10px;
+		line-height: 14px;
+		color: var(--ink-faint);
+		white-space: nowrap;
+	}
+	.hover { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--ink-soft); pointer-events: none; }
+	.hover span { position: absolute; bottom: 3px; left: 4px; padding: 0 4px; border-radius: 3px; background: var(--raised); color: var(--ink); font-size: 10px; line-height: 14px; white-space: nowrap; }
+	.hover.flip span { left: auto; right: 4px; }
+	.lines { position: absolute; top: 48px; left: 0; right: 0; bottom: 0; }
 	.title {
 		position: absolute;
-		top: 6px;
-		bottom: 6px;
+		top: 4px;
+		bottom: 4px;
 		display: grid;
 		place-items: center;
 		border: 1px dashed var(--line-strong);
@@ -195,7 +239,7 @@
 		color: var(--ink-faint);
 		font-size: 11px;
 	}
-	.line { position: absolute; top: 4px; bottom: 4px; padding: 0 1px; }
+	.line { position: absolute; top: 3px; bottom: 3px; padding: 0 1px; }
 	.body {
 		display: flex;
 		align-items: center;
@@ -212,15 +256,15 @@
 	.lifted { z-index: 2; opacity: 0.9; }
 	.lifted .body { box-shadow: 0 6px 18px rgb(0 0 0 / 45%); }
 	.dragging .line:not(.lifted) { transition: translate 0.12s; }
-	.text { display: grid; min-width: 0; gap: 2px; }
-	.name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-	.len { font-size: 11px; color: var(--ink-faint); }
-	.offline { position: absolute; bottom: 7px; right: 5px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--sunk); color: var(--ink-soft); font-size: 10px; font-weight: 600; line-height: 13px; pointer-events: none; }
-	.zoom { position: absolute; top: 7px; right: 5px; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 14px; pointer-events: none; }
+	.text { display: grid; min-width: 0; gap: 1px; }
+	.name { font-size: 12px; font-weight: 600; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.len { font-size: 11px; line-height: 13px; color: var(--ink-faint); white-space: nowrap; }
+	.offline { position: absolute; bottom: 2px; right: 5px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--sunk); color: var(--ink-soft); font-size: 10px; font-weight: 600; line-height: 11px; pointer-events: none; }
+	.zoom { position: absolute; top: 2px; right: 5px; padding: 0 4px; border-radius: 3px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 12px; pointer-events: none; }
 	.edge { position: absolute; top: -2px; bottom: -2px; width: 8px; border-radius: 3px; background: var(--clip); cursor: ew-resize; }
 	.edge.in { left: -3px; }
 	.edge.out { right: -3px; }
 	.playhead { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
-	.playhead::before { content: ''; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top-color: var(--accent); }
+	.playhead::before { content: ''; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top: 8px solid var(--accent); }
 	.hint { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; }
 </style>

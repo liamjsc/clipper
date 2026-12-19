@@ -1112,7 +1112,7 @@
 	.tl-head h2 { margin: 0; }
 	.saving { font-size: 12px; color: var(--accent); }
 	.lost { font-size: 13px; color: var(--accent); }
-	.empty-strip { display: grid; place-items: center; height: 72px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); font-size: 13px; }
+	.empty-strip { display: grid; place-items: center; height: 86px; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); font-size: 13px; }
 
 	fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 	.strip-opts { display: flex; flex-wrap: wrap; align-items: start; gap: 14px 32px; }
