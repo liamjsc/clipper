@@ -127,8 +127,9 @@ double-click a row to open the video in the editor.
 
 **Clips**, in the top bar, shows every clip in the library as a card, newest first. A card shows the
 frame at the clip's in point, the clip's number in its video, its players, its play types, and a
-line with the session's date, the video's file name, and the clip's length. The file name opens the
-editor at that clip. Above the cards is how many show and how long they run together.
+line with the session's date, the video's file name, and the clip's length. A framed clip's card
+shows its zoom, such as "2×", in the corner (see Frame a clip). The file name opens the editor at
+that clip. Above the cards is how many show and how long they run together.
 
 - **Filter.** Pick a **Session**, a **Player**, or a **Play type**, the same chips as on the
   Highlights page. They match the same way, so Andrew and Steal finds Andrew's steals. Type in **Find a
@@ -177,9 +178,10 @@ In a file's editor:
 | Enter | Save the new clip. While you edit a clip, save its new in and out. The button next to the IN and OUT times does the same. With no marks set and a clip selected, Enter is **Done · Esc** and deselects the clip. |
 | E | Edit the selected clip's in and out |
 | S, A, B, T, R, V, M, F, W | Tag the selected clip: S score, A assist, B block, T steal, R rebound, V turnover, M move, F free throw, W ball movement. Then type a name. See Tag a clip. These are the keys a new library starts with. The **Players** page lists yours. |
-| Esc | Cancel a tag that waits for its player, cancel an edit, or clear the marks and deselect the clip |
+| + and − | While you frame a clip, zoom the box in or out by 0.1× |
+| Esc | Cancel a tag that waits for its player, stop framing, cancel an edit, or clear the marks and deselect the clip |
 | Delete | Delete the selected clip |
-| Cmd + Z | Undo the last change to a mark, a clip, a tag, or a player added while tagging. Ctrl + Z works too. In the name field, Cmd + Z undoes your typing, or with the field empty cancels the tag. |
+| Cmd + Z | Undo the last change to a mark, a clip, a clip's framing, a tag, or a player added while tagging. Ctrl + Z works too. In the name field, Cmd + Z undoes your typing, or with the field empty cancels the tag. |
 | Cmd + Shift + Z | Redo |
 
 You can also drag on the timeline to scrub and hover it to preview. The clip list shows the clips
@@ -194,10 +196,10 @@ Click a clip in the list, its ▶, or its number or bottom bar on the timeline. 
 its in to its out over and over, and never runs past its out. K pauses it, and K again plays on from
 where it stopped. Dragging the playhead stays inside the clip while it is selected.
 
-The selected clip's name and tags, **Edit**, and **Done · Esc** sit in a box under the clip list,
-with the status line, the **Tag** row, and the name field. The box stays where it is when you scroll
-the list, so you can tag a clip whose row has scrolled out of view. Press × on a tag in the box to
-remove it.
+The selected clip's name and tags, **Edit**, **Done · Esc**, and **Framing** sit in a box under the
+clip list, with the status line, the **Tag** row, and the name field. The box stays where it is when
+you scroll the list, so you can tag a clip whose row has scrolled out of view. Press × on a tag in
+the box to remove it.
 
 To go back to plain scrubbing, press Enter or Esc, press **Done · Esc**, or click the timeline outside the
 clip's band. The loop stops and the playhead stays where it is, or moves to where you clicked.
@@ -269,6 +271,29 @@ in and out become the marks. Adjust them with I, O, [ and ], then press Enter. E
 as it was. You can also drag the grips at the edges of the selected clip's band on the timeline. The
 clip saves when you let go, and Cmd + Z undoes the whole drag.
 
+## Frame a clip
+
+A clip can hold a framing, which shows part of the picture scaled up to fill a reel. Each line a
+fill makes from the clip starts with that framing. Framing in the editor works as it does on
+Highlights (see Zoom in on part of the frame), on the selected clip, under **Framing** in the box
+under the clip list.
+
+1. Select a clip, then press **Zoom**. The video pauses and shows a box at 1.5× over the whole
+   picture.
+2. Drag the box, drag a corner, scroll, or press + and −. **1.5×**, **2×**, and **3×** zoom it
+   around its center.
+3. Press **Done**, or play, to see the clip as the reel will show it. Esc goes back to the whole
+   picture.
+
+**Move** moves the box from the clip's in to its out. The framing saves with the clip, and Cmd + Z
+undoes it. The video shows the framing only while you frame the clip, so scrubbing and marking
+always show the whole picture. A framed clip's row in the clip list shows its zoom, such as "2×".
+
+The framing applies in reels. Exports from the editor stay full frame. A line already on a timeline
+keeps its own framing when you change the clip's, and **Reset to clip** on that line takes the
+clip's framing again. **Copy framing** and **Paste framing** copy a framing from one clip to
+another, or from a line on Highlights to a clip. See Copy a framing to many lines.
+
 ## Export
 
 On a session's page, press **Export all**, or check some clips and press **Export selected**. Files
@@ -299,17 +324,13 @@ You make a highlight in three steps. Pick the clips, adjust the timeline, and re
    takes everything. A clip matches when one of its tags has a picked player and a picked play
    type, so Andrew and Steal finds Andrew's steals. The count and length beside **Fill timeline**
    follow your picks.
-2. Set the padding. Each clip runs this long before and after your marks, 1 second before and
-   half a second after by default, which leaves room for the cut and the music. An action with its
-   own padding keeps it. **Free throw** starts with half a second before and a quarter second
-   after, so a free throw stays tight. To give an action its own padding, or take it away, fill in
-   or clear **Reel padding** on the **Players** page. When a clip's actions have different
-   paddings, each side takes the shortest. **Order** sorts by time, groups by player, or
-   shuffles. A shuffle keeps its order until the clips change.
-3. Press **Fill timeline**. The page saves a draft whose timeline holds the matching clips, and
-   **Fill** folds into one line, such as "Thursday, July 9 · Liam · Score · 12 clips". To change
-   the picks, click that line, then press **Fill timeline** again. If you changed the timeline by
-   hand, the page asks first, because filling again puts every line back to what the picks give.
+2. Pick an **Order**. It sorts by time, groups by player, or shuffles. A shuffle keeps its order
+   until the clips change.
+3. Press **Fill timeline**. The page saves a draft whose timeline holds the matching clips, each
+   padded by the timeline's **Padding** and framed as its clip is, and **Fill** folds into one line,
+   such as "Thursday, July 9 · Liam · Score · 12 clips". To change the picks, click that line, then
+   press **Fill timeline** again. If you changed the timeline by hand, the page asks first, because
+   filling again puts every line back to what the picks give.
 
 ### Adjust the timeline
 
@@ -320,11 +341,20 @@ Under the player, the timeline shows each clip as a block as wide as it is long.
 timeline is a line. Changing a line never changes its clip, and changing the clip in the editor
 later never changes the line. Click a line to select it.
 
+**Padding**, in the timeline's header, sets how long each line runs before and after its clip's
+in and out. A new reel pads 1 second before and half a second after, which leaves room for the cut
+and the music. Each press of − or + pads every line again from its clip, so a line you trimmed by
+hand goes back to its clip with the new padding, and the header says so. Cmd+Z undoes it. An
+action with its own padding keeps it. **Free throw** starts with half a second before and a quarter
+second after, so a free throw stays tight. To give an action its own padding, or take it away,
+fill in or clear **Reel padding** on the **Players** page. When a clip's actions have different
+paddings, each side takes the shortest. A rendered reel shows its padding and can't change it.
+
 - Drag either end of the selected line to trim it. The player shows the frame under the handle.
 - Drag a line left or right to move it, or press ‹ or › in its panel.
 - The panel under the timeline shows the line's start and end with −0.5 s, −1 f, +1 f, and
-  +0.5 s buttons. **Reset to clip** puts the line back to the clip with its padding, **Remove**
-  takes it off the timeline, and **Open video** opens the editor at the clip.
+  +0.5 s buttons. **Reset to clip** puts the line back to the clip with its padding and its
+  framing, **Remove** takes it off the timeline, and **Open video** opens the editor at the clip.
 - The panel also shows the clip's tags. Tag the clip as you would in the editor. Press an action
   key, type a name, and press Enter. The tags belong to the clip, so the editor shows them too.
 
@@ -336,9 +366,11 @@ These keys work while the timeline has focus:
 | ← and → | Step one frame |
 | Shift+← and Shift+→ | Step one second |
 | [ and ] | Set the selected line's start or end to the playhead |
-| Delete | Remove the selected line |
+| Delete | Remove the selected lines |
 | S, A, F, and the other action keys | Tag the selected line's clip |
-| Esc | Stop framing, or deselect the line |
+| Cmd+A | Select every line |
+| Cmd+C and Cmd+V | Copy the selected line's framing, and paste it on every selected line |
+| Esc | Stop framing, or deselect the lines |
 | Cmd+Z and Cmd+Shift+Z | Undo and redo |
 
 The draft saves each change a moment after you make it, while "Saving" shows beside the timeline.
@@ -347,9 +379,9 @@ so.
 
 ### Zoom in on part of the frame
 
-A line can show part of the picture, such as the scoreboard, scaled up to fill the reel. The
-framing belongs to the line, not the clip, so one clip can be framed two ways in two reels.
-**Framing**, beside the player, shows the selected line's framing.
+A line can show part of the picture, such as the scoreboard, scaled up to fill the reel. A line
+starts with its clip's framing (see Frame a clip) and keeps its own after that, so one clip can be
+framed two ways in two reels. **Framing**, beside the player, shows the selected line's framing.
 
 1. Select a line, then press **Zoom**. The player shows the whole picture with a box at 1.5× over
    it, and darkens the rest. The reel will show what is inside the box.
@@ -368,12 +400,27 @@ end, for a slow push-in or a pan that follows a drive. **Start** and **End** pic
 place, and the player jumps to it. Scrub between them to watch the box move. **Copy start to
 end** gives the end the start's box, and **Swap** trades them.
 
-To reuse a box, such as one on the scoreboard in your gym, press **Save as scoreboard**.
-**Scoreboard** then puts that box on any line. Each library keeps its own. **Full frame** takes the
-zoom off.
+**Full frame** takes the zoom off. The timeline marks each zoomed line with its zoom, such as
+"2×" or "1.5→2×". Undo covers framing like any other change.
 
-The timeline marks each zoomed line with its zoom, such as "2×" or "1.5→2×". Undo covers framing
-like any other change.
+### Copy a framing to many lines
+
+To frame a run of lines the same way, such as zooming each one in on the scoreboard:
+
+1. Select a line framed the way you want, and press **Copy framing** under **Framing**, or Cmd+C.
+2. Select the lines to frame. Shift-click selects every line from the one you clicked last,
+   Cmd-click adds or removes one line, and Cmd+A selects them all.
+3. Press **Paste framing**, or Cmd+V.
+
+Every selected line takes the framing in one step, and one Cmd+Z undoes the whole paste. A pasted
+Move keeps its start and end boxes, which run from each line's start to its end. **Apply to all
+lines** puts the selected line's framing on every line. A copy of a full-frame line pastes Full
+frame, which takes the zoom off every selected line.
+
+With several lines selected, the panel under the timeline shows the first one and how many are
+selected, and **Remove** takes them all off. Trims, nudges, and tags work on one line at a time.
+The copied framing stays while the window is open, so **Paste framing** in the editor puts it on a
+clip as well.
 
 ### Render it
 

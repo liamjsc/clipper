@@ -51,11 +51,13 @@ needs YouTube sets both. The keys:
 | `library` | The library the user chose |
 | `youtube.clientId`, `youtube.clientSecret` | The Google OAuth client, type Desktop app, that the user made |
 | `youtube.refreshToken`, `youtube.channelTitle` | Set by Connect, removed by Disconnect or when Google stops taking the token |
-| `crop.scoreboard` | The Scoreboard rect of each library, keyed by the library's folder. See Framing a line. |
 
 `saveSettings` in `src/lib/server/settings.ts` writes the keys it is given over the file's others
 and replaces the file whole with mode 600. Never write the file another way. Before the publish job,
-a library switch rewrote it as `{ library }` alone.
+a library switch rewrote it as `{ library }` alone. Keys clipper no longer reads are in
+`RETIRED_KEYS` (`src/lib/settings.ts`). `saveSettings` leaves them out, and the server's `init`
+drops them at startup (`dropRetiredSettings`). `crop` held the Scoreboard preset from 2026-12-16
+until Liam asked on 2026-12-18 to remove it.
 
 | Path | Owner | Contents |
 |---|---|---|
@@ -102,13 +104,13 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 | `sessions` | `date` (`YYYY-MM-DD`, not unique), `name` (null until someone types one), `gym_id`, `notes`. See Sessions and facts. |
 | `folders` | A footage folder: `path` (unique), `added_at`. Scans read it and its subfolders at any depth, skipping hidden entries and symlinks to folders (`listFolders`). |
 | `sources` | One video file, read in place: `session_id`, `path` (unique), `file_name` (unique whatever the case, and the video's key in URLs), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
-| `clips` | `source_id`, `session_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds |
+| `clips` | `source_id`, `session_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds, and `crop`, the clip's framing as JSON (`Crop` in `src/lib/crop.ts`), or null for the full frame. A line takes it when a fill makes the line. See Framing a line. |
 | `clip_tags` | `action_id`, `player_id` (null for a tag with no player), `points`, which only tags from before round 2 have (2 or 3). The app never sets it. |
 | `actions` | `key` (one letter, unique), `label`, `sort`, and the action's own reel padding in seconds, `pad_before_s` and `pad_after_s`, each null to use the reel's (see Reels). 0002 seeded Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. 0008 added Free throw (0.5 s before, 0.25 s after) and Ball movement (no padding of its own). The Players page edits them. |
 | `players`, `gyms` | `players` has `name` and nothing about teams. When teams come back they belong to a session. Players had digit hotkeys until 0009. |
 | `exports` | The latest export of each clip: `path`, `mode` (`copy` or `encode`) |
 | `reels` | A highlight video: `name` (also its opening title and YouTube title), `filter` (JSON `ReelFilter`: `sessionIds`, `playerIds`, `actionKeys`, each empty for all, and `excludeClipIds`), `pad_before_s`, `pad_after_s`, `order` (`time`, `player`, `shuffle`), `audio` (`original`, `none`), `title_s` (0, 1.5, 2, or 3; 0 is no title), `music_path` (a file name in `music/`, or null), `music_gain`, `original_gain` (the clips' sound under the song, 1 with no song), `status` (`draft`, `queued`, `rendering`, `ready`, `failed`), `progress`, `path`, `duration_s`, `error`, `rendered_at`, `youtube_id`, `youtube_privacy` (what the next upload asks for, then what YouTube set), `youtube_uploaded_at`, `lost_lines` (lines a draft lost to deleted clips, until its lines are next saved). A reel's `filter`, `order`, and padding are its fill, what made its lines, and the rest are its render options. See Drafts and lines. |
-| `reel_clips` | A reel's lines: `reel_id`, `clip_id`, `position`, the `in_s` and `out_s` of the clip's source that the line plays, and `crop`, the line's framing as JSON (`Crop` in `src/lib/crop.ts`), or null for the full frame. Keyed on `(reel_id, position)`. A clip is on a reel once. |
+| `reel_clips` | A reel's lines: `reel_id`, `clip_id`, `position`, the `in_s` and `out_s` of the clip's source that the line plays, and `crop`, the line's framing as JSON (`Crop` in `src/lib/crop.ts`), or null for the full frame. It starts as the clip's `crop`. Keyed on `(reel_id, position)`. A clip is on a reel once. |
 
 A clip covers frames `[in, out)`. The out frame is the first frame left out, so a clip's frame
 count is `out - in`. A clip never crosses a chapter boundary.
@@ -223,6 +225,10 @@ rows identical, with no broken references.
 nothing. On a copy of Liam's library it kept 59 clips, 86 tags, 8 reels, and 94 reel line rows
 identical, with no broken references.
 
+`drizzle/0012_clip_crop.sql` is drizzle-kit's `ALTER TABLE clips ADD crop`, which asked nothing. On
+a copy of Liam's library it kept 99 clips, 133 tags, 9 reels, and 134 reel line rows identical, with
+no broken references.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -244,10 +250,11 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `clipFilter.ts` | The Clips page: a clip as a card (`ClipCard`), the filter (`filterClips`, which uses `matchClips`), each chip's count (`chipCount`), the sorts (`sortClipsBy`), the page's URL (`readClipQuery`, `clipsUrl`), and Create highlight's link (`highlightsUrl`) |
 | `actions.ts` | Checks an action's key, name, and reel padding (`parseAction`) |
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`, and `titleLayout` with each line's baseline, which the Highlights player draws too), and `-progress` parsing |
-| `reels.ts` | A reel's filter and spec, and the lines a fill makes: `matchClips`, `clipPadding`, `padSpan`, `paddedSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `fillSummary`, `copyName`, `reelDates`, `reelFileName`, and `parseReelSpec` |
-| `timeline.ts` | A reel's lines: `trimLine`, `moveLine`, `removeLine`, the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
-| `crop.ts` | A line's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), the rect at a moment of a line (`rectAt`), the player's transform (`cssTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the timeline badge (`cropBadge`), and `parseRect` and `parseCrop` for requests and the settings file |
-| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with undo and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
+| `reels.ts` | A reel's filter and spec, and the lines a fill makes: `matchClips`, `clipPadding`, `padSpan`, `paddedSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `fillSummary`, `copyName`, `reelDates`, `reelFileName`, `parsePadding`, and `parseReelSpec` |
+| `timeline.ts` | A reel's lines: the line a fill makes of a clip (`clipLine`), `sameLine`, `trimLine`, `moveLine`, `removeLines`, padding every line again (`repadLines`), the strip's selection (`Selection`, `pickLine`, `allLines`, `keepSelected`), the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
+| `crop.ts` | A line's or a clip's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), `sameCrop`, the rect at a moment of a line (`rectAt`), the Highlights player's transform (`cssTransform`), the editor's (`letterbox`, `boxTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the badge (`cropBadge`) and words (`cropLabel`), and `parseRect` and `parseCrop` for requests |
+| `framing.svelte.ts` | `framingClipboard`, what Copy framing took, for Paste framing on Highlights and in the editor |
+| `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with the strip's selection, undo, and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `ytdlp.ts` | Songs from YouTube: which links are one video (`parseVideoUrl`), the yt-dlp arguments (`ytdlpArgs`) and the lines clipper reads back (`readLine`), why a download failed (`songFailure`), the latest release and its checksum (`parseRelease`, `checksumFor`), and the status line (`songStatus`) |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
@@ -265,8 +272,8 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/importer.ts`, `server/queries.ts` | Footage scans, single-file imports, and copied files (`importCopied`). Shared reads, including `sessionOverview`, every clip as a Clips page card (`clipCards`), and the players by most recent tag (`recentPlayerIds`) |
 | `server/sessions.ts`, `server/uploads.ts`, `server/footage.ts` | The session a new recording joins (`sessionFor`) and `dropEmptySessions`, the upload check against the open library, and the footage list |
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
-| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, drafts and their lines (`createDraft`, `fillDraft`, `saveLines`, `updateDraft`, `queueDraft`, `copyReel`, `noteLostLines`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
-| `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`). The songs in `music/` |
+| `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, drafts and their lines (`createDraft`, `fillDraft`, `repadDraft`, `saveLines`, `updateDraft`, `queueDraft`, `copyReel`, `noteLostLines`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
+| `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`, `dropRetiredSettings`). The songs in `music/` |
 | `server/ytdlp.ts` | Getting and updating yt-dlp (`ensureYtdlp`, `updateYtdlp`), and the song download job (`downloadSong`) |
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
 | `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
@@ -281,8 +288,7 @@ a video, footage folders, library path) are posted to `/?/<action>` from any pag
 are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
-`Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines,
-and `PUT /api/crop/scoreboard` under Framing a line.
+`Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines.
 `DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
 the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in,
 `POST /api/music/youtube` queues a song from a YouTube link and `DELETE /api/music/youtube/<id>`
@@ -332,23 +338,27 @@ rendering. Liam asked on 2026-12-16 to preview a reel and adjust it before it re
 The Highlights page, top to bottom, is Fill, the player with the selected line's framing beside
 it (see Framing a line), the timeline (see The Highlights timeline), Options, Render, and the
 Reels list. Fill has the Session, Player, and Play type chips (a session chip's text is
-`sessionLabel`), Order, Padding, the count and length the chips match
-(`GET /api/reels/preview`), and Fill timeline. After a fill it folds to one line from
-`fillSummary`, "Thursday, July 9 · Liam · Score · 12 clips", which opens it again. Options are
-Title, Audio, Music, and Name. A new reel pads each clip 1 s before and 0.5 s after
-(`DEFAULT_SPEC`). A saved reel keeps its own padding. An action's own padding overrides the reel's
-(see Matching and padding).
+`sessionLabel`), Order, the count and length the chips match (`GET /api/reels/preview`), and Fill
+timeline. After a fill it folds to one line from `fillSummary`, "Thursday, July 9 · Liam · Score ·
+12 clips", which opens it again. Options are Title, Audio, Music, and Name. The padding is in the
+timeline's header (see The Highlights timeline), and a fill uses the draft's. A new reel pads each
+clip 1 s before and 0.5 s after (`DEFAULT_SPEC`). A saved reel keeps its own padding. An action's
+own padding overrides the reel's (see Matching and padding). Liam asked on 2026-12-18 for the
+padding in the timeline, where he could find it.
 
 **Drafts and lines.** A reel starts as a draft (`status = 'draft'`), whose `reel_clips` rows are
 its lines. A line is `{ clipId, inS, outS, crop }`. Its span is on the clip's source, on whole
 frames, at least one frame long, anywhere in the file, and `crop` is its framing (see Framing a
-line). A fill makes each line the clip's padded span at full frame (`reelLines`). From
-then on the line and its clip are separate. Changing the clip in the editor doesn't change the
-line, and Reset to clip goes back to the clip's padded span as it is now (`paddedSpan`).
+line). A fill makes each line the clip's padded span, framed as the clip is (`clipLine` on
+`reelLines`). From then on the line and its clip are separate. Changing the clip in the editor
+doesn't change the line, and Reset to clip goes back to the clip's padded span and crop as they are
+now.
 Deleting a clip deletes its lines through the foreign key. Before it does, `noteLostLines` counts
 them on each draft in `lost_lines`, and the timeline says so until the lines are next saved. The
-reel's `filter`, `order`, and padding are the fill that made the lines, and they change only when
-the user fills again. `excludeClipIds` lives in the filter, so a clip left out stays out of a refill.
+reel's `filter`, `order`, and padding are the fill that made the lines. The filter and order change
+only when the user fills again, and the padding when the user fills or changes it in the timeline's
+header, which pads every line again. `excludeClipIds` lives in the filter, so a clip left out stays
+out of a refill.
 
 | Endpoint | Does |
 |---|---|
@@ -358,6 +368,7 @@ the user fills again. `excludeClipIds` lives in the filter, so a clip left out s
 | `PATCH /api/reels/<id>` | A draft's name and render options. Fields left out keep their values. |
 | `PUT /api/reels/<id>/lines` | Replaces a draft's lines with the list in the body (`parseLines`, which reads each crop with `parseCrop`). A line whose clip is gone is dropped and counted in the reply. |
 | `POST /api/reels/<id>/fill` | Fills a draft's lines again from `{ filter, order, padBeforeS, padAfterS }` and keeps those as its fill |
+| `PUT /api/reels/<id>/padding` | Saves a draft's `{ padBeforeS, padAfterS }` (`parsePadding`) and pads every line again from its clip in the same transaction (`repadDraft`, `repadLines`), replacing hand trims. Each line keeps its place and crop. Returns the reel with its lines. |
 | `POST /api/reels/<id>/render` | Queues a draft that has lines |
 | `POST /api/reels/<id>/copy` | A new draft with a queued or rendered reel's lines, fill, and options, named by `copyName`: "<name> 2", or the next free number |
 | `DELETE /api/reels/<id>` | Deletes a reel and its file, or discards a draft |
@@ -459,6 +470,15 @@ in progress, which the player plays. Navigating away saves at once (`flush`). Op
 save the same way through `PATCH`. A load for the reel already open, as after a tag write, refreshes
 the lists and keeps the edits.
 
+**Padding** is the Before and After steppers in the timeline's header, the same `.stepper` as
+Options' Title. Each step flushes the lines, then `PUT /api/reels/<id>/padding` pads every line
+again on the server, and the reply's lines go into `DraftLines.commit` with the padding requests as
+its `server` argument. Undo sets the padding back on the server, which pads the lines again, then
+saves the lines from before, hand trims included. Steps run one at a time on one promise chain. The
+header says "Padding applied to all lines; hand trims were replaced. Cmd+Z undoes." while the
+timeline holds the lines the last step made. A rendered reel shows its padding with the steppers
+off.
+
 **The player** is `ReelPlayback` (`src/lib/reelplayer.svelte.ts`) on `ReelPlayer.svelte`. `t` is the
 playhead on the render's clock: the title's frames, then each line's `partFrames` at 30 fps. So the
 timeline's length is the rendered file's, to the frame, and `lineAt` and `reelTimeOf` convert
@@ -495,11 +515,23 @@ or `scrub`. A click selects a line and seeks there. The selected line's panel, `
 has its ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves, Reset to clip,
 Remove, Open video, and its clip's tags.
 
+**Selection.** `DraftLines.selection` is a `Selection`, which holds the selected clip ids and the
+anchor a Shift+click ranges from. A click selects one line, Shift+click the run from the anchor in
+timeline order, and Cmd+click toggles one and makes it the anchor (`pickLine`). Cmd+A selects every
+line and Esc clears them. `selected` is the first selected line in timeline order, and `count` is
+how many there are. Both are `$derived`, so an effect on `selected` doesn't rerun on every line
+edit. An edit that takes lines away prunes the selection (`keepSelected`). With more than one
+selected, the panel shows the first line's ends, the count, and Remove for all of them
+(`removeSelected`), and the strip shows no trim edges. Trims, nudges, `[` and `]`, and tags act on
+one line. Liam asked on 2026-12-18 to copy a crop onto a long run of clips.
+
 **Keys** work while the timeline or its panel has focus: Space plays, the arrows step a frame (with
 Shift, a second), `[` and `]` set the selected line's ends to the playhead when the playhead is in
-it, Delete removes the line, Esc stops framing or else deselects, and Cmd+Z and Cmd+Shift+Z step
-the undo history. While framing, + and − zoom the rect, from anywhere outside a text field. A
-rendered reel takes Space, the arrows, and Esc. With a line selected and no name field open, an
+it, Delete removes the selected lines, Esc stops framing or else deselects, and Cmd+Z and
+Cmd+Shift+Z step the undo history. Cmd+A, Cmd+C, and Cmd+V select every line, copy the panel's
+line's framing, and paste it on the selected lines (`commandKeys`). A Cmd key whose `when` is false
+stays with the browser. While framing, + and − zoom the rect, from anywhere outside a text field. A
+rendered reel takes Space, the arrows, and Esc. With one line selected and no name field open, an
 action key starts tagging its clip through `TagFlow`, as in the editor, and the tag writes join the
 same undo history. When a tag step ends, focus goes back to the strip. Liam asked on 2026-12-16 for
 tagging on the timeline.
@@ -507,8 +539,11 @@ tagging on the timeline.
 ## Framing a line
 
 A line can show part of its source's frame, scaled up to fill the reel. Liam asked on 2026-12-16
-to zoom in on the scoreboard, and to try framings and see what works. The crop belongs to the
-line, not the clip, so one clip can be framed differently in two reels.
+to zoom in on the scoreboard, and to try framings and see what works. On 2026-12-18 he asked for
+each clip to hold its crop, with a line starting from it. So `clips.crop` is the default and
+`reel_clips.crop` is the line's own. A fill copies the clip's (`clipLine`), and from then on the
+line keeps its own, so one clip can be framed differently in two reels. Reset to clip takes the
+clip's again.
 
 **The shape.** `Crop` in `src/lib/crop.ts` is `{ start, end }`, two `Rect`s `{ x, y, w, h }` in
 fractions of the 16:9 frame. With `end` null the line holds `start`. With `end` set the rect moves
@@ -541,15 +576,35 @@ set, the player is paused, and the playhead is in the selected line. Playing, Do
 line sets it back to null. A drag or a burst of scrolls shows through `DraftLines.preview` and
 records one undo step when it ends.
 
-`FramingControls.svelte`, beside the player, holds Full frame and Zoom, Hold and Move, Start and End
-(each seeks to its end), Copy start to end, Swap, the 1.5x, 2x, and 3x presets, Scoreboard, and Save
-as scoreboard. It sits beside the player rather than in the line panel, because at 1440x900 the
-panel starts below the stage, out of view. Timeline blocks show `cropBadge`, such as "2×" or
-"1.5→2×".
+`FramingControls.svelte`, beside the player, holds Full frame and Zoom with the 1.5x, 2x, and 3x
+presets, Hold and Move, Start and End (each seeks to its end), Copy start to end, Swap, Copy
+framing, Paste framing, and Apply to all lines. It gets the crop and reports changes through
+`onset`, so the editor uses it for a clip. It sits beside the player rather than in the line panel,
+because at 1440x900 the panel starts below the stage, out of view. With several lines selected it
+offers Paste framing alone. Timeline blocks show `cropBadge`, such as "2×" or "1.5→2×". Liam asked
+on 2026-12-18 to remove the Scoreboard preset (see Library and footage).
 
-**Scoreboard** is a rect kept for each library under `crop.scoreboard` in the settings file, keyed
-by the library's folder. `PUT /api/crop/scoreboard` saves the open library's. With no settings file
-(`CLIPPER_LIBRARY` set without `CLIPPER_SETTINGS`), Save as scoreboard is off.
+**Copy and paste.** Copy framing (or Cmd+C) puts the line's crop, or null for the full frame, in
+`framingClipboard` (`src/lib/framing.svelte.ts`), which lasts as long as the window. On Highlights,
+Paste framing (or Cmd+V) puts it on every selected line (`frameSelected`), and Apply to all lines
+puts the panel's line's crop on every line (`frameAll`). Each is one `DraftLines.set`, so one undo
+step and one `PUT lines`. A pasted move keeps its rects, since `rectAt` runs from each line's in to
+its out. In the editor, Paste framing sets the selected clip's crop. The clipboard is a module
+singleton, so it survives Open video and Back, and a reload empties it.
+
+**Framing a clip** happens in the editor's clip box, under the tags, with the same `FramingControls`
+and `CropOverlay`. Each change saves the clip with `PATCH /api/clips/<id>` and `{ crop }`, which
+`readCrop` checks with `parseCrop`, and is one entry in the editor's history. A drag or a burst of
+scrolls shows through `shownCrop` and saves once, when it ends. The editor's `Framing` is `off`,
+`frame` (an end, over the full frame), or `result`. It starts off, so scrubbing and marking show the
+full frame, and a change to the marks or the focus, or Esc, turns it off again. Framing an end
+pauses and, for a move, seeks to the clip's in or its last frame, so a clip's move runs from its in
+to its out, where a line's runs over its padded span. Playing or Done shows the result. The editor's
+stage isn't 16:9 and its `<video>` letterboxes the picture, so `letterbox` finds the 16:9 frame in
+the stage, the overlay sits on that box, and the result is `boxTransform` on the video with a
+`.mask` covering what spills past the box. The transform reads `Player.shown` and applies only while
+the frame on screen is in the clip. The clip list's rows and the Clips page's cards show
+`cropBadge`. Exports from the editor stay full frame.
 
 `scripts/verify-reel-crop.mjs` cuts the rect each sampled frame should show out of the source a
 second way, with `crop` and `scale`, and measures PSNR on luma against the reel's frame and against
@@ -566,8 +621,9 @@ A move matches lowest at its far end, where `perspective` and `scale` interpolat
 pixel apart at 2x and up. The title's red box read (101, 8, 0) with 97 expected, and on Liam's
 footage each channel of the title was 0.35 to 0.37 of line 1's first frame. Paused in the
 Highlights player, the stage matched the rendered frame at 22 to 26 dB, against 11 to 18 dB for the
-rect 4% off. It matches no closer because the stage scales up the 720p proxy where the render
-scales up the source.
+rect 4% off. It matches no closer because the stage scales up the 720p proxy where the render scales
+up the source. In the editor on 2026-12-18, a paused 1.6x result matched the rect cut out of a
+full-frame shot of the same frame and scaled up at 24.3 dB, against 8.4 dB for the rect 4% off.
 
 ## The editor and frame math
 
@@ -668,22 +724,25 @@ failed write puts back the step it came from, and the writes queued behind it ar
 (`failures`), because each one assumed the write before it worked.
 
 The clip panel is the clip list and, under it, the clip box (`.focus`). The list scrolls on its own.
-Each row is the clip's number and title, then a chip per tag (or Untagged) with its in time and
-length at the right. The box stays in place and holds the selected clip's title, tags (each with ×),
-Edit, and Done, then a divider, the status line, and the palette. With no clip selected it holds the
-status line and the palette alone. Liam asked on 2026-12-16 for the box to stand apart from the
-list, so it is a sheet across the panel: `--raised`, a top border in the selection color, and a
-shadow up over the list. Its `clip-path` cuts the shadow's sides, which otherwise darkened the
-player column's right edge. While a clip is selected the list's other rows dim to 55%, and they stay
-clickable. The selected row stays bright, so the row and the sheet pair up.
+Each row is the clip's number and title, its zoom badge when it has a crop, then a chip per tag (or
+Untagged) with its in time and length at the right. The box stays in place and holds the selected
+clip's title, tags (each with ×), Edit, Done, and Framing (see Framing a line), then a divider, the
+status line, and the palette. With no clip selected it holds the status line and the palette alone.
+Liam asked on 2026-12-16 for the box to stand apart from the list, so it is a sheet across the
+panel: `--raised`, a top border in the selection color, and a shadow up over the list. Its
+`clip-path` cuts the shadow's sides, which otherwise darkened the player column's right edge. While
+a clip is selected the list's other rows dim to 55%, and they stay clickable. The selected row stays
+bright, so the row and the sheet pair up.
 
 Liam asked on 2026-12-12 for the selected clip's controls to stay in view while the list scrolls.
 The box sits under the list rather than above it, so the list starts right under its heading and the
 palette lines up with the timeline and the key legend. At 1440x900 a 7-clip video's rows all fit
-above it. Selecting a clip scrolls its row into view with `block: 'nearest'`, so clicking a row that
-shows leaves the list where it is. The palette's buttons feed the same inputs as the keys. They
-prevent default on mousedown, so they never take focus. Space and Enter keep working after a click,
-and a click on a suggestion or an action leaves the name field focused.
+above it with no clip selected. Framing made the box taller on 2026-12-18. With a clip selected that
+has a held crop, three rows show above it. Selecting a clip scrolls its row into view with
+`block: 'nearest'`, so clicking a row that shows leaves the list where it is. The palette's buttons
+feed the same inputs as the keys. They prevent default on mousedown, so they never take focus.
+Space and Enter keep working after a click, and a click on a suggestion or an action leaves the
+name field focused.
 
 Nothing in the player column (the video, the readout, the timeline, the key legend) may change size
 or place. The key legend (`.keys`) is 132 px tall, the height the status line and palette had
@@ -770,8 +829,8 @@ and no sort. Liam asked for a simpler page on 2026-12-12, and the Clips page fil
 `/clips` (`src/routes/clips/`) shows every clip in the library as a card. Liam asked on 2026-12-16
 for a place to browse and filter clips and watch them without opening the editor. The load is
 `clipCards`, every clip with its title, tags (player ids and action keys), video, session date,
-span, sprite, and video state, and the chips' sessions, players, and actions from `known`. The page
-filters and sorts on the client.
+span, crop, sprite, and video state, and the chips' sessions, players, and actions from `known`. The
+page filters and sorts on the client.
 
 - **Filter.** The chips are Highlights' (Session, Player, Play type) and match by the same rule:
   `filterClips` calls `matchClips`, so a clip stays when one of its tags has a chosen player and a
@@ -790,7 +849,8 @@ filters and sorts on the client.
   (`highlightsUrl`). The video, the text, and the sort stay behind. With no chip picked it reads
   "Create highlight from all clips".
 - **Cards.** The thumbnail is the sprite tile at the in point, drawn by `fluidTile` so it fills the
-  card at any width. Hovering scrubs the tile across the clip's span. A click plays the clip in the
+  card at any width. A clip with a crop shows `cropBadge` in its corner. Hovering scrubs the tile
+  across the clip's span. A click plays the clip in the
   card with a `<video>` on the proxy (`#t=<in>`) driven by the editor's `Player`, which loops the
   span the way the editor loops a selected clip. One card plays at a time, and a card the filter
   hides stops. The grid is `repeat(auto-fill, minmax(280px, 1fr))`, 4 across at 1440 and 3 at 1024.
@@ -954,7 +1014,9 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
   one entry. Cmd+Z in an empty name field cancels the pending tag and leaves the history alone.
   With text in the field, Cmd+Z is the browser's own undo of the typing.
 - Steps run one at a time. A failed step clears the history and says why in the status line.
-- Undoing a delete restores the clip, its note, and its tags, but not its `exports` row.
+- Undoing a delete restores the clip, its note, its crop, and its tags, but not its `exports` row.
+- A crop change is one entry, with the `PATCH` requests that set the clip's crop back and forward. A
+  drag on the overlay records one entry when it ends.
 
 ## Exports
 
@@ -1122,7 +1184,10 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    window. In the clip box run it passed headless on both files. After the clip rows gained chips
    and the box became a sheet (2026-12-16), a real file measured 59.8 playhead updates per second
    while scrubbing with seeks at 4.7 to 4.8 ms (median), and every check passed headless on both
-   files.
+   files. After Framing joined the clip box (2026-12-18), every check passed headless on the barcode
+   footage and on a 150 s cut of `GX010092.MP4`. Use a real file of a minute or more. Each shuttle
+   starts mid-strip, so on a 40 s cut 8x forward reached the file's end inside its 2.5 s window and
+   measured 53.4 pictures a second, a fail.
 4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for
    pixel, from the top of the video to the bottom of the timeline, with and without a clip selected
    (`?clip=<id>`). Wait for the video to be ready and the sprite to decode before each shot. See
