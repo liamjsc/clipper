@@ -229,7 +229,7 @@ describe('reelConcatArgs', () => {
 		expect(reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: false, music: null })).not.toContain('-c:a');
 	});
 
-	const music = { path: '/l/music/song.mp3', gain: 0.8, originalGain: 0.35, durationS: 25.933333 };
+	const music = { path: '/l/music/song.mp3', gain: 0.8, originalGain: 0.35, startS: 0, durationS: 25.933333 };
 
 	it('loops the song from the reel’s start, cuts it to the reel, fades its last 2 s, and mixes it after the join', () => {
 		const args = reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: true, music });
@@ -250,6 +250,18 @@ describe('reelConcatArgs', () => {
 			'[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,atrim=duration=1.500000,afade=t=out:st=0.000000:d=1.500000,volume=0.8[a]'
 		);
 		expect(after(args, '-c:a')).toBe('aac');
+	});
+
+	it('delays a song that starts late and skips into one that began before the reel, before the cut and the fade', () => {
+		const graph = (startS: number) => after(reelConcatArgs({ list: '/t/list.txt', output: '/o.mp4', audio: true, music: { ...music, startS } }), '-filter_complex');
+		expect(graph(3)).toBe(
+			'[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,adelay=144000S:all=1,atrim=duration=25.933333,afade=t=out:st=23.933333:d=2.000000[m];' +
+				'[0:a][m]amerge=inputs=2,pan=stereo|c0=0.35*c0+0.8*c2|c1=0.35*c1+0.8*c3[a]'
+		);
+		expect(graph(-5)).toBe(
+			'[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,atrim=start_sample=240000,asetpts=N/SR/TB,atrim=duration=25.933333,afade=t=out:st=23.933333:d=2.000000[m];' +
+				'[0:a][m]amerge=inputs=2,pan=stereo|c0=0.35*c0+0.8*c2|c1=0.35*c1+0.8*c3[a]'
+		);
 	});
 
 	it('quotes each part path for the list', () => {

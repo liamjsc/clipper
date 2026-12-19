@@ -1,11 +1,16 @@
 // Checks a reel's song mix. Run from the repo root:
 //   node --experimental-strip-types scripts/verify-reel-music.mjs [workdir]
 //   node --experimental-strip-types scripts/verify-reel-music.mjs --reels <with song.mp4> <same reel without.mp4> [original gain]
+//   node --experimental-strip-types scripts/verify-reel-music.mjs --beats <reel.mp4> <click song> <song start s>
 // With no reels, it writes footage whose sound is pink noise and a 6 s, 440 Hz tone as the song,
 // makes a reel of a title and three clips with the reel's own ffmpeg arguments, and joins it twice:
 // with the song and without. Either way it measures, in 0.5 s windows, the song's band (440 Hz) and
 // everything else, and checks that the song plays to the end (looping), falls over the last 2 s,
 // and that the clips' own sound is under it at the original gain.
+// Then it joins the same parts with a click track as the song, starting 3 s into the reel and 5 s
+// before it, and finds every click in the output. Each must land where the song's start puts it,
+// loops included, within one AAC frame (1024 samples). --beats does the same for a rendered reel,
+// with the click song it used (make one with --clicks <file.m4a>) and the start it was given.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,6 +36,65 @@ const REST = `aresample=48000,bandreject=f=${SONG_HZ}:width_type=h:w=60,bandreje
 function rms(file, filter) {
 	const { stderr } = ffmpeg(['-i', file, '-map', '0:a:0', '-af', `${filter},astats=measure_perchannel=none`, '-f', 'null', '-']);
 	return Number(stderr.match(/RMS level dB: (-?[\d.]+)/)[1]);
+}
+
+const RATE = 48000;
+const AAC_FRAME_S = 1024 / RATE;
+const CLICK_LEVEL = 0.5;
+
+/** The first channel of `file`'s audio at 48 kHz. */
+function samples(file) {
+	const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:a:0', '-af', 'pan=mono|c0=c0', '-ar', String(RATE), '-f', 'f32le', '-'], { maxBuffer: 1 << 30 });
+	return new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+}
+
+/** When each click starts, in seconds: a sample over half scale after 0.1 s with none. */
+function onsets(x) {
+	const found = [];
+	let last = -Infinity;
+	for (let i = 0; i < x.length; i++) {
+		if (Math.abs(x[i]) < CLICK_LEVEL) continue;
+		if (i - last > 0.1 * RATE) found.push(i / RATE);
+		last = i;
+	}
+	return found;
+}
+
+/**
+ * A click track: a 5 ms, 3 kHz burst at 0.25, 2.25, 4.25, and 6.25 s of a 7.5 s song, as AAC at
+ * 44.1 kHz like a YouTube download. No click sits on the loop's seam, because a looped AAC song loses
+ * its first frame (about 23 ms) each time it starts again.
+ */
+function writeClicks(file) {
+	ffmpeg(['-loglevel', 'error', '-f', 'lavfi', '-i', 'aevalsrc=0.8*sin(2*PI*3000*t)*lt(mod(t+1.75\\,2)\\,0.005):s=44100:d=7.5', '-c:a', 'aac', '-b:a', '192k', file]);
+}
+
+/**
+ * Finds every click in `reel` and checks it against where `song`'s clicks fall with its first sample
+ * at `startS`, looping every song length, up to the fade. The song's clicks and length are read from
+ * the song itself, decoded the way the mix decodes it.
+ */
+function measureBeats(reel, song, startS) {
+	const songSamples = samples(song);
+	const songS = songSamples.length / RATE;
+	const clicks = onsets(songSamples);
+	const video = probe(reel, 'v:0');
+	const expected = [];
+	for (let play = Math.max(0, Math.floor(-startS / songS)); startS + play * songS < video; play++) {
+		for (const c of clicks) {
+			const at = startS + play * songS + c;
+			if (at >= 0 && at < video - 2.1) expected.push(at);
+		}
+	}
+	const heard = onsets(samples(reel)).filter((t) => t < video - 2.1);
+	const errors = expected.map((e, i) => (heard[i] ?? Infinity) - e);
+	const worst = errors.reduce((w, e) => Math.max(w, Math.abs(e)), 0);
+	console.log(`song ${songS.toFixed(6)} s with clicks at ${clicks.map((c) => c.toFixed(4)).join(', ')} s, starting at ${startS} s of a ${video.toFixed(3)} s reel`);
+	console.log(`first click expected at ${expected[0]?.toFixed(4)} s, heard at ${heard[0]?.toFixed(4)} s (${((errors[0] ?? NaN) * 1000).toFixed(2)} ms)`);
+	console.log(`${heard.length} clicks heard, ${expected.length} expected, worst ${(worst * 1000).toFixed(2)} ms off (one AAC frame is ${(AAC_FRAME_S * 1000).toFixed(2)} ms)`);
+	const ok = heard.length === expected.length && worst < AAC_FRAME_S;
+	console.log(ok ? 'PASS' : 'FAIL');
+	if (!ok) process.exitCode = 1;
 }
 
 function measure(mixed, reference, originalGain) {
@@ -59,6 +123,10 @@ function measure(mixed, reference, originalGain) {
 
 if (process.argv[2] === '--reels') {
 	measure(process.argv[3], process.argv[4], Number(process.argv[5] ?? 0.35));
+} else if (process.argv[2] === '--beats') {
+	measureBeats(process.argv[3], process.argv[4], Number(process.argv[5]));
+} else if (process.argv[2] === '--clicks') {
+	writeClicks(process.argv[3]);
 } else {
 	const dir = process.argv[2] ?? '/tmp/clipper-reel-music';
 	mkdirSync(dir, { recursive: true });
@@ -86,6 +154,15 @@ if (process.argv[2] === '--reels') {
 	const reference = join(dir, 'reel-without.mp4');
 	const mixed = join(dir, 'reel-with-song.mp4');
 	run(reelConcatArgs({ list, output: reference, audio: true, music: null }));
-	run(reelConcatArgs({ list, output: mixed, audio: true, music: { path: song, gain: 1, originalGain: 0.35, durationS } }));
+	run(reelConcatArgs({ list, output: mixed, audio: true, music: { path: song, gain: 1, originalGain: 0.35, startS: 0, durationS } }));
 	measure(mixed, reference, 0.35);
+
+	const clicks = join(dir, 'clicks.m4a');
+	writeClicks(clicks);
+	for (const startS of [3, -5]) {
+		const out = join(dir, `reel-clicks-${startS}.mp4`);
+		run(reelConcatArgs({ list, output: out, audio: true, music: { path: clicks, gain: 1, originalGain: 0.35, startS, durationS } }));
+		console.log(`\nsong starting at ${startS} s:`);
+		measureBeats(out, clicks, startS);
+	}
 }

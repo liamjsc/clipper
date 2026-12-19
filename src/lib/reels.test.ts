@@ -295,7 +295,8 @@ describe('parseReelSpec', () => {
 			titleS: '1.5',
 			musicPath: 'Song.mp3',
 			musicGain: 0.8,
-			originalGain: 0.5
+			originalGain: 0.5,
+			musicStartS: '-12.5'
 		});
 		expect(spec).toEqual({
 			filter: { sessionIds: [1], playerIds: [11], actionKeys: ['t'], excludeClipIds: [4] },
@@ -306,13 +307,14 @@ describe('parseReelSpec', () => {
 			titleS: 1.5,
 			musicPath: 'Song.mp3',
 			musicGain: 0.8,
-			originalGain: 0.5
+			originalGain: 0.5,
+			musicStartS: -12.5
 		});
 	});
 
 	it('puts the clips’ sound at 35% under a song by default, and keeps both at full with no song', () => {
-		expect(parseReelSpec({ musicPath: 'a.m4a' })).toMatchObject({ musicPath: 'a.m4a', musicGain: 1, originalGain: 0.35 });
-		expect(parseReelSpec({ musicPath: null, musicGain: 0.2, originalGain: 0.1 })).toMatchObject({ musicPath: null, musicGain: 1, originalGain: 1 });
+		expect(parseReelSpec({ musicPath: 'a.m4a' })).toMatchObject({ musicPath: 'a.m4a', musicGain: 1, originalGain: 0.35, musicStartS: 0 });
+		expect(parseReelSpec({ musicPath: null, musicGain: 0.2, originalGain: 0.1, musicStartS: 4 })).toMatchObject({ musicPath: null, musicGain: 1, originalGain: 1, musicStartS: 0 });
 	});
 
 	it('refuses what it can’t read', () => {
@@ -324,6 +326,7 @@ describe('parseReelSpec', () => {
 		expect(parseReelSpec({ musicPath: '../secret.mp3' })).toEqual({ error: 'Music is a song in the music folder' });
 		expect(parseReelSpec({ musicPath: 'notes.txt' })).toEqual({ error: 'Music is a song in the music folder' });
 		expect(parseReelSpec({ musicPath: 'a.mp3', musicGain: 1.5 })).toEqual({ error: 'Volume is 0 to 1' });
+		expect(parseReelSpec({ musicPath: 'a.mp3', musicStartS: 'soon' })).toEqual({ error: 'The song starts at a number of seconds' });
 		expect(parseReelSpec({ filter: { sessionIds: ['1'] } })).toEqual({ error: 'sessionIds must be a list of ids' });
 		expect(parseReelSpec({ filter: { actionKeys: ['steal'] } })).toEqual({ error: 'actionKeys must be a list of letters' });
 	});

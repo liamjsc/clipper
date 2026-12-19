@@ -1,5 +1,6 @@
 import { cropFilter, type Crop, type Size } from './crop.ts';
 import type { ExportMode } from './domain.ts';
+import { musicFilter } from './music.ts';
 import { partFrames, REEL_FPS, titleFrames } from './reels.ts';
 
 export const ENCODERS = ['libx264', 'h264_videotoolbox'] as const;
@@ -297,22 +298,24 @@ export function concatList(paths: readonly string[]): string {
 	return paths.map((p) => `file '${p.replace(/'/g, "'\\''")}'\n`).join('');
 }
 
-/** A song under a reel: its file, its volume, the clips' volume under it, and the reel's length. */
-export type ReelMusic = { path: string; gain: number; originalGain: number; durationS: number };
+/** A song under a reel: its file, its volume, the clips' volume under it, the reel time of its first sample, and the reel's length. */
+export type ReelMusic = { path: string; gain: number; originalGain: number; startS: number; durationS: number };
 
 const MUSIC_FADE_S = 2;
 
 /**
- * The song's part of the concat's filtergraph: from the reel's start, cut to its length, faded out
- * over the last 2 seconds, then summed with the clips' sound when the reel has it. The song input
- * loops, so a song shorter than the reel starts again. Each loop of an mp3 leaves a gap in its
- * timestamps, so the song is stamped again by sample count before the cut. The sum is amerge and
- * pan, not amix: with the video copied, amix in ffmpeg 6.1 cut up to 70 ms off the end of the audio.
+ * The song's part of the concat's filtergraph: its first sample put at `startS` (`musicFilter`), cut
+ * to the reel's length, faded out over the last 2 seconds, then summed with the clips' sound when the
+ * reel has it. The song input loops, so a song shorter than the reel starts again. Each loop of an mp3
+ * leaves a gap in its timestamps, so the song is stamped again by sample count before the offset and
+ * the cut. The sum is amerge and pan, not amix: with the video copied, amix in ffmpeg 6.1 cut up to
+ * 70 ms off the end of the audio.
  */
 function musicGraph(m: ReelMusic, original: boolean): string {
 	const d = m.durationS;
 	const fade = Math.min(MUSIC_FADE_S, d);
-	const song = `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB,atrim=duration=${d.toFixed(6)},afade=t=out:st=${(d - fade).toFixed(6)}:d=${fade.toFixed(6)}`;
+	const offset = musicFilter(m.startS);
+	const song = `[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=N/SR/TB${offset && `,${offset}`},atrim=duration=${d.toFixed(6)},afade=t=out:st=${(d - fade).toFixed(6)}:d=${fade.toFixed(6)}`;
 	if (!original) return `${song},volume=${m.gain}[a]`;
 	return `${song}[m];[0:a][m]amerge=inputs=2,pan=stereo|c0=${m.originalGain}*c0+${m.gain}*c2|c1=${m.originalGain}*c1+${m.gain}*c3[a]`;
 }

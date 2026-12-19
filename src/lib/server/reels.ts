@@ -92,7 +92,8 @@ function specColumns(spec: ReelSpec) {
 		titleS: spec.titleS,
 		musicPath: spec.musicPath,
 		musicGain: spec.musicGain,
-		originalGain: spec.originalGain
+		originalGain: spec.originalGain,
+		musicStartS: spec.musicStartS
 	};
 }
 
@@ -188,8 +189,8 @@ export function lineSources(clipIds: readonly number[]): Map<number, LineSource>
 
 /** Saves a draft's name and render options. */
 export function updateDraft(reelId: number, name: string, spec: ReelSpec): void {
-	const { audio, titleS, musicPath, musicGain, originalGain } = specColumns(spec);
-	db().update(reels).set({ name: name.trim(), audio, titleS, musicPath, musicGain, originalGain }).where(eq(reels.id, reelId)).run();
+	const { audio, titleS, musicPath, musicGain, originalGain, musicStartS } = specColumns(spec);
+	db().update(reels).set({ name: name.trim(), audio, titleS, musicPath, musicGain, originalGain, musicStartS }).where(eq(reels.id, reelId)).run();
 }
 
 /** The files a reel's lines cut from that are not on this disk (`offlineFiles`). */

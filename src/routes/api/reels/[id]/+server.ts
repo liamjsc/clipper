@@ -12,7 +12,7 @@ import type { RequestHandler } from './$types';
 /** The reel with its lines. */
 export const GET: RequestHandler = ({ params }) => json(findReel(params.id));
 
-/** Changes a draft's name and render options: `name`, `titleS`, `audio`, `musicPath`, `musicGain`, `originalGain`. Fields left out keep their values. */
+/** Changes a draft's name and render options: `name`, `titleS`, `audio`, `musicPath`, `musicGain`, `originalGain`, `musicStartS`. Fields left out keep their values. */
 export const PATCH: RequestHandler = async ({ params, request }) => {
 	const reel = findReel(params.id, true);
 	const body = await readJson(request);

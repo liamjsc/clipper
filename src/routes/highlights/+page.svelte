@@ -283,13 +283,21 @@
 	const titleAt = (by: number) => TITLE_LENGTHS[TITLE_LENGTHS.indexOf(spec.titleS as (typeof TITLE_LENGTHS)[number]) + by];
 
 	/** The render options and name, which a draft saves 300 ms after they change. */
-	const options = $derived({ name: name.trim(), titleS: spec.titleS, audio: spec.audio, musicPath: spec.musicPath, musicGain: spec.musicGain, originalGain: spec.originalGain });
+	const options = $derived({
+		name: name.trim(),
+		titleS: spec.titleS,
+		audio: spec.audio,
+		musicPath: spec.musicPath,
+		musicGain: spec.musicGain,
+		originalGain: spec.originalGain,
+		musicStartS: spec.musicStartS
+	});
 	let savingOptions = $state(false);
 	$effect(() => {
 		const o = options;
 		const reel = untrack(() => opened);
 		if (!reel || reel.status !== 'draft') return;
-		if (o.name === reel.name && o.titleS === reel.titleS && o.audio === reel.audio && o.musicPath === reel.musicPath && o.musicGain === reel.musicGain && o.originalGain === reel.originalGain) return;
+		if (Object.entries(o).every(([k, v]) => reel[k as keyof typeof o] === v)) return;
 		savingOptions = true;
 		const timer = setTimeout(async () => {
 			const saved: OpenReel | null = await call('PATCH', `/api/reels/${reel.id}`, o).catch((e) => ((error = failure(e)), null));
@@ -299,13 +307,14 @@
 		return () => clearTimeout(timer);
 	});
 
-	/** Picks a song, or none. A first song puts the clips' sound under it, and none turns both back up. */
+	/** Picks a song, or none. A first song puts the clips' sound under it, and none turns both back up and the song's start back to 0. */
 	function pickSong(song: string | null) {
 		songPlayer?.pause();
 		if (song && !spec.musicPath) spec.originalGain = ORIGINAL_UNDER_MUSIC;
 		if (!song) {
 			spec.musicGain = 1;
 			spec.originalGain = 1;
+			spec.musicStartS = 0;
 		}
 		spec.musicPath = song;
 	}

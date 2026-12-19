@@ -143,6 +143,8 @@ export const reels = sqliteTable('reels', {
 	musicGain: real('music_gain').notNull().default(1),
 	/** The clips' own sound under the music. 1 when there is no music. */
 	originalGain: real('original_gain').notNull().default(1),
+	/** The highlight time, in seconds, of the song's first sample. Negative opens the highlight partway into the song. 0 with no music. */
+	musicStartS: real('music_start_s').notNull().default(0),
 	status: text('status', { enum: REEL_STATUSES }).notNull().default('draft'),
 	progress: real('progress').notNull().default(0),
 	path: text('path'),

@@ -142,7 +142,7 @@ async function render(lib: Library, reelId: number, signal: AbortSignal, progres
 			if (error) break;
 			const list = join(dir, 'list.txt');
 			await writeFile(list, concatList(paths));
-			const music = song ? { path: song, gain: reel.musicGain, originalGain: reel.originalGain, durationS: total / REEL_FPS } : null;
+			const music = song ? { path: song, gain: reel.musicGain, originalGain: reel.originalGain, startS: reel.musicStartS, durationS: total / REEL_FPS } : null;
 			const joined = await runFfmpeg(reelConcatArgs({ list, output: partial, audio: reel.audio === 'original', music }), total / REEL_FPS, (f) => progress(PARTS_SHARE + f * (1 - PARTS_SHARE), clipParts.length, clipParts.length), signal);
 			if (!joined.ok) error = joined.error;
 			break;

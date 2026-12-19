@@ -40,6 +40,8 @@ export type ReelSpec = {
 	musicGain: number;
 	/** The clips' own sound under the song, 0 to 1. Both gains are 1 with no song. */
 	originalGain: number;
+	/** The highlight time, in seconds, of the song's first sample. Negative opens the highlight partway into the song. 0 with no song. */
+	musicStartS: number;
 };
 
 export const DEFAULT_SPEC: ReelSpec = {
@@ -51,7 +53,8 @@ export const DEFAULT_SPEC: ReelSpec = {
 	titleS: 2,
 	musicPath: null,
 	musicGain: 1,
-	originalGain: 1
+	originalGain: 1,
+	musicStartS: 0
 };
 
 /** A clip's tag, with its action's own padding: null on a side where the action takes the reel's. */
@@ -381,6 +384,8 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 	for (const g of [musicGain, originalGain]) {
 		if (!(g >= 0 && g <= 1)) return { error: 'Volume is 0 to 1' };
 	}
+	const musicStartS = musicPath ? num(o.musicStartS, 0) : 0;
+	if (!Number.isFinite(musicStartS)) return { error: 'The song starts at a number of seconds' };
 	return {
 		filter: {
 			sessionIds: sessionIds as number[],
@@ -394,7 +399,8 @@ export function parseReelSpec(input: unknown): Parsed<ReelSpec> {
 		titleS,
 		musicPath,
 		musicGain,
-		originalGain
+		originalGain,
+		musicStartS
 	};
 }
 
@@ -409,6 +415,7 @@ export function reelSpecOf(r: ReelSpec): ReelSpec {
 		titleS: r.titleS,
 		musicPath: r.musicPath,
 		musicGain: r.musicGain,
-		originalGain: r.originalGain
+		originalGain: r.originalGain,
+		musicStartS: r.musicStartS
 	};
 }
