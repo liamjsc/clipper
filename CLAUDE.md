@@ -1216,5 +1216,13 @@ To test a failed write, run the production build
   same pixels for them. On 2026-12-18 a lossless move part of `GX010097.mp4` came out identical,
   and a hold matched at 86 dB. `verify-reel-crop.mjs`'s generated source has no tags, so its hold
   scores about 10 dB lower on 9.1.
+- On 2026-12-18 the Intel runner failed 2 of 5 runs of `verify-app.mjs` the same way. Right after
+  the editor saved a clip, the Highlights page fired no load event in 30 s. The other 3 runs, on the
+  same app, passed every check, and the release went out on a re-run of the failed job
+  (`gh run rerun <id> --failed`). The cause isn't known. The Highlights server load reads only the
+  database, and on this Mac the page fires load within 0.2 s even with the CPU throttled 8x. The
+  script now logs a missing load event with the requests in flight, saves
+  `mac-highlights-loading.png`, and goes on to wait for Render. Read that line in the next run
+  that shows it.
 - A Playwright click on a link the Mac app sends to the browser needs `noWaitAfter`, because the
   window cancels its own navigation.
