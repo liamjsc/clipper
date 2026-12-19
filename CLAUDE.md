@@ -527,6 +527,12 @@ two runs started the next within −0.5 to +1.5 frames of a perfect cut, with a 
 frames (16.6 ms). The barcode test reel at 60 fps was within 0
 to 1 frame. Measure in a real window to see the cuts with sound.
 
+The script picks a line's frames by its deck and frame numbers, with a start time but no end. Lines
+alternate decks, so a later line on the same deck whose frames overlap in number counts as the
+earlier line, and the joins around it fail. On 2026-12-19 a reel of both barcode chapters failed
+the same 4 checks before and after a change, and a reel of its lines from one chapter passed every
+check. Measure a reel whose lines come from one file, or whose frame ranges don't overlap.
+
 **The strip** is `ReelTimeline.svelte`, two lanes on one track that scrolls sideways.
 `stripSegments` lays out the title and then each line, as wide as its length but no narrower than
 44 px, and both lanes share that layout. A drag keeps the scale it started with, so the strip
