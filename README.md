@@ -286,9 +286,10 @@ under the clip list. **Framing** is one row, such as "Framing · Full frame", wi
 presets. Click it to see the rest of the controls.
 
 1. Select a clip, then press **Zoom**. The video pauses and shows a box at 1.5× over the whole
-   picture.
+   picture. The box starts where the video's saved 1.5× is, or in the middle when it has none (see
+   Save a zoom for the whole video).
 2. Drag the box, drag a corner, scroll, or press + and −. **1.5×**, **2×**, and **3×** zoom it
-   around its center.
+   around its center, or put it where the video has that zoom saved.
 3. Press **Done**, or play, to see the clip as the highlight will show it. Esc goes back to the whole
    picture.
 
@@ -300,6 +301,29 @@ The framing applies in highlights. Exports from the editor stay full frame. A li
 keeps its own framing when you change the clip's, and **Reset to clip** on that line takes the
 clip's framing again. **Copy framing** and **Paste framing** copy a framing from one clip to
 another, or from a line on Highlights to a clip. See Copy a framing to many lines.
+
+### Save a zoom for the whole video
+
+One video file is one camera angle, so the box worth zooming to is the same for every clip in it.
+Save the box once for each zoom, and the presets put it on any clip in that video.
+
+1. Frame a clip with the box where you want it, at about 1.5×, 2×, or 3×. The readout must be
+   within 0.1× of one of them.
+2. Open **Framing**, then press **Set as this video's 1.5×** under the readout. The button names
+   the zoom you are at.
+
+After that, **1.5×** puts the saved box on any clip in the video, and on any line from it on
+Highlights. **Zoom** starts there too. A preset with a saved box has a green dot, and its tooltip
+says "1.5× · saved for this video". A clip that you don't zoom stays full frame until you press a
+preset or **Zoom**. A preset with no saved box zooms around the box's center.
+
+**Set** again replaces the saved box. To remove it, press that preset, then press **Clear** beside
+"Saved as this video's 1.5×". Cmd + Z doesn't undo a save or a clear, because the box belongs to
+the video and not to one clip. On Highlights, the same buttons sit under **Framing** beside the
+player, and they save to the selected line's video.
+
+Each file keeps its own boxes. A GoPro recording that splits into chapters needs a box saved in
+each chapter.
 
 ## Export
 
@@ -399,7 +423,8 @@ framed two ways in two highlights. **Framing**, beside the player, shows the sel
    it, and darkens the rest. The highlight will show what is inside the box.
 2. Drag inside the box to move it, or drag a corner to resize it. Scroll, or press + and −, to
    zoom in steps of 0.1×. Double-click a spot to center the box there. **1.5×**, **2×**, and
-   **3×** zoom the box around its center.
+   **3×** zoom the box around its center, or put it where the line's video has that zoom saved
+   (see Save a zoom for the whole video).
 3. Press **Done**, press Esc, or play to see the result. **Adjust** shows the box again.
 
 The box keeps the highlight's shape and zooms from 1× to 4×. The readout, such as "2.0× · 540 p",

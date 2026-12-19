@@ -104,7 +104,7 @@ The schema is `src/lib/server/db/schema.ts`. The enums are in `src/lib/domain.ts
 |---|---|
 | `sessions` | `date` (`YYYY-MM-DD`, not unique), `name` (null until someone types one), `gym_id`, `notes`. See Sessions and facts. |
 | `folders` | A footage folder: `path` (unique), `added_at`. Scans read it and its subfolders at any depth, skipping hidden entries and symlinks to folders (`listFolders`). |
-| `sources` | One video file, read in place: `session_id`, `path` (unique), `file_name` (unique whatever the case, and the video's key in URLs), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths |
+| `sources` | One video file, read in place: `session_id`, `path` (unique), `file_name` (unique whatever the case, and the video's key in URLs), `folder_id` (null for a file added on its own), `missing`, `chapter_group` (GoPro clip number, or the file stem), `chapter_index`, probe facts, `recorded_at`, `proxy_status` (`pending`, `running`, `ready`, `failed`), proxy and sprite paths, and `zoom_defaults`, the rect each framing preset snaps to for the file's clips (`ZoomDefaults` in `src/lib/zoomDefaults.ts`), or null. See Framing a line. |
 | `clips` | `source_id`, `session_id`, `in_s`, `out_s` in seconds within the source, rounded to milliseconds, and `crop`, the clip's framing as JSON (`Crop` in `src/lib/crop.ts`), or null for the full frame. A line takes it when a fill makes the line. See Framing a line. |
 | `clip_tags` | `action_id`, `player_id` (null for a tag with no player), `points`, which only tags from before round 2 have (2 or 3). The app never sets it. |
 | `actions` | `key` (one letter, unique), `label`, `sort`, and the action's own reel padding in seconds, `pad_before_s` and `pad_after_s`, each null to use the reel's (see Reels). 0002 seeded Score S, Assist A, Block B, Steal T, Rebound R, Turnover V, Move M. 0008 added Free throw (0.5 s before, 0.25 s after) and Ball movement (no padding of its own). The Players page edits them. |
@@ -237,6 +237,11 @@ when the publish job's titles had shipped. It sets their `title_s` to 0. Liam's 
 12:07 UTC, opens with the old title card and keeps 2. On a copy of Liam's library it changed reels 2
 and 4 from 2 to 0 and kept every other row identical, with no broken references.
 
+`drizzle/0014_zoom_defaults.sql` is drizzle-kit's `ALTER TABLE sources ADD zoom_defaults`, which
+asked nothing. `verify-migration.mjs` ran it on a scratch library of the test footage (2 sources, 5
+clips) and kept every row identical, with no broken references. It has not run on a copy of Liam's
+library.
+
 ## Code map
 
 Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only call them.
@@ -263,6 +268,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `ruler.ts` | The Highlights strip's time ruler: the tick interval (`rulerStep`) and the ticks (`rulerTicks`) |
 | `crop.ts` | A line's or a clip's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), `sameCrop`, the rect at a moment of a line (`rectAt`), the Highlights player's transform (`cssTransform`), the editor's (`letterbox`, `boxTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the badge (`cropBadge`) and words (`cropLabel`, and `cropSummary` for the editor's folded Framing row), and `parseRect` and `parseCrop` for requests |
 | `framing.svelte.ts` | `framingClipboard`, what Copy framing took, for Paste framing on Highlights and in the editor |
+| `zoomDefaults.ts` | A video's zoom defaults (`ZoomDefaults`): the presets (`ZOOM_PRESETS`), one preset's saved rect (`zoomDefault`), saving or clearing one (`setZoomDefault`), the preset a rect is at (`presetOf`), and `parseZoomDefault` for the PUT |
 | `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with the strip's selection, undo, and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
 | `ytdlp.ts` | Songs from YouTube: which links are one video (`parseVideoUrl`), the yt-dlp arguments (`ytdlpArgs`) and the lines clipper reads back (`readLine`), why a download failed (`songFailure`), the latest release and its checksum (`parseRelease`, `checksumFor`), and the status line (`songStatus`) |
@@ -299,7 +305,8 @@ are under `/api`. `/api/browse` lists a folder on the Mac for
 `src/lib/components/FolderBrowser.svelte`, because a browser can't return a folder's path from
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
 `Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines.
-`DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
+`DELETE /api/videos/<id>` deletes a video, and `PUT /api/videos/<id>/zoom-defaults` saves or
+clears one of its zoom defaults (see Framing a line). `POST /api/reveal` opens an export, a reel, or one of
 the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in,
 `POST /api/music/youtube` queues a song from a YouTube link and `DELETE /api/music/youtube/<id>`
 stops it (see Songs from YouTube), and `/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
@@ -646,6 +653,26 @@ the stage, the overlay sits on that box, and the result is `boxTransform` on the
 `.mask` covering what spills past the box. The transform reads `Player.shown` and applies only while
 the frame on screen is in the clip. The clip list's rows and the Clips page's cards show
 `cropBadge`. Exports from the editor stay full frame.
+
+**Zoom defaults.** Liam asked on 2026-12-19 to save a "crop 1.5x here" for each video. A GoPro file
+is one fixed angle, so the useful 1.5x rect is the same for every clip in it. `sources.zoom_defaults`
+holds a `ZoomDefaults` (`src/lib/zoomDefaults.ts`), JSON `{ "1.5": Rect, "2": Rect, "3": Rect }` in
+any subset, or null. `FramingControls` takes the video's `defaults` and an `onsave` callback. A
+preset with a saved rect puts that rect on the end being framed, and a preset without one zooms the
+framed rect around its center. Zoom on a full-frame clip or line starts at the saved 1.5x, or
+centered when there is none. A saved preset shows a dot and has `data-saved`. With a crop on, the
+opened controls offer Set as this video's N×. N is the preset within 0.1 of the framed rect's zoom
+as the readout rounds it (`presetOf`), so a rect the readout calls 1.4× saves as 1.5×. At any other
+zoom, Set is hidden. A saved level shows "Saved as this video's N×" and Clear instead.
+`PUT /api/videos/<id>/zoom-defaults` with `{ zoom, rect }` saves the rect, or clears the level when
+`rect` is null. `parseZoomDefault` refuses any rect that `parseRect` refuses, and any rect not
+within 0.1 of its level. The editor saves to the selected clip's video, Highlights saves to the
+selected line's clip's video, and both then call `invalidateAll`. Nothing applies a default by
+itself. A clip with no crop stays full frame until Liam presses a preset or Zoom. Defaults are per
+file, so each chapter of a GoPro recording keeps its own. The editor's folded row has no room for
+Set at 320 px, so Set and Clear sit in the opened controls only. On 2026-12-19 in Chrome, on the
+test footage, three clips of one video and a line from it on Highlights each pressed 1.5× and held
+the identical rect, and a video with no default zoomed as before.
 
 `scripts/verify-reel-crop.mjs` cuts the rect each sampled frame should show out of the source a
 second way, with `crop` and `scale`, and measures PSNR on luma against the reel's frame and against
@@ -1086,6 +1113,8 @@ Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built
 - Undoing a delete restores the clip, its note, its crop, and its tags, but not its `exports` row.
 - A crop change is one entry, with the `PATCH` requests that set the clip's crop back and forward. A
   drag on the overlay records one entry when it ends.
+- Setting or clearing a video's zoom default is not an entry, because the default belongs to the
+  video, not to a clip. Pressing a preset that snaps to it is one crop change.
 
 ## Exports
 
@@ -1261,7 +1290,10 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    footage and on a 150 s cut of `GX010092.MP4`. Use a real file of a minute or more. Each shuttle
    starts mid-strip, so on a 40 s cut 8x forward reached the file's end inside its 2.5 s window and
    measured 53.4 pictures a second, a fail. After the loop's wrap moved to `#outAt` (2026-12-18),
-   every check passed headless on both. For a change to the loop, also run
+   every check passed headless on both. Read `displayHz` before calling a failed scrub check a
+   regression. On 2026-12-19, with the load average at 5, headless Chrome drew at 27 to 50 Hz in two
+   runs and both scrub checks failed. Minutes later, the zoom defaults commit and the commit before
+   it each passed every check twice at 60 Hz. For a change to the loop, also run
    `scripts/verify-loop.mjs` on a clip of the 60 fps barcode footage, in the editor and with
    `--card` on the Clips page. No loop may show its out frame.
 4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for
