@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 /**
  * The ffmpeg and ffprobe the app bundles: FFmpeg 9.1 for both architectures, Martin Riedl's
  * arm64 build and evermeet's x64 build, each a zip holding one static binary. Each has libx264,
- * h264_videotoolbox, and drawtext, and passes scripts/verify-reel-sync.mjs and verify-reel-music.mjs.
- * The ffmpeg-static npm builds don't: its arm64 ffmpeg 6.0 put a reel's audio 50 ms early, and its
- * x64 ffmpeg 6.1.1 has no drawtext.
+ * h264_videotoolbox, and drawtext, and passes scripts/verify-reel-sync.mjs, verify-reel-music.mjs,
+ * and verify-reel-crop.mjs. The ffmpeg-static npm builds don't: its arm64 ffmpeg 6.0 put a reel's
+ * audio 50 ms early, and its x64 ffmpeg 6.1.1 has no drawtext.
  */
 const RIEDL = 'https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1';
 const EVERMEET = 'https://evermeet.cx/ffmpeg';

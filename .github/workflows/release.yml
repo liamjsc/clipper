@@ -74,11 +74,12 @@ jobs:
         run: >-
           node scripts/verify-app.mjs "$RUNNER_TEMP/install/clipper.app" "$RUNNER_TEMP/library"
           "$RUNNER_TEMP/footage/raw/GX010042.MP4" "$RUNNER_TEMP/footage/raw/GX020042.MP4" --out "$RUNNER_TEMP/shots"
-      - name: Check reel audio with the app's own ffmpeg
+      - name: Check reel audio and crops with the app's own ffmpeg
         run: |
           export PATH="$RUNNER_TEMP/install/clipper.app/Contents/MacOS:$PATH"
           node --experimental-strip-types scripts/verify-reel-sync.mjs "$RUNNER_TEMP/sync" libx264
           node --experimental-strip-types scripts/verify-reel-music.mjs "$RUNNER_TEMP/music"
+          node --experimental-strip-types scripts/verify-reel-crop.mjs "$RUNNER_TEMP/crop" libx264
       - uses: actions/upload-artifact@v4
         if: always()
         with:

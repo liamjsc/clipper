@@ -546,13 +546,17 @@ a rect 4% off. It compares luma because the parts are tagged BT.709 and the refe
 converting each to RGB with its own matrix cost 20 dB on testsrc2's colours. A move's reference is
 cut from the source scaled up 4x, to the nearest quarter pixel. On 2026-12-18 the generated reel
 matched at 59 to 63 dB on the hold and 36 to 44 dB on the move, against 11 to 22 dB for the rect
-4% off. A reel the app rendered from Liam's footage matched at 47 dB (a 3x hold on the scoreboard)
-and 34 to 41 dB (a move to 2x). A move matches lowest at its far end, where `perspective` and
-`scale` interpolate a fraction of a pixel apart at 2x and up. The title's red box read (101, 8, 0)
-with 97 expected, and on Liam's footage each channel of the title was 0.35 to 0.37 of line 1's
-first frame. Paused in the Highlights player, the stage matched the rendered frame at 22 to 26 dB,
-against 11 to 18 dB for the rect 4% off. It matches no closer because the stage scales up the 720p
-proxy where the render scales up the source.
+4% off. With the app's ffmpeg 9.1 it matched at 48 to 50 dB on the hold and 35 to 42 dB on the move.
+On both versions each sampled move frame matched its own rect by 6 dB or more over the rect one
+frame before or after, so `perspective` counts `on` the same way in both. The hold scores lower on
+9.1 because of how 9.1 treats the reel's colour options (see Known traps). A reel the app rendered
+from Liam's footage matched at 47 dB (a 3x hold on the scoreboard) and 34 to 41 dB (a move to 2x).
+A move matches lowest at its far end, where `perspective` and `scale` interpolate a fraction of a
+pixel apart at 2x and up. The title's red box read (101, 8, 0) with 97 expected, and on Liam's
+footage each channel of the title was 0.35 to 0.37 of line 1's first frame. Paused in the
+Highlights player, the stage matched the rendered frame at 22 to 26 dB, against 11 to 18 dB for the
+rect 4% off. It matches no closer because the stage scales up the 720p proxy where the render
+scales up the source.
 
 ## The editor and frame math
 
@@ -977,10 +981,10 @@ never writes to the user's folder.
 `electron/bin/<arch>/` and checks each SHA-256: Martin Riedl's static build for arm64 and evermeet's
 for x64, with FFmpeg's `LICENSE.md`. Both builds have libx264, h264_videotoolbox, and drawtext.
 `npm run dist` fetches both and joins each pair into one universal binary (see Packaging).
-`scripts/verify-reel-sync.mjs` and `verify-reel-music.mjs` pass with the arm64 build on this Mac,
-as with Homebrew's 6.1.1. The Release workflow runs them with the app's own ffmpeg on an Apple
-silicon runner and an Intel runner. The `ffmpeg-static` and `ffprobe-static` npm packages don't
-fit:
+`scripts/verify-reel-sync.mjs`, `verify-reel-music.mjs`, and `verify-reel-crop.mjs` pass with the
+arm64 build on this Mac, as with Homebrew's 6.1.1. The Release workflow runs all three with the
+app's own ffmpeg on an Apple silicon runner and an Intel runner. The `ffmpeg-static` and
+`ffprobe-static` npm packages don't fit:
 
 - `ffmpeg-static` installs only the machine's own architecture.
 - Its arm64 ffmpeg is 6.0. In the sync check its audio ran early at every join, from 15 ms in the
@@ -989,7 +993,7 @@ fit:
   every reel with a title failed.
 - `ffprobe-static`'s arm64 ffprobe is an x86_64 binary that needs Rosetta.
 
-To change builds, run both reel checks with the new ffmpeg first on `PATH`.
+To change builds, run the three reel checks with the new ffmpeg first on `PATH`.
 
 **No rebuild.** better-sqlite3 13 is a Node-API module with a prebuilt binary for each platform in
 its `prebuilds/`, so the same `node_modules` serves `npm run dev`, `npm test`, and Electron.
@@ -1036,7 +1040,7 @@ helpers with the app's identity. None of this has been tried yet.
    the app on an Apple silicon runner and on an Intel runner (`macos-15-intel`). On each, it checks
    with `lipo` that `clipper`, `ffmpeg`, and `ffprobe` hold both x86_64 and arm64, prints which
    ffmpeg build runs there, makes the test footage with the app's own ffmpeg, and runs
-   `scripts/verify-app.mjs` and the two reel checks with that ffmpeg.
+   `scripts/verify-app.mjs` and the three reel checks with that ffmpeg.
    Only when both pass does it publish the Release with `GITHUB_TOKEN`. Each check's screenshots
    are artifacts of the run. Running the workflow by hand on a branch builds and checks without
    publishing.
@@ -1189,5 +1193,11 @@ To test a failed write, run the production build
 - Electron 45 downloads its binary the first time it runs, not during `npm ci`.
 - yt-dlp with no JavaScript runtime gets 403s from YouTube on some downloads, and prints only a
   warning about it. See Songs from YouTube.
+- ffmpeg 9.1 treats the reel's colour options (`REEL_COLOR`) as a format to convert to, where 6.1.1
+  only wrote them as tags. 9.1 reads a source with no colour tags as BT.601 and converts it to BT.709
+  through RGB before the encoder. Liam's GoPro files are tagged BT.709, so both versions write the
+  same pixels for them. On 2026-12-18 a lossless move part of `GX010097.mp4` came out identical,
+  and a hold matched at 86 dB. `verify-reel-crop.mjs`'s generated source has no tags, so its hold
+  scores about 10 dB lower on 9.1.
 - A Playwright click on a link the Mac app sends to the browser needs `noWaitAfter`, because the
   window cancels its own navigation.
