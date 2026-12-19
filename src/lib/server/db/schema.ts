@@ -79,7 +79,9 @@ export const clips = sqliteTable('clips', {
 	inS: real('in_s').notNull(),
 	outS: real('out_s').notNull(),
 	note: text('note'),
-	createdAt: createdAt()
+	createdAt: createdAt(),
+	/** The clip's framing (`Crop` in `src/lib/crop.ts`), or null for the full frame. A line takes it when a fill makes the line. */
+	crop: text('crop', { mode: 'json' }).$type<Crop>()
 });
 
 export const players = sqliteTable('players', {

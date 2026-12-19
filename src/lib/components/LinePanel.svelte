@@ -4,7 +4,7 @@
 	import type { DraftLines } from '$lib/draft.svelte';
 	import type { FlowAction, FlowTag, TagFlow } from '$lib/tagflow.svelte';
 	import { formatTimecode, toFrame } from '$lib/timecode';
-	import { lineLength, moveLine, removeLine, trimLine, type Line } from '$lib/timeline';
+	import { lineLength, moveLine, removeLine, sameLine, trimLine, type Line } from '$lib/timeline';
 
 	/**
 	 * The selected line: its ends as timecodes in its video with nudges, its place, Reset to clip,
@@ -14,7 +14,7 @@
 		draft,
 		line,
 		clip,
-		padded,
+		fromClip,
 		href,
 		flow,
 		actions,
@@ -24,8 +24,8 @@
 		draft: DraftLines;
 		line: Line;
 		clip: { name: string; sourceFps: number; sourceDurationS: number; tags: readonly FlowTag[] };
-		/** The line's span before any hand edit: the clip padded by the reel's fill. */
-		padded: { inS: number; outS: number };
+		/** The line as its clip makes it now (`clipLine`): padded by the reel's padding and framed as the clip is. */
+		fromClip: Line;
 		href: string;
 		flow: TagFlow;
 		actions: readonly FlowAction[];
@@ -51,7 +51,7 @@
 	}
 
 	function reset() {
-		draft.set('reset to the clip', draft.lines.map((l) => (l.clipId === line.clipId ? { ...l, ...padded } : l)));
+		draft.set('reset to the clip', draft.lines.map((l) => (l.clipId === line.clipId ? fromClip : l)));
 	}
 
 	const tc = (s: number) => formatTimecode(toFrame(s, fps), fps);
@@ -67,7 +67,7 @@
 		{#if draft.editable}
 			<button class="btn small" onmousedown={keep} disabled={index <= 0} onclick={() => draft.set('move a line', moveLine(draft.lines, index, index - 1))} aria-label="Move earlier">‹</button>
 			<button class="btn small" onmousedown={keep} disabled={index >= draft.lines.length - 1} onclick={() => draft.set('move a line', moveLine(draft.lines, index, index + 1))} aria-label="Move later">›</button>
-			<button class="btn small" onmousedown={keep} disabled={line.inS === padded.inS && line.outS === padded.outS} onclick={reset} data-reset>Reset to clip</button>
+			<button class="btn small" onmousedown={keep} disabled={sameLine(line, fromClip)} onclick={reset} data-reset>Reset to clip</button>
 			<button class="btn small danger" onmousedown={keep} onclick={() => draft.set('remove a line', removeLine(draft.lines, index))} data-remove>Remove</button>
 		{/if}
 		<a class="btn small" {href} data-open>Open video</a>

@@ -11,6 +11,7 @@ import {
 	parseRect,
 	rectAt,
 	resizeRect,
+	sameCrop,
 	zoomOf,
 	zoomReadout,
 	zoomRect,
@@ -63,6 +64,21 @@ describe('resizeRect', () => {
 	it('stops at the frame and the zoom limits', () => {
 		expect(resizeRect(middle, 'se', 2, 2)).toEqual({ x: 0.25, y: 0.25, w: 0.75, h: 0.75 });
 		expect(resizeRect(middle, 'se', 0.3, 0.3)).toEqual({ x: 0.25, y: 0.25, w: 0.25, h: 0.25 });
+	});
+});
+
+describe('sameCrop', () => {
+	it('matches full frames and equal rects, whatever object holds them', () => {
+		expect(sameCrop(null, null)).toBe(true);
+		expect(sameCrop({ start: middle, end: null }, { start: { ...middle }, end: null })).toBe(true);
+		expect(sameCrop({ start: middle, end: topLeft }, { start: { ...middle }, end: { ...topLeft } })).toBe(true);
+	});
+
+	it('tells a full frame, a hold, and a move apart', () => {
+		expect(sameCrop(null, { start: middle, end: null })).toBe(false);
+		expect(sameCrop({ start: middle, end: null }, { start: middle, end: middle })).toBe(false);
+		expect(sameCrop({ start: middle, end: topLeft }, { start: topLeft, end: middle })).toBe(false);
+		expect(sameCrop({ start: middle, end: null }, { start: { ...middle, x: 0.2501 }, end: null })).toBe(false);
 	});
 });
 

@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { parseCrop, type Crop } from '../crop.ts';
 import { round3 } from '../timecode.ts';
 
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -15,6 +16,13 @@ export function parseSpan(body: Record<string, unknown>, durationS: number): { i
 		error(400, 'In must come before out, inside the file');
 	}
 	return { inS, outS };
+}
+
+/** A clip's framing from a request: null, or a crop `parseCrop` reads, as a line's is. */
+export function readCrop(value: unknown): Crop | null {
+	const crop = parseCrop(value);
+	if (crop && 'error' in crop) error(400, crop.error);
+	return crop;
 }
 
 export function optionalId(value: unknown): number | null {

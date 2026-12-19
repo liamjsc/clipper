@@ -1,3 +1,4 @@
+import type { Crop } from './crop.ts';
 import type { VideoState } from './facts.ts';
 import type { SpriteIndex } from './ffmpeg.ts';
 import { matchClips } from './reels.ts';
@@ -25,6 +26,8 @@ export type ClipCard = {
 	sourceDurationS: number;
 	inS: number;
 	outS: number;
+	/** Its framing in reels, which the card marks with its zoom. */
+	crop: Crop | null;
 	/** Null until the video's proxy is ready. */
 	sprite: SpriteIndex | null;
 	state: VideoState;

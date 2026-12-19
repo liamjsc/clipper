@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { lineAt, lineLength, lineStarts, moveLine, parseLines, reelTimeOf, removeLine, stripSegments, timelineDuration, timeOfX, trimLine, xOfTime, type Line } from './timeline.ts';
+import type { ReelCandidate } from './reels.ts';
+import {
+	clipLine,
+	lineAt,
+	lineLength,
+	lineStarts,
+	moveLine,
+	parseLines,
+	reelTimeOf,
+	removeLine,
+	sameLine,
+	stripSegments,
+	timelineDuration,
+	timeOfX,
+	trimLine,
+	xOfTime,
+	type Line
+} from './timeline.ts';
 
 const NTSC = 30000 / 1001;
 const gopro = { durationS: 75, fps: 60 };
@@ -48,6 +65,37 @@ describe('moveLine and removeLine', () => {
 		const lines = [a, b, c];
 		expect(ids(removeLine(lines, 1))).toEqual([1, 3]);
 		expect(ids(lines)).toEqual([1, 2, 3]);
+	});
+});
+
+describe('clipLine and sameLine', () => {
+	const zoom = { start: { x: 0.25, y: 0, w: 0.5, h: 0.5 }, end: null };
+	const clip: ReelCandidate = {
+		id: 7,
+		sessionId: 1,
+		sessionDate: '2026-07-09',
+		order: 0,
+		name: 'Clip 1',
+		sourceId: 1,
+		sourceDurationS: 75,
+		sourceFps: 60,
+		inS: 10,
+		outS: 14,
+		crop: zoom,
+		tags: []
+	};
+
+	it('makes a line of the padded span, framed as the clip is', () => {
+		expect(clipLine({ clip, inS: 9, outS: 14.5 })).toEqual({ clipId: 7, inS: 9, outS: 14.5, crop: zoom });
+		expect(clipLine({ clip: { ...clip, crop: null }, inS: 9, outS: 14.5 }).crop).toBeNull();
+	});
+
+	it('tells lines apart by clip, span, and framing', () => {
+		const line = clipLine({ clip, inS: 9, outS: 14.5 });
+		expect(sameLine(line, { ...line, crop: { start: { ...zoom.start }, end: null } })).toBe(true);
+		expect(sameLine(line, { ...line, crop: null })).toBe(false);
+		expect(sameLine(line, { ...line, outS: 14.517 })).toBe(false);
+		expect(sameLine(line, { ...line, clipId: 8 })).toBe(false);
 	});
 });
 

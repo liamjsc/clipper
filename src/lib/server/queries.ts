@@ -78,7 +78,7 @@ export async function sessionOverview(sessionId?: number) {
 	const allSources = db().select().from(sources).where(inArray(sources.sessionId, ids)).all();
 	const withSprites = await Promise.all(allSources.map(async (s) => ({ ...s, sprite: await spriteOf(s) })));
 	const allClips = db()
-		.select({ id: clips.id, sessionId: clips.sessionId, sourceId: clips.sourceId, inS: clips.inS, outS: clips.outS })
+		.select({ id: clips.id, sessionId: clips.sessionId, sourceId: clips.sourceId, inS: clips.inS, outS: clips.outS, crop: clips.crop })
 		.from(clips)
 		.where(inArray(clips.sessionId, ids))
 		.all();
@@ -127,6 +127,7 @@ export async function clipCards(): Promise<ClipCard[]> {
 				sourceDurationS: v.durationS,
 				inS: c.inS,
 				outS: c.outS,
+				crop: c.crop,
 				sprite: v.sprite,
 				state: v.state,
 				tags: c.tags.map((t) => ({ playerId: t.playerId, playerName: t.playerName, actionKey: keyOf.get(t.actionId) ?? '', actionLabel: t.actionLabel }))

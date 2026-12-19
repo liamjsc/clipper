@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { readJson, parseSpan } from '$lib/server/body';
+import { readCrop, readJson, parseSpan } from '$lib/server/body';
 import { clips, db, sources } from '$lib/server/db/index';
 import { noteLostLines } from '$lib/server/reels';
 import type { RequestHandler } from './$types';
@@ -21,7 +21,8 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	const body = await readJson(request);
 	const span = 'inS' in body || 'outS' in body ? parseSpan({ inS: clip.inS, outS: clip.outS, ...body }, durationS) : {};
 	const note = 'note' in body ? String(body.note ?? '').trim() || null : clip.note;
-	return json(db().update(clips).set({ ...span, note }).where(eq(clips.id, clip.id)).returning().get());
+	const crop = 'crop' in body ? readCrop(body.crop) : clip.crop;
+	return json(db().update(clips).set({ ...span, note, crop }).where(eq(clips.id, clip.id)).returning().get());
 };
 
 export const DELETE: RequestHandler = ({ params }) => {

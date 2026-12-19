@@ -31,7 +31,7 @@
 	import { sessionLabel, videoUrl } from '$lib/sessions';
 	import { call, TagFlow, type Tone } from '$lib/tagflow.svelte';
 	import { frameContaining, frameStart } from '$lib/timecode';
-	import { lineAt, reelTimeOf, removeLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
+	import { clipLine, lineAt, reelTimeOf, removeLine, sameLine, timelineDuration, trimLine, type Line } from '$lib/timeline';
 	import { youtubeUrl, type VideoMeta } from '$lib/youtube';
 	import { songStatus, type SongJob } from '$lib/ytdlp';
 
@@ -184,11 +184,9 @@
 		playback.seek(0);
 	}
 
-	const lineOf = (l: { clip: { id: number }; inS: number; outS: number }): Line => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS, crop: null });
-	const same = (a: readonly Line[], b: readonly Line[]) =>
-		a.length === b.length && a.every((l, i) => l.clipId === b[i].clipId && l.inS === b[i].inS && l.outS === b[i].outS && JSON.stringify(l.crop) === JSON.stringify(b[i].crop));
+	const same = (a: readonly Line[], b: readonly Line[]) => a.length === b.length && a.every((l, i) => sameLine(l, b[i]));
 	/** True when the timeline is no longer what its fill made, so filling again would lose hand edits. */
-	const handEdited = $derived(!!opened && !!draft && !same(draft.lines, reelLines(reelSpecOf(opened), data.clips).lines.map(lineOf)));
+	const handEdited = $derived(!!opened && !!draft && !same(draft.lines, reelLines(reelSpecOf(opened), data.clips).lines.map(clipLine)));
 
 	/** Writes the chips' clips as the timeline's lines: a new draft, or the open draft filled again. */
 	async function fill() {
@@ -669,7 +667,7 @@
 				<div class="go-fill">
 					<p class="total" data-total>
 						<b class="mono">{matching.lines.length}</b>
-						{matching.lines.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(timelineDuration(matching.lines.map(lineOf), 0))}</b>
+						{matching.lines.length === 1 ? 'clip' : 'clips'} · <b class="mono">{formatLength(timelineDuration(matching.lines, 0))}</b>
 					</p>
 					<button class="btn primary" disabled={sending || matching.lines.length === 0} onclick={fill} data-fill-button>Fill timeline</button>
 				</div>
@@ -736,7 +734,7 @@
 					{draft}
 					line={selectedLine}
 					clip={{ name: selectedClip.name, sourceFps: selectedClip.sourceFps, sourceDurationS: selectedClip.sourceDurationS, tags: selectedClip.tagRows }}
-					padded={paddedSpan(selectedClip, opened)}
+					fromClip={clipLine({ clip: selectedClip, ...paddedSpan(selectedClip, opened) })}
 					href={videoUrl(selectedClip.fileName, selectedClip.id)}
 					flow={tagFlow}
 					actions={data.actions}

@@ -46,6 +46,7 @@ function clip(id: number, sessionId: number, n: number, inS: number, outS: numbe
 		sourceFps: NTSC,
 		inS,
 		outS,
+		crop: null,
 		tags
 	};
 }

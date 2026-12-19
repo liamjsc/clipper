@@ -1,5 +1,5 @@
-import { parseCrop, type Crop } from './crop.ts';
-import { partFrames, REEL_FPS, reelDuration, titleFrames } from './reels.ts';
+import { parseCrop, sameCrop, type Crop } from './crop.ts';
+import { partFrames, REEL_FPS, reelDuration, titleFrames, type ReelLine } from './reels.ts';
 import { frameStart, toFrame } from './timecode.ts';
 
 /** A span of a source file, in seconds: what the reel clock needs of a line. */
@@ -11,6 +11,19 @@ export type Span = { inS: number; outS: number };
  * `clipId` names the line.
  */
 export type Line = Span & { clipId: number; crop: Crop | null };
+
+/**
+ * The line a fill makes of a clip: the clip's padded span (`reelLines`), framed the way the clip
+ * is. Reset to clip goes back to it.
+ */
+export function clipLine(l: ReelLine): Line {
+	return { clipId: l.clip.id, inS: l.inS, outS: l.outS, crop: l.clip.crop };
+}
+
+/** True when two lines cut the same span of the same clip, framed the same way. */
+export function sameLine(a: Line, b: Line): boolean {
+	return a.clipId === b.clipId && a.inS === b.inS && a.outS === b.outS && sameCrop(a.crop, b.crop);
+}
 
 /** The file a line is cut from, which bounds its span. */
 export type LineSource = { durationS: number; fps: number };

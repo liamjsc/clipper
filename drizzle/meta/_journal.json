@@ -85,6 +85,13 @@
       "when": 1797492950815,
       "tag": "0011_line_crop",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797658195508,
+      "tag": "0012_clip_crop",
+      "breakpoints": true
     }
   ]
 }

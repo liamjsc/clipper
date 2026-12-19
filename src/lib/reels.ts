@@ -1,4 +1,5 @@
 import { firstName } from './clips.ts';
+import type { Crop } from './crop.ts';
 import { REEL_AUDIO, REEL_ORDERS, type ReelAudio, type ReelOrder } from './domain.ts';
 import { isMusicFile } from './music.ts';
 import { dateName } from './sessions.ts';
@@ -76,6 +77,8 @@ export type ReelCandidate = {
 	sourceFps: number;
 	inS: number;
 	outS: number;
+	/** The clip's framing, which a line takes when a fill makes it. */
+	crop: Crop | null;
 	tags: readonly ReelTag[];
 };
 

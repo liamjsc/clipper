@@ -4,7 +4,7 @@ import type { Size } from '../crop.ts';
 import { copyName, reelDates, reelDuration, reelLines, reelName, reelSpecOf, type Known, type ReelCandidate, type ReelSpec } from '../reels.ts';
 import { sessionName } from '../sessions.ts';
 import type { FlowTag } from '../tagflow.svelte.ts';
-import type { Line, LineSource } from '../timeline.ts';
+import { clipLine, type Line, type LineSource } from '../timeline.ts';
 import { actions, clips, db, gyms, players, reelClips, reels, sessions, sources, type Db } from './db/index.ts';
 import { running, uploadStates } from './jobs.ts';
 import { sessionOverview } from './queries.ts';
@@ -55,6 +55,7 @@ export async function reelCandidates() {
 					sprite: v.sprite,
 					inS: c.inS,
 					outS: c.outS,
+					crop: c.crop,
 					tags: c.tags.map((t) => {
 						const a = actionOf.get(t.actionId);
 						return { playerId: t.playerId, playerName: t.playerName, actionKey: a?.key ?? '', padBeforeS: a?.padBeforeS ?? null, padAfterS: a?.padAfterS ?? null };
@@ -101,9 +102,9 @@ function writeLines(tx: Tx, reelId: number, lines: readonly Line[]) {
 	tx.update(reels).set({ lostLines: 0 }).where(eq(reels.id, reelId)).run();
 }
 
-/** The lines `spec` fills a timeline with: the matching clips in order, each padded, at full frame. */
+/** The lines `spec` fills a timeline with: the matching clips in order, each padded and framed as its clip is. */
 async function fillLines(spec: ReelSpec): Promise<Line[]> {
-	return reelLines(spec, await reelCandidates()).lines.map((l) => ({ clipId: l.clip.id, inS: l.inS, outS: l.outS, crop: null }));
+	return reelLines(spec, await reelCandidates()).lines.map(clipLine);
 }
 
 /** A reel's lines in order. */

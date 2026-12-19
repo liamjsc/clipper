@@ -72,16 +72,17 @@ describe('videoState', () => {
 });
 
 describe('groupSessions', () => {
+	const ZOOMED = { start: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, end: null };
 	const sessions = [
 		{ id: 1, date: '2026-07-09' },
 		{ id: 3, date: '2026-12-11' }
 	];
 	const sources = [source(6, 3, 56), source(5, 3, 28), source(1, 1, 0)];
 	const clips = [
-		{ id: 9, sessionId: 3, sourceId: 5, inS: 400, outS: 404 },
-		{ id: 15, sessionId: 3, sourceId: 6, inS: 345, outS: 350 },
-		{ id: 8, sessionId: 3, sourceId: 5, inS: 153, outS: 159 },
-		{ id: 16, sessionId: 3, sourceId: 6, inS: 415, outS: 421 }
+		{ id: 9, sessionId: 3, sourceId: 5, inS: 400, outS: 404, crop: null },
+		{ id: 15, sessionId: 3, sourceId: 6, inS: 345, outS: 350, crop: ZOOMED },
+		{ id: 8, sessionId: 3, sourceId: 5, inS: 153, outS: 159, crop: null },
+		{ id: 16, sessionId: 3, sourceId: 6, inS: 415, outS: 421, crop: null }
 	];
 	const tags = [tag(17, 15, SCORE, ANDREW), tag(9, 8, SCORE, DAN), tag(15, 9, STEAL, ANDREW)];
 	const [friday, thursday] = groupSessions(sessions, sources, clips, tags);
@@ -101,6 +102,15 @@ describe('groupSessions', () => {
 		expect(friday.videos[1].clips.map((c) => [c.n, c.name, c.title, c.chips])).toEqual([
 			[1, 'Andrew · Score', 'Andrew', ['Score · Andrew']],
 			[2, 'Clip 2', 'Clip 2', []]
+		]);
+	});
+
+	it('keeps each clip’s framing', () => {
+		expect(friday.videos.flatMap((v) => v.clips.map((c) => [c.id, c.crop]))).toEqual([
+			[8, null],
+			[9, null],
+			[15, ZOOMED],
+			[16, null]
 		]);
 	});
 

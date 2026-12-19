@@ -72,6 +72,13 @@ export function resizeRect(r: Rect, corner: Corner, px: number, py: number): Rec
 	return fitRect(1 / w, x + w / 2, y + w / 2);
 }
 
+const sameRect = (a: Rect | null, b: Rect | null) => a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+
+/** True when two framings show the same thing: both full frame, or the same rects. */
+export function sameCrop(a: Crop | null, b: Crop | null): boolean {
+	return a === b || (a !== null && b !== null && sameRect(a.start, b.start) && sameRect(a.end, b.end));
+}
+
 /** The rect a crop shows at `t01` of its line, 0 at the in point and 1 at the out point. */
 export function rectAt(crop: Crop, t01: number): Rect {
 	const { start, end } = crop;

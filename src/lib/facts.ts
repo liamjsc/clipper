@@ -1,4 +1,5 @@
 import { chipLabel, clipName, clipNumbers, clipTitle, playerNames, sortClips, type NameTag } from './clips.ts';
+import type { Crop } from './crop.ts';
 import type { Missing, ProxyStatus } from './domain.ts';
 import { orderSources, type SourceLike } from './sources.ts';
 
@@ -81,7 +82,7 @@ export function videoState(s: { missing: Missing | null; proxyStatus: ProxyStatu
  * A clip as the Library lists it. `n` is its number in its video. `name` is its one-line name,
  * `title` its players or "Clip <n>", and `chips` a label per tag (`clipName`, `clipTitle`, `chipLabel`).
  */
-export type ClipLine = { id: number; n: number; name: string; title: string; chips: string[]; sourceId: number; inS: number; outS: number; tags: FactTag[] };
+export type ClipLine = { id: number; n: number; name: string; title: string; chips: string[]; sourceId: number; inS: number; outS: number; crop: Crop | null; tags: FactTag[] };
 
 export type VideoSource = SourceLike & { sessionId: number; missing: Missing | null; proxyStatus: ProxyStatus };
 export type Video<S extends VideoSource> = S & { state: VideoState; facts: Facts; clips: ClipLine[] };
@@ -93,7 +94,7 @@ export type SessionGroup<R, S extends VideoSource> = R & {
 	states: Record<VideoState, number>;
 };
 
-type ClipRow = { id: number; sessionId: number; sourceId: number; inS: number; outS: number };
+type ClipRow = { id: number; sessionId: number; sourceId: number; inS: number; outS: number; crop: Crop | null };
 
 /**
  * Sessions newest first, each with its videos in recording order, every video's clips and facts,
@@ -121,7 +122,7 @@ export function groupSessions<R extends { id: number; date: string }, S extends 
 				const n = numbers.get(c.id)!;
 				const tags = tagsOf.get(c.id) ?? [];
 				const chips = tags.map((t) => chipLabel(t, names));
-				return { id: c.id, n, name: clipName(tags, n, names), title: clipTitle(tags, n, names), chips, sourceId: c.sourceId, inS: c.inS, outS: c.outS, tags };
+				return { id: c.id, n, name: clipName(tags, n, names), title: clipTitle(tags, n, names), chips, sourceId: c.sourceId, inS: c.inS, outS: c.outS, crop: c.crop, tags };
 			});
 			const videos = ordered.map((s) => {
 				const own = lines.filter((c) => c.sourceId === s.id);
