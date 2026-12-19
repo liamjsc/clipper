@@ -3,6 +3,7 @@ import { integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizz
 import { EXPORT_MODES, MISSING, PROXY_STATUSES, REEL_AUDIO, REEL_ORDERS, REEL_STATUSES, YOUTUBE_PRIVACY } from '../../domain.ts';
 import type { Crop } from '../../crop.ts';
 import type { ReelFilter } from '../../reels.ts';
+import type { ZoomDefaults } from '../../zoomDefaults.ts';
 
 const id = () => integer('id').primaryKey({ autoIncrement: true });
 const createdAt = () =>
@@ -63,7 +64,9 @@ export const sources = sqliteTable(
 		proxyPath: text('proxy_path'),
 		thumbsPath: text('thumbs_path'),
 		thumbsCount: integer('thumbs_count'),
-		error: text('error')
+		error: text('error'),
+		/** The rect each framing preset snaps to for every clip in the file (`ZoomDefaults`), or null when none is saved. */
+		zoomDefaults: text('zoom_defaults', { mode: 'json' }).$type<ZoomDefaults>()
 	},
 	(t) => [uniqueIndex('sources_file_name_unique').on(sql`${t.fileName} COLLATE NOCASE`)]
 );

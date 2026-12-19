@@ -31,14 +31,15 @@ export const load: PageServerLoad = async ({ params }) => {
 	return {
 		session: { ...session, name: sessionName(session) },
 		source,
-		sources: sources.map(({ id, fileName, chapterGroup, chapterIndex, proxyStatus, durationS, fps }) => ({
+		sources: sources.map(({ id, fileName, chapterGroup, chapterIndex, proxyStatus, durationS, fps, zoomDefaults }) => ({
 			id,
 			fileName,
 			chapterGroup,
 			chapterIndex,
 			proxyStatus,
 			durationS,
-			fps
+			fps,
+			zoomDefaults
 		})),
 		sprite,
 		clips: sessionClips(session.id, sources.map((s) => s.id)),

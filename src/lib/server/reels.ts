@@ -5,6 +5,7 @@ import { copyName, offlineFiles, reelDates, reelDuration, reelLines, reelName, r
 import { sessionName } from '../sessions.ts';
 import type { FlowTag } from '../tagflow.svelte.ts';
 import { clipLine, repadLines, type Line, type LineSource } from '../timeline.ts';
+import type { ZoomDefaults } from '../zoomDefaults.ts';
 import { actions, clips, db, gyms, players, reelClips, reels, sessions, sources, type Db } from './db/index.ts';
 import { running, uploadStates } from './jobs.ts';
 import { sessionOverview } from './queries.ts';
@@ -41,7 +42,7 @@ export async function reelCandidates() {
 		s.videos
 			.flatMap((v) => v.clips.map((c) => ({ v, c })))
 			.map(
-				({ v, c }, order): ReelCandidate & { fileName: string; offline: boolean; sourceSize: Size; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
+				({ v, c }, order): ReelCandidate & { fileName: string; offline: boolean; sourceSize: Size; zoomDefaults: ZoomDefaults | null; sprite: typeof v.sprite; tagRows: FlowTag[] } => ({
 					id: c.id,
 					sessionId: s.id,
 					sessionDate: s.date,
@@ -51,6 +52,7 @@ export async function reelCandidates() {
 					sourceDurationS: v.durationS,
 					sourceFps: v.fps,
 					sourceSize: { width: v.width, height: v.height },
+					zoomDefaults: v.zoomDefaults,
 					fileName: v.fileName,
 					offline: v.state === 'offline',
 					sprite: v.sprite,

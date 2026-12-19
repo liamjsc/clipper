@@ -99,6 +99,13 @@
       "when": 1797667425228,
       "tag": "0013_old_titles",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797668386616,
+      "tag": "0014_zoom_defaults",
+      "breakpoints": true
     }
   ]
 }
