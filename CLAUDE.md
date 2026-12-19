@@ -260,6 +260,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `ffmpeg.ts` | Every ffmpeg argument list (the opening title, reel parts, and the concat with its song mix included), the title's layout (`titleLines`, and `titleLayout` with each line's baseline, which the Highlights player draws too), and `-progress` parsing |
 | `reels.ts` | A reel's filter and spec, and the lines a fill makes: `matchClips`, `clipPadding`, `padSpan`, `paddedSpan`, `orderClips`, `reelLines`, the 30 fps length with the title (`reelDuration`), `reelName`, `fillSummary`, `copyName`, `reelDates`, `reelFileName`, `parsePadding`, and `parseReelSpec` |
 | `timeline.ts` | A reel's lines: the line a fill makes of a clip (`clipLine`), `sameLine`, `trimLine`, `moveLine`, `removeLines`, padding every line again (`repadLines`), the strip's selection (`Selection`, `pickLine`, `allLines`, `keepSelected`), the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
+| `ruler.ts` | The Highlights strip's time ruler: the tick interval (`rulerStep`) and the ticks (`rulerTicks`) |
 | `crop.ts` | A line's or a clip's framing (`Rect`, `Crop`): the overlay's rect math (`fitRect`, `moveRect`, `zoomRect`, `resizeRect`), `sameCrop`, the rect at a moment of a line (`rectAt`), the Highlights player's transform (`cssTransform`), the editor's (`letterbox`, `boxTransform`), the render's filters (`cropFilter`, `frameSize`), the source rows under a rect (`effectiveHeight`, `zoomReadout`), the badge (`cropBadge`) and words (`cropLabel`, and `cropSummary` for the editor's folded Framing row), and `parseRect` and `parseCrop` for requests |
 | `framing.svelte.ts` | `framingClipboard`, what Copy framing took, for Paste framing on Highlights and in the editor |
 | `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with the strip's selection, undo, and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements and says what each shows (`shown`) |
@@ -519,14 +520,32 @@ two runs started the next within −0.5 to +1.5 frames of a perfect cut, with a 
 frames (16.6 ms). The barcode test reel at 60 fps was within 0
 to 1 frame. Measure in a real window to see the cuts with sound.
 
-**The strip** is `ReelTimeline.svelte`. Each line is a block as wide as its length, no narrower
-than 44 px, after a faint title block (`stripSegments`). A drag keeps the scale it started with, so
-the strip doesn't rescale under the pointer. One `Drag` union says what the pointer is doing:
-`press`, `move` (reorder, with the other blocks sliding to open a gap), `trim` (the selected
-block's edges, through `trimLine`, with the player showing the frame under the handle by `show`),
-or `scrub`. A click selects a line and seeks there. The selected line's panel, `LinePanel.svelte`,
-has its ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves, Reset to clip,
-Remove, Open video, and its clip's tags.
+**The strip** is `ReelTimeline.svelte`, two lanes on one track that scrolls sideways.
+`stripSegments` lays out the title and then each line, as wide as its length but no narrower than
+44 px, and both lanes share that layout. A drag keeps the scale it started with, so the strip
+doesn't rescale under the pointer. The playhead crosses both lanes.
+
+- **The scrub lane** (`data-scrub`, 48 px) is on top. It holds the ruler, a faint tint on every
+  other segment so the lanes read as one timeline, the playhead's triangle, and a marker with the
+  time under a hovering pointer. A press or drag anywhere in it scrubs, over a line's column too.
+  Liam asked on 2026-12-19 for scrubbing to be the strip's main job, because the blocks filled the
+  old 72 px strip and a press almost always landed on one.
+- **The lines lane** (36 px) holds a faint title block and the line blocks, with their thumbnail,
+  name, length, and zoom and offline badges.
+
+The ruler is `rulerTicks` in `src/lib/ruler.ts`. Its interval is one of the editor ruler's steps,
+the finest that keeps ticks 72 px apart where the strip packs the most seconds into a pixel
+(`rulerStep`). The strip draws a short line wider than its length, so an interval taken from the
+average would crowd the labels over long lines. Each tick sits at `xOfTime` of its moment, and the
+strip leaves off a tick whose label can't fit before its end.
+
+One `Drag` union says what the pointer is doing: `press`, `move` (reorder, with the other blocks
+sliding to open a gap), `trim` (the selected block's edges, through `trimLine`, with the player
+showing the frame under the handle by `show`), or `scrub` (a press in the scrub lane, or between
+blocks in the lines lane). A click on a line selects it and seeks there. A draft with no lines
+shows only its hint, across both lanes. The selected line's panel, `LinePanel.svelte`, has its
+ends as timecodes with −0.5 s, −1 f, +1 f, and +0.5 s, the ‹ › moves, Reset to clip, Remove, Open
+video, and its clip's tags.
 
 **Offline lines.** A render cuts from the originals, so a draft with a line whose video is offline
 (see The Videos page) can't render. Its block shows an "offline" badge, Render is off, and a note
@@ -1362,5 +1381,10 @@ To test a failed write, run the production build
   script now logs a missing load event with the requests in flight, saves
   `mac-highlights-loading.png`, and goes on to wait for Render. Read that line in the next run
   that shows it.
+- A throw in an `$effect` can leave the page's components on their first render, and the only sign
+  is a page error. On 2026-12-19, `ReelPlayback` read the first line of an empty draft that had a
+  title, inside the page's `playback.load` effect. The strip never rendered again with its measured
+  width, even after a press, so it drew the Title block 0 px wide. When a component looks stale,
+  read the page errors first.
 - A Playwright click on a link the Mac app sends to the browser needs `noWaitAfter`, because the
   window cancels its own navigation.

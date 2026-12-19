@@ -347,9 +347,11 @@ You make a highlight in three steps. Pick the clips, adjust the timeline, and re
 The player plays the timeline from the proxies, opening title included. Press Space or click
 the picture to play or pause. The song plays only in the rendered highlight.
 
-Under the player, the timeline shows each clip as a block as wide as it is long. A clip on the
-timeline is a line. Changing a line never changes its clip, and changing the clip in the editor
-later never changes the line. Click a line to select it.
+Under the player, the timeline has two lanes. The top lane is a time ruler. Press or drag anywhere
+on it to scrub through the highlight, and hover it to see the time under the pointer. The lane
+below shows each clip as a block as wide as it is long. A clip on the timeline is a line. Changing
+a line never changes its clip, and changing the clip in the editor later never changes the line.
+Click a line to select it.
 
 **Padding**, in the timeline's header, sets how long each line runs before and after its clip's
 in and out. A new highlight pads 1 second before and half a second after, which leaves room for the cut
