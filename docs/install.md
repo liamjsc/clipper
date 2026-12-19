@@ -6,7 +6,7 @@ about five minutes. You need a Mac with macOS 13 Ventura or later. You won't nee
 ## 1. Get the file
 
 There is one file, and it works on every Mac. Its name ends in **universal.dmg**, such as
-`clipper-0.1.1-universal.dmg`.
+`clipper-0.1.3-universal.dmg`.
 
 Liam sends you the file, or a link to it. You can also download it yourself from the
 [clipper releases page](https://github.com/liamjsc/clipper/releases). It usually lands in your
