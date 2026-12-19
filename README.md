@@ -38,6 +38,7 @@ clipper keeps its own files in one library folder. It starts with `~/Clipper`:
 | `clips/` | Exported clips, one folder per session, named by its date. |
 | `reels/` | Highlight videos, one file each. See Make a highlight. |
 | `music/` | Songs for highlights. See Add a song. |
+| `tools/` | yt-dlp, which downloads songs from YouTube. clipper gets it the first time you use a YouTube link. |
 | `clipper.db` | Your sessions, clips, tags, and players, and where your footage is. |
 
 Back up or move the library as one thing. **Settings** in the top bar shows every one of these
@@ -374,12 +375,21 @@ first, and fades out over the reel's last 2 seconds.
 1. Under **Music** on the Highlights page, press **Add a song** and choose a file, or drop the file
    on **Music**. clipper copies it into the library's `music/` folder. You can also put files
    in that folder yourself. **Settings** shows the folder with **Reveal in Finder**.
+
+   Or paste a YouTube link in **YouTube URL** and press **Download**. clipper saves the video's
+   sound in `music/` as an `.m4a` named for the video and picks it. The first download takes a
+   few seconds longer while clipper gets yt-dlp, the tool that does it. A video whose song is
+   already in `music/` is picked without downloading again. **Stop** cancels a download.
 2. Pick the song in the list. ▶ plays it so you can check it.
 3. Set the two volumes. **Music** is the song. **Original** is the clips' own sound under it, 35% at
    first so the squeaks and the calls stay.
 4. Press **Render**.
 
 clipper takes `.mp3`, `.m4a`, `.wav`, and `.aac` files. Pick **None** to take the song off.
+
+When YouTube changes something and downloads start failing, clipper gets the newest yt-dlp and
+tries once more by itself. YouTube may claim or mute a reel you upload there if its song is someone
+else's music.
 
 ## Upload to YouTube
 

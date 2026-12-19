@@ -101,6 +101,7 @@
 			<button class="btn small" onclick={() => reveal('music')}>Reveal in Finder</button>
 		</div>
 		<p class="soft">Songs for reels. Any .mp3, .m4a, .wav, or .aac file in this folder is a choice on the Highlights page, where <b>Add a song</b> copies one in. {data.music.songs === 1 ? '1 song' : `${data.music.songs} songs`} here now.</p>
+		<p class="soft">Songs from a YouTube link download with yt-dlp, which clipper keeps in <span class="mono">{data.root}/tools</span> and updates when a change at YouTube breaks it.</p>
 	</section>
 
 	<section class="block" id="youtube" data-testid="youtube" data-state={data.youtube.kind}>

@@ -62,7 +62,8 @@ a library switch rewrote it as `{ library }` alone.
 | `thumbs/<sourceId>.jpg`, `.json` | clipper | Sprite sheet and its index (`SpriteIndex` in `src/lib/ffmpeg.ts`) |
 | `clips/<date>/`, `clips/<date>-<name>/` | clipper | Exports. A session someone named gets its name in the folder (`exportFolder`). |
 | `reels/<slug>-<yyyymmdd>.mp4` | clipper | Rendered reels. See Reels. |
-| `music/` | The user | Songs for reels: any `.mp3`, `.m4a`, `.wav`, or `.aac` file at its top level (`isMusicFile`). Add a song copies files in. |
+| `music/` | The user | Songs for reels: any `.mp3`, `.m4a`, `.wav`, or `.aac` file at its top level (`isMusicFile`). Add a song copies files in, and Download saves one from YouTube (see Songs from YouTube). |
+| `tools/` | clipper | `yt-dlp`, its release tag in `yt-dlp.version`, and its `cache/`. Fetched on the first YouTube download. Can be deleted; the next download fetches it again. |
 | `clipper.db` | clipper | SQLite, WAL mode |
 
 Never write, move, or delete anything in a footage folder or in a file added on its own. There are
@@ -230,6 +231,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `timeline.ts` | A reel's lines: `trimLine`, `moveLine`, `removeLine`, the reel clock (`lineLength`, `timelineDuration`, `lineStarts`, `lineAt`, `reelTimeOf`), the strip's layout (`stripSegments`, `xOfTime`, `timeOfX`), and `parseLines` for the lines PUT |
 | `draft.svelte.ts`, `reelplayer.svelte.ts` | `DraftLines`, a reel's lines as the Highlights page edits them, with undo and the save 300 ms after each edit. `ReelPlayback`, which plays the lines from the proxies on two `<video>` elements |
 | `music.ts` | Which files are songs (`isMusicFile`, `songs`) and their types |
+| `ytdlp.ts` | Songs from YouTube: which links are one video (`parseVideoUrl`), the yt-dlp arguments (`ytdlpArgs`) and the lines clipper reads back (`readLine`), why a download failed (`songFailure`), the latest release and its checksum (`parseRelease`, `checksumFor`), and the status line (`songStatus`) |
 | `youtube.ts` | What the browser may know of YouTube (`youtubeState`), an upload's checks (`parseUpload`), its body (`videoResource`), its description (`uploadDescription`), and the resumable `Range` (`nextByte`) |
 | `exportName.ts`, `range.ts` | Export paths, HTTP `Range` parsing |
 | `updates.ts` | Check for updates: version order (`isNewer`) and GitHub's newest release against the running version (`updateCheck`) |
@@ -247,6 +249,7 @@ Pure functions with tests live in `src/lib/`. Routes and the ffmpeg runner only 
 | `server/videos.ts` | Deleting a video (`deleteVideo`): the Trash, the rows, and its proxy and sprite |
 | `server/reels.ts`, `server/render.ts` | Every clip as a reel candidate, the preview, drafts and their lines (`createDraft`, `fillDraft`, `saveLines`, `updateDraft`, `queueDraft`, `copyReel`, `noteLostLines`), reels with live render and upload state (`liveReels`), and the reel render job (`renderReel`) |
 | `server/settings.ts`, `server/music.ts` | Reading and writing the settings file (`readSettings`, `saveSettings`). The songs in `music/` |
+| `server/ytdlp.ts` | Getting and updating yt-dlp (`ensureYtdlp`, `updateYtdlp`), and the song download job (`downloadSong`) |
 | `server/google.ts`, `server/google-mock.ts` | Google's OAuth and YouTube upload protocol, with the endpoints as an argument. The mock that stands in for them |
 | `server/youtube.ts` | Connecting and disconnecting, access tokens, and the upload job (`uploadReel`) |
 
@@ -262,8 +265,9 @@ are under `/api`. `/api/browse` lists a folder on the Mac for
 its own picker. `/media/{proxy,thumbs,raw}/<sourceId>` and `/media/reel/<reelId>` stream files with
 `Range` support, which seeking depends on. The reel endpoints are listed under Drafts and lines.
 `DELETE /api/videos/<id>` deletes a video. `POST /api/reveal` opens an export, a reel, or one of
-the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in, and
-`/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
+the library's folders in Finder. `GET` and `POST /api/music` list songs and copy one in,
+`POST /api/music/youtube` queues a song from a YouTube link and `DELETE /api/music/youtube/<id>`
+stops it (see Songs from YouTube), and `/media/music/<name>` streams one. The YouTube routes are under `/api/youtube` and
 `/api/reels/<id>/youtube`. See YouTube.
 
 ## The job queue
@@ -287,6 +291,11 @@ encode never slows the editor.
   `UploadState` is `queued`, `uploading` with a fraction, `done` with the privacy YouTube set, or
   `failed` with why. The reel row keeps finished ones. Delete and a library switch stop
   a reel's upload (`stopUpload`, `holdJobs`).
+- Song downloads from YouTube have a lane of their own too, one at a time, in memory. A job is a
+  `SongJob`: `queued`, `fetching` yt-dlp (or updating it), `downloading` with the title once known
+  and a fraction, `done` with the file and whether it was already there, or `failed` with why.
+  `GET /api/jobs` lists them under `songs`. Stop and a library switch stop one (`stopSong`,
+  `holdJobs`). The lane is its own `globalThis` singleton, `clipperSongs`.
 - The encoder order is libx264, then h264_videotoolbox. On an M1 Pro, VideoToolbox was slower
   for these proxies (5.2 against 3.5 seconds per minute of 1080p30 HEVC).
 
@@ -732,7 +741,7 @@ order:
 ## Settings
 
 `/settings` shows the library folder with Change, the `raw/` folder with the rules for keeping
-videos there, the `music/` folder, YouTube, the folders clipper makes, the free space on the
+videos there, the `music/` folder with where yt-dlp lives, YouTube, the folders clipper makes, the free space on the
 library's disk, and Updates. Reveal in Finder posts `{ folder }` to `/api/reveal`, which opens only
 the library's own folders by name. Updates shows the version in `package.json`, which the build
 bundles into the server, and Check for updates (`?/updates`). See Releases under The Mac app.
@@ -775,6 +784,44 @@ server, run `node --experimental-strip-types scripts/mock-google.mjs 5199 [--pri
 and start the server with `CLIPPER_GOOGLE=http://127.0.0.1:5199` and a scratch
 `CLIPPER_SETTINGS`. The client ID and secret it prints are the ones to save.
 `GET http://127.0.0.1:5199/mock/videos` lists what arrived with each video's SHA-256.
+
+## Songs from YouTube
+
+Under Music on the Highlights page, a YouTube link and Download save the video's sound in `music/`
+and pick it. `parseVideoUrl` takes youtube.com and music.youtube.com `watch`, `youtu.be`, and
+`shorts` links, with or without the scheme, and hands yt-dlp only `https://www.youtube.com/watch?v=<id>`.
+A video opened from a playlist is the video alone. A playlist is refused. Liam asked on 2026-12-16.
+
+- **yt-dlp.** clipper doesn't bundle it. `ensureYtdlp` fetches `yt-dlp_macos` from the latest
+  release on GitHub into `<library>/tools/yt-dlp` on the first download, checks it against the
+  release's `SHA2-256SUMS`, and writes the tag to `tools/yt-dlp.version`. YouTube breaks old
+  versions, so when a download fails in yt-dlp itself (`songFailure` says `ytdlp`), `downloadSong`
+  installs the latest release if its tag differs and tries once more. A network error, a private
+  or removed video, a sign-in wall, and YouTube's bot check aren't retried.
+- **The run** (`ytdlpArgs`). `-f bestaudio[ext=m4a]/bestaudio/best -x --audio-format m4a`, so
+  YouTube's AAC stream is kept as it is, with no second encode. yt-dlp works in a hidden
+  `music/.youtube-<uuid>/` folder, which is deleted whatever happens, and moves the finished file
+  into `music/` itself (`-P home:` and `-P temp:`) with `--no-overwrites`. It prints the title, the
+  bytes so far, and the final path on lines clipper reads (`readLine`). `--ignore-config` keeps a
+  user's own yt-dlp config out, and `--cache-dir` keeps its cache in `tools/`. `--ffmpeg-location`
+  names clipper's ffmpeg when `FFMPEG` is a path, and yt-dlp finds ffprobe beside it.
+- **JavaScript runtime.** yt-dlp gets `--js-runtimes node:<process.execPath>`, the Node that runs
+  clipper, to solve YouTube's challenges. In the Mac app that is Electron's own binary, so the
+  child gets `ELECTRON_RUN_AS_NODE=1`. On 2026-12-18, without a runtime yt-dlp fell back to
+  YouTube's visionOS client and got a 403 on 2 of 5 downloads of the same video. With Node 22.14,
+  and with Electron 45 run as Node (24.23), it used the TV client and 5 of 5 worked. yt-dlp needs
+  Node 22 or later. Don't turn off Electron's RunAsNode fuse.
+- **Names.** The template is `%(title)s.%(ext)s` with yt-dlp's default sanitizing, which keeps the
+  title and swaps the characters a file name can't hold for look-alikes, so "At Night: Live"
+  becomes `At Night： Live.m4a`. `--restrict-filenames` turns a title with no Latin letters into
+  `_`, so every such song would share one name.
+- **Already there.** yt-dlp skips the download when `music/` already has the file the title names,
+  and still prints its path, so the song is picked. `downloadSong` says `existed` when the song was
+  in the folder before it started.
+
+`ytdlp.test.ts` checks the links, the arguments, the failures, and the status line.
+`server/ytdlp.test.ts` serves a release from a local server with shell scripts standing in for
+yt-dlp, and checks the install and its checksum, the update, the retry, and the existing song.
 
 ## Undo
 
@@ -980,6 +1027,9 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    loops, and falls over the last 2 s, and that the clips' sound is under it at `original_gain`.
 9. For YouTube changes, run `npm test` (the mock tests) and then Connect and Upload against the mock
    (see YouTube). There is no real upload until a user connects.
+   For songs from YouTube, download a short Creative Commons video on your own server with a
+   scratch library whose `tools/` is empty, so it fetches yt-dlp too. Then check the file with
+   ffprobe and render a reel with it.
 10. For changes to the Mac app or its packaging, run `npm run app` once, then
    `scripts/verify-app.mjs .` on a scratch library. For packaging, also run `npm run dist` and the
    same script on the app copied out of the universal dmg. An Apple silicon Mac runs only the
@@ -1053,5 +1103,7 @@ To test a failed write, run the production build
 - In an ES module main, a top-level `await app.whenReady()` never resolves, because Electron holds
   back `ready` until the main module has finished. `electron/main.ts` uses `.then`.
 - Electron 45 downloads its binary the first time it runs, not during `npm ci`.
+- yt-dlp with no JavaScript runtime gets 403s from YouTube on some downloads, and prints only a
+  warning about it. See Songs from YouTube.
 - A Playwright click on a link the Mac app sends to the browser needs `noWaitAfter`, because the
   window cancels its own navigation.
