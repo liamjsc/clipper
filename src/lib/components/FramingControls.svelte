@@ -5,7 +5,7 @@
 
 	/**
 	 * The selected line's framing: Full frame or Zoom, Hold or Move, which end the stage frames,
-	 * the presets, and the Scoreboard rect. Each change is one undo step on the draft. `onedit`
+	 * and the presets. Each change is one undo step on the draft. `onedit`
 	 * picks the end the stage frames (null shows the result), and the page seeks the player there.
 	 */
 	let {
@@ -14,9 +14,7 @@
 		heading,
 		source,
 		editing,
-		onedit,
-		scoreboard,
-		onsavescoreboard
+		onedit
 	}: {
 		draft: DraftLines;
 		line: Line;
@@ -25,9 +23,6 @@
 		source: Size;
 		editing: CropEnd | null;
 		onedit: (end: CropEnd | null) => void;
-		scoreboard: Rect | null;
-		/** Null when there is no settings file to keep it in. */
-		onsavescoreboard: ((rect: Rect) => void) | null;
 	} = $props();
 
 	const PRESETS = [1.5, 2, 3];
@@ -90,24 +85,6 @@
 			{#each PRESETS as z (z)}
 				<button class="btn small" onmousedown={keep} onclick={() => apply(`zoom to ${z}×`, rect ? zoomRect(rect, z) : fitRect(z, 0.5, 0.5))} data-preset={z}>{z}×</button>
 			{/each}
-		</div>
-		<div class="row">
-			<button
-				class="btn small"
-				disabled={!scoreboard}
-				title={scoreboard ? 'Frame the scoreboard where it was saved' : 'Frame the scoreboard once, then Save as scoreboard'}
-				onmousedown={keep}
-				onclick={() => scoreboard && apply('frame the scoreboard', scoreboard)}
-				data-scoreboard>Scoreboard</button
-			>
-			<button
-				class="btn small"
-				disabled={!rect || !onsavescoreboard}
-				title={onsavescoreboard ? 'Remember this framing as the Scoreboard preset for this library' : 'There is no settings file to keep it in'}
-				onmousedown={keep}
-				onclick={() => rect && onsavescoreboard?.(rect)}
-				data-save-scoreboard>Save as scoreboard</button
-			>
 		</div>
 		<p class="faint hint">
 			{editing

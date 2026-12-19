@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSettings, settingsPath, startingLibrary } from './settings.ts';
+import { parseSettings, settingsPath, startingLibrary, withoutRetired } from './settings.ts';
 
 describe('parseSettings', () => {
 	it('reads an absolute library path', () => {
@@ -15,17 +15,12 @@ describe('parseSettings', () => {
 	});
 });
 
-describe('parseSettings for the scoreboard', () => {
-	it('keeps a scoreboard rect for each library folder', () => {
+describe('withoutRetired', () => {
+	it('drops the Scoreboard preset and keeps every other key, unknown ones included', () => {
 		const rect = { x: 0.5, y: 0, w: 0.25, h: 0.25 };
-		expect(parseSettings(JSON.stringify({ crop: { scoreboard: { '/A': rect, '/B': { ...rect, x: 0 } } } }))).toEqual({ crop: { scoreboard: { '/A': rect, '/B': { ...rect, x: 0 } } } });
-	});
-
-	it('drops a rect it can’t read and a folder that isn’t absolute', () => {
-		const rect = { x: 0.5, y: 0, w: 0.25, h: 0.25 };
-		expect(parseSettings(JSON.stringify({ crop: { scoreboard: { '/A': { x: 0.9, y: 0, w: 0.5, h: 0.5 }, B: rect } } }))).toEqual({});
-		expect(parseSettings(JSON.stringify({ crop: { scoreboard: { '/A': rect, '/C': 'top' } } }))).toEqual({ crop: { scoreboard: { '/A': rect } } });
-		expect(parseSettings('{"crop":7}')).toEqual({});
+		const raw = { library: '/L', youtube: { clientId: 'id', clientSecret: 's' }, crop: { scoreboard: { '/L': rect } }, later: 1 };
+		expect(withoutRetired(raw)).toEqual({ library: '/L', youtube: { clientId: 'id', clientSecret: 's' }, later: 1 });
+		expect(withoutRetired({ library: '/L' })).toEqual({ library: '/L' });
 	});
 });
 

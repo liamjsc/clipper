@@ -430,17 +430,6 @@
 		if (playback.playing) untrack(() => (editing = null));
 	});
 
-	/** The open library's Scoreboard preset. */
-	let scoreboard = $state.raw<Rect | null>(first.scoreboard);
-	async function saveScoreboard(rect: Rect) {
-		try {
-			scoreboard = await call('PUT', '/api/crop/scoreboard', rect);
-			lineNote = { text: 'Saved as the scoreboard for this library.', tone: 'info' };
-		} catch (e) {
-			lineNote = { text: `Not saved: ${failure(e)}`, tone: 'error' };
-		}
-	}
-
 	const playheadInSelected = $derived.by(() => {
 		if (!draft || !selectedLine) return false;
 		const place = lineAt(draft.lines, playback.t, titleS);
@@ -702,8 +691,6 @@
 						source={selectedClip.sourceSize}
 						{editing}
 						onedit={editEnd}
-						{scoreboard}
-						onsavescoreboard={data.canSaveScoreboard ? saveScoreboard : null}
 					/>
 				{:else}
 					<h2 class="eyebrow">Framing</h2>
