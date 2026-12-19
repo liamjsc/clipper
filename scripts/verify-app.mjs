@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 // Checks the Mac app end to end in its own window, launched the way Finder launches it.
-//   node scripts/verify-app.mjs <clipper.app | repo dir> <scratch library> <video> [<second video>] [--out dir]
+//   node scripts/verify-app.mjs <clipper.app | repo dir> <scratch library> <video> [<second video>] [--out dir] [--song <YouTube URL>]
 // A repo dir runs `electron .` there (build first with `npm run app` or `vite build`). The app runs
-// with CLIPPER_LIBRARY and CLIPPER_SETTINGS in the scratch library, so it never opens the user's.
+// with CLIPPER_LIBRARY and CLIPPER_SETTINGS in the scratch library, so it never opens the user's,
+// and with Finder's PATH, so it finds no ffmpeg or Node but its own.
 // It drops <video> on the Import page, waits for its proxy, steps and scrubs it in the editor,
-// marks a clip, renders a reel of it, and presses Reveal in Finder. With a second video it drops
-// that one, closes the window while its proxy encodes, and checks that no ffmpeg is left running.
+// marks a clip, renders a reel of it, and presses Reveal in Finder. With --song it downloads that
+// video's sound under Music, which fetches yt-dlp into a library with none, checks yt-dlp carries
+// no quarantine, and renders a reel with the song. With a second video it drops that one, closes
+// the window while its proxy encodes, and checks that no ffmpeg is left running.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const argv = process.argv.slice(2);
 const out = argv.includes('--out') ? argv.splice(argv.indexOf('--out'), 2)[1] : '/tmp/clipper';
+const song = argv.includes('--song') ? argv.splice(argv.indexOf('--song'), 2)[1] : null;
 const [target, library, video, second] = argv.map((a) => resolve(a));
 if (!target || !library || !video) {
-	console.error('usage: verify-app.mjs <clipper.app | repo dir> <scratch library> <video> [<second video>] [--out dir]');
+	console.error('usage: verify-app.mjs <clipper.app | repo dir> <scratch library> <video> [<second video>] [--out dir] [--song <YouTube URL>]');
 	process.exit(2);
 }
 mkdirSync(out, { recursive: true });
@@ -64,8 +68,11 @@ const bundle = packaged ? target : join(target, 'node_modules/electron/dist/Elec
 const bin = packaged ? join(target, 'Contents/MacOS') : join(target, 'electron/bin', process.arch);
 const debugPort = await freePort();
 const env = [`CLIPPER_LIBRARY=${library}`, `CLIPPER_SETTINGS=${join(library, 'settings.json')}`].flatMap((e) => ['--env', e]);
-// `open` passes its own environment on, and a host that is itself Electron may set this.
-const { ELECTRON_RUN_AS_NODE, ...openEnv } = process.env;
+// `open` passes its own environment on. A host that is itself Electron may set ELECTRON_RUN_AS_NODE,
+// and a shell's PATH may hold an ffmpeg or a Node that a Mac launching from Finder doesn't have.
+const { ELECTRON_RUN_AS_NODE, ...shellEnv } = process.env;
+const FINDER_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+const openEnv = { ...shellEnv, PATH: FINDER_PATH };
 execFileSync('open', ['-n', '-a', bundle, ...env, '--args', ...(packaged ? [] : [target]), `--remote-debugging-port=${debugPort}`], { env: openEnv });
 
 const browser = await until('the debugging port', () => chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`), 30000);
@@ -74,6 +81,20 @@ const origin = new URL(page.url()).origin;
 const appPid = listenerPid(debugPort);
 const shot = (name) => page.screenshot({ path: join(out, `mac-${name}.png`) });
 const api = (path) => page.evaluate((p) => fetch(p).then((r) => r.json()), path);
+const probe = (path) => JSON.parse(sh(join(bin, 'ffprobe'), ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', path]));
+const streams = (p) => p.streams.map((s) => `${s.codec_type} ${s.codec_name}${s.width ? ` ${s.width}x${s.height}` : ''}`).join(', ');
+
+/** Opens a new draft of the session, which Render renders in place, and returns the draft's id. */
+async function openDraft(sessionId) {
+	await page.goto(`${origin}/highlights?session=${sessionId}`);
+	return Number(new URL(page.url()).searchParams.get('reel'));
+}
+async function render(reelId) {
+	await page.getByRole('button', { name: 'Render', exact: true }).click();
+	const reel = await until('the reel', async () => (await api('/api/reels')).find((r) => r.id === reelId && (r.status === 'ready' || r.status === 'failed')), 300000);
+	check(reel.status === 'ready', `reel ${reel.id} rendered: ${reel.status}${reel.error ? `, ${reel.error}` : ''}`);
+	return reel;
+}
 
 await until('the Videos page', async () => (await page.title()) === 'Videos · clipper', 30000);
 check(true, `window opened on ${origin} (Videos · clipper)`);
@@ -142,22 +163,43 @@ await until('the new clip', async () => (await page.locator('[data-testid=clip-n
 check(true, 'I, two seconds, O, Enter saved a clip');
 await shot('editor');
 
-await page.goto(`${origin}/highlights?session=${sessionId}`);
-const reelsBefore = new Set((await api('/api/reels')).map((r) => r.id));
-await page.getByRole('button', { name: 'Render', exact: true }).click();
-const reel = await until(
-	'the reel',
-	async () => (await api('/api/reels')).find((r) => !reelsBefore.has(r.id) && (r.status === 'ready' || r.status === 'failed')),
-	300000
-);
-check(reel.status === 'ready', `reel ${reel.id} rendered: ${reel.status}${reel.error ? `, ${reel.error}` : ''}`);
+const reel = await render(await openDraft(sessionId));
 if (reel.path && existsSync(reel.path)) {
-	const probe = JSON.parse(sh(join(bin, 'ffprobe'), ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=duration', '-of', 'json', reel.path]));
-	const kinds = probe.streams.map((s) => `${s.codec_type} ${s.codec_name}${s.width ? ` ${s.width}x${s.height}` : ''}`).join(', ');
-	check(probe.streams.length === 2, `${basename(reel.path)} is ${Number(probe.format.duration).toFixed(2)} s: ${kinds}`);
+	const p = probe(reel.path);
+	check(p.streams.length === 2, `${basename(reel.path)} is ${Number(p.format.duration).toFixed(2)} s: ${streams(p)}`);
 }
 await page.waitForTimeout(500);
 await shot('highlights');
+
+if (song) {
+	const appPath = sh('ps', ['-wwE', '-o', 'command=', '-p', String(appPid)]).match(/ PATH=(\S+)/)?.[1];
+	check(appPath === FINDER_PATH, `the app runs with PATH ${appPath}, so yt-dlp can reach only the bundled ffmpeg and the app as Node`);
+	const draftId = await openDraft(sessionId);
+	await page.locator('[data-youtube-url]').fill(song);
+	await page.locator('[data-download]').click();
+	const job = await until('the download', async () => (await api('/api/jobs')).songs.map(([, j]) => j).find((j) => j.status === 'done' || j.status === 'failed'), 300000);
+	check(job.status === 'done', job.status === 'done' ? `Download saved ${job.file}` : `Download failed: ${job.error}`);
+	const ytdlp = join(library, 'tools/yt-dlp');
+	if (existsSync(ytdlp)) {
+		const attrs = sh('xattr', [ytdlp]).trim().split('\n').filter(Boolean);
+		const version = readFileSync(join(library, 'tools/yt-dlp.version'), 'utf8').trim();
+		check(!attrs.includes('com.apple.quarantine'), `tools/yt-dlp ${version} carries no quarantine (attributes: ${attrs.join(', ') || 'none'})`);
+	} else check(false, 'the download fetched tools/yt-dlp');
+	if (job.status === 'done') {
+		const p = probe(join(library, 'music', job.file));
+		check(p.streams.some((s) => s.codec_type === 'audio'), `the song is ${Number(p.format.duration).toFixed(2)} s: ${streams(p)}`);
+		const picked = await until('the song to be picked', async () => (await page.getByLabel('Song', { exact: true }).inputValue()) === job.file, 5000).catch(() => false);
+		check(picked, `the download picked ${job.file} for the draft`);
+		await page.waitForTimeout(500);
+		await shot('song');
+		const withSong = await render(draftId);
+		check(withSong.musicPath === job.file, `reel ${withSong.id} has the song: ${withSong.musicPath}`);
+		if (withSong.path && existsSync(withSong.path)) {
+			const q = probe(withSong.path);
+			check(q.streams.some((s) => s.codec_type === 'audio'), `${basename(withSong.path)} is ${Number(q.format.duration).toFixed(2)} s: ${streams(q)}`);
+		}
+	}
+}
 
 await page.goto(`${origin}/settings`);
 const finderBefore = finderWindows();

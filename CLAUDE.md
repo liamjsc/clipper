@@ -24,7 +24,7 @@ decisions) live in isengard under `apps/clipper/`. Write no plans here.
 | `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
 | `npm run app` | Builds, fetches this Mac's ffmpeg and ffprobe into `electron/bin/`, and opens the Mac app on the build. Set `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to use a scratch library. See The Mac app. |
 | `npm run dist` | Builds `dist/clipper-<version>-universal.dmg`, one app for Apple silicon and Intel Macs. |
-| `node scripts/verify-app.mjs <clipper.app or .> <scratch library> <video> [<second video>]` | Checks the Mac app end to end in its window. See The Mac app. |
+| `node scripts/verify-app.mjs <clipper.app or .> <scratch library> <video> [<second video>] [--song <YouTube URL>]` | Checks the Mac app end to end in its window. See The Mac app. |
 
 Install with `npm ci`. To add a package, run `npx npm@11.21.1 install <pkg>` (npm 11.4 crashes).
 ffmpeg and ffprobe come from `PATH`, or from the `FFMPEG` and `FFPROBE` variables. The Mac app sets
@@ -909,6 +909,15 @@ A video opened from a playlist is the video alone. A playlist is refused. Liam a
 `server/ytdlp.test.ts` serves a release from a local server with shell scripts standing in for
 yt-dlp, and checks the install and its checksum, the update, the retry, and the existing song.
 
+**In the Mac app.** On 2026-12-18, `verify-app.mjs --song` ran the app copied out of the universal
+dmg with Finder's `PATH`, which has no ffmpeg or Node. Download fetched yt-dlp 2026.12.12 and
+saved a 77 s CC BY song, so yt-dlp ran the bundled ffmpeg and the app as Node. A reel with the song
+rendered, and its sound less the clips' at the original gain correlated 1.0000 with the song.
+`tools/yt-dlp` carried `com.apple.provenance` and no `com.apple.quarantine`. Apple's
+`LSFileQuarantineEnabled` key makes an app quarantine the files it writes, and clipper's
+Info.plist doesn't set it. That app wasn't itself quarantined. An app that a browser downloaded
+and Open Anyway approved hasn't been tried.
+
 ## Undo
 
 Cmd+Z and Cmd+Shift+Z (or Ctrl) step through `history` in `Editor.svelte`, built on
@@ -1032,11 +1041,15 @@ helpers with the app's identity. None of this has been tried yet.
 
 ### Releases
 
-1. `npm version <x.y.z> -m "Release %s"` bumps `package.json` and `package-lock.json`, commits, and
+1. Run `npm run dist`, copy `clipper.app` out of the dmg, and run `scripts/verify-app.mjs` on it with
+   a fresh library and `--song https://www.youtube.com/watch?v=wz1-ZMysDVY`, a 77 s CC BY song.
+   The workflow leaves `--song` out, so a release doesn't depend on YouTube answering a GitHub
+   runner.
+2. `npm version <x.y.z> -m "Release %s"` bumps `package.json` and `package-lock.json`, commits, and
    tags `v<x.y.z>`.
-2. Rebase onto `origin/master` if needed (then tag again), push the commit to `master`, then push
+3. Rebase onto `origin/master` if needed (then tag again), push the commit to `master`, then push
    the tag.
-3. `.github/workflows/release.yml` builds the universal dmg on an Apple silicon runner. It installs
+4. `.github/workflows/release.yml` builds the universal dmg on an Apple silicon runner. It installs
    the app on an Apple silicon runner and on an Intel runner (`macos-15-intel`). On each, it checks
    with `lipo` that `clipper`, `ffmpeg`, and `ffprobe` hold both x86_64 and arm64, prints which
    ffmpeg build runs there, makes the test footage with the app's own ffmpeg, and runs
@@ -1052,13 +1065,17 @@ architecture, which releases from 0.1.1 on don't have, so it links the release's
 
 ### Checking the app
 
-`scripts/verify-app.mjs` opens the app with `open`, the way Finder does, so it gets Finder's
-environment. It sets `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to a scratch library, adds
-`--remote-debugging-port`, and drives the window over CDP. It drops a video with
-`Input.dispatchDragEvent`, which goes through Chromium's own drag handling. Then it checks the
+`scripts/verify-app.mjs` opens the app with `open`, the way Finder does. `open` passes the caller's
+environment on, so the script sets `PATH` to Finder's, `/usr/bin:/bin:/usr/sbin:/sbin`, where the
+app finds no ffmpeg or Node but its own. It sets `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to a
+scratch library, adds `--remote-debugging-port`, and drives the window over CDP. It drops a video
+with `Input.dispatchDragEvent`, which goes through Chromium's own drag handling. Then it checks the
 import, that the proxy runs the bundled ffmpeg, arrow steps and a timeline drag in the editor, a
-clip, a reel, Reveal in Finder, and that closing the window during a proxy leaves no ffmpeg running.
-A library that already has the video skips the drop, so each run needs a fresh library.
+clip, a reel rendered from a new draft of the session, Reveal in Finder, and that closing the window
+during a proxy leaves no ffmpeg running. With `--song <YouTube URL>` it also downloads the song
+under Music, checks that `tools/yt-dlp` carries no `com.apple.quarantine`, and renders a second
+draft with the song. A library that already has the video skips the drop, so each run needs a
+fresh library.
 
 To make a scratch library from a real one, copy `clipper.db` with its `-wal` and `-shm` files,
 rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw files, and clone
@@ -1117,7 +1134,7 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    (see YouTube). There is no real upload until a user connects.
    For songs from YouTube, download a short Creative Commons video on your own server with a
    scratch library whose `tools/` is empty, so it fetches yt-dlp too. Then check the file with
-   ffprobe and render a reel with it.
+   ffprobe and render a reel with it. In the Mac app, run `verify-app.mjs` with `--song`.
 10. For changes to the Mac app or its packaging, run `npm run app` once, then
    `scripts/verify-app.mjs .` on a scratch library. For packaging, also run `npm run dist` and the
    same script on the app copied out of the universal dmg. An Apple silicon Mac runs only the
