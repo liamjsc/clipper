@@ -21,6 +21,7 @@ decisions) live in isengard under `apps/clipper/`. Write no plans here.
 | `node --experimental-strip-types scripts/verify-reel-crop.mjs [dir] [encoder]` | Renders a reel with a held and a moving crop from generated footage and compares its frames with the source. `--library <dir> --reel <id>` checks a rendered reel instead. See Framing a line. |
 | `node --experimental-strip-types scripts/verify-migration.mjs <library> [dir]` | Migrates a copy of a library's database and compares every row. See Migrations. |
 | `node scripts/verify-timeline-joins.mjs <highlights url with ?reel=<id>>` | Plays a reel's timeline in Chrome and measures the cut at every join. See The Highlights timeline. |
+| `node scripts/verify-loop.mjs <editor url with ?clip=<id>, or the Clips page with --card <id>> <in s> <out s> <fps>` | Loops a clip 30 times in Chrome and reads every frame on screen from Chrome's trace. See The editor and frame math. |
 | `node --experimental-strip-types scripts/mock-google.mjs [port]` | Serves the mock of Google's endpoints for a dev server. See YouTube. |
 | `npm run app` | Builds, fetches this Mac's ffmpeg and ffprobe into `electron/bin/`, and opens the Mac app on the build. Set `CLIPPER_LIBRARY` and `CLIPPER_SETTINGS` to use a scratch library. See The Mac app. |
 | `npm run dist` | Builds `dist/clipper-<version>-universal.dmg`, one app for Apple silicon and Intel Macs. |
@@ -645,6 +646,18 @@ most one seek in flight, always to the newest target. Seeks go to the middle of 
 
 - 1x plays natively, with sound. Shuttle at 2x to 8x, forward or back, seeks every display
   frame. In Chrome that showed 59 to 60 pictures a second, where `playbackRate` showed 30 to 45.
+- A selected clip loops (`Player.loopRange`), and the wrap has to seek before Chrome picks the
+  out frame, about a display frame before that frame reaches the screen. Each frame callback
+  gives `expectedDisplayTime`, so `#outAt` is when the out frame would show, and the
+  `requestAnimationFrame` tick in `#wrap` seeks back 1.5 to 2.5 display frames before it. Chrome
+  picks frames off the main thread, and the callback for the clip's last frame came a display
+  frame late or not at all. Seeking from that callback let the out frame reach the screen in 14 to
+  30 of 30 loops of the 60 fps test footage, and the old wrap, which waited for `frame` to reach
+  the last frame, in 11 to 26. With `#outAt`, on 2026-12-18 `scripts/verify-loop.mjs` saw no out
+  frame in 30 loops, three runs each in the editor and on a Clips card, and one run of each on a
+  cut of Liam's 29.97 fps footage, and every loop ended on the clip's last frame. Count frames
+  with that script, which reads Chrome's trace. Frame callbacks missed up to a fifth of the
+  frames on screen and saw the out frame in 0 to 5 of 30 loops where the trace saw 11 to 26.
 - Stored times are `round3(frame / fps)`. Convert them back with `toFrame` (round). Use
   `frameContaining` (floor) for `video.currentTime`.
 - Proxies keep the source frame rate and have a keyframe every 15 frames with no B-frames.
@@ -678,8 +691,8 @@ most one seek in flight, always to the newest target. Seeks go to the middle of 
 panel lists only the open video's clips.
 
 - Selecting a clip on its row, its ▶, its band, or by `?clip=` plays it in a loop (`loop`, which
-  calls `Player.loopRange`). The wrap happens once the clip's last frame is on screen, so the out
-  frame never shows. K pauses the loop and plays it again from the current frame. A playhead drag
+  calls `Player.loopRange`). The wrap seeks back in time for the out frame never to show (see The
+  editor and frame math). K pauses the loop and plays it again from the current frame. A playhead drag
   stays inside the clip (`Player.scrubTo` clamps), and a band edge drag does not
   (`Player.scrubEdge`). One effect stops the loop and pauses, leaving the playhead where it is, once
   the clip is no longer the selected one: Esc, Enter, Done · Esc, a timeline click outside its band,
@@ -880,11 +893,9 @@ page filters and sorts on the client.
   Up and Down stay put at the grid's edge, except that Down onto a shorter last row lands on its last
   card. E opens the focused clip in the editor, and Esc elsewhere stops the playing card.
 
-On 2026-12-16, over three loops of a 7.2 s clip of Liam's 29.97 fps footage in headless Chrome, the
-card's `currentTime` stayed inside [in, out] and the out frame never showed. On the 60 fps test
-footage, `currentTime` stayed inside [in, out], and the out frame showed once in six loops. The
-editor's own loop showed it once in six loops on the same clip, so the cause is `Player`'s
-`requestAnimationFrame` wrap, not the card.
+A card loops with the editor's `Player`, so the two wrap the same way. On 2026-12-16 the 60 fps
+test footage showed the out frame in both, from `Player`'s wrap. See The editor and frame math
+for the fix and its numbers.
 
 ## Clip links
 
@@ -1217,7 +1228,10 @@ rewrite the paths stored in `sources`, `folders`, and `reels`, symlink the raw f
    files. After Framing joined the clip box (2026-12-18), every check passed headless on the barcode
    footage and on a 150 s cut of `GX010092.MP4`. Use a real file of a minute or more. Each shuttle
    starts mid-strip, so on a 40 s cut 8x forward reached the file's end inside its 2.5 s window and
-   measured 53.4 pictures a second, a fail.
+   measured 53.4 pictures a second, a fail. After the loop's wrap moved to `#outAt` (2026-12-18),
+   every check passed headless on both. For a change to the loop, also run
+   `scripts/verify-loop.mjs` on a clip of the 60 fps barcode footage, in the editor and with
+   `--card` on the Clips page. No loop may show its out frame.
 4. For any change near the editor, compare screenshots at 1440x900 before and after, pixel for
    pixel, from the top of the video to the bottom of the timeline, with and without a clip selected
    (`?clip=<id>`). Wait for the video to be ready and the sprite to decode before each shot. See

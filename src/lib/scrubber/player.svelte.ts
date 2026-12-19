@@ -23,6 +23,10 @@ export class Player {
 	#target: number | null = null;
 	#inFlight = false;
 	#raf = 0;
+	/** When the frame after the loop would reach the screen, on the rAF clock, from the last frame presented. */
+	#outAt = 0;
+	/** The display's frame interval in milliseconds, from rAF. */
+	#vsync = 1000 / 60;
 
 	constructor(fps: number, frames: number) {
 		this.fps = fps;
@@ -53,7 +57,10 @@ export class Player {
 		let handle = 0;
 		const onFrame: VideoFrameRequestCallback = (_now, meta) => {
 			this.shown = this.clamp(toFrame(meta.mediaTime, this.fps));
-			if (native()) this.frame = this.shown;
+			if (native() && !this.#inFlight) {
+				this.frame = this.shown;
+				if (this.#loop) this.#outAt = meta.expectedDisplayTime + ((this.#loop.to - this.shown) / this.fps) * 1000;
+			}
 			handle = v.requestVideoFrameCallback(onFrame);
 		};
 		if (hasFrameCallback) handle = v.requestVideoFrameCallback(onFrame);
@@ -170,14 +177,25 @@ export class Player {
 	}
 
 	/**
-	 * While a loop plays, goes back to its first frame once its last frame is on screen, so the
-	 * frame after the clip never shows. A seek in flight is waited out, so one wrap seeks once.
+	 * While a loop plays, seeks back to its first frame in time for the frame after the clip never to
+	 * show. The seek has to land before Chrome picks that frame, about a display frame before it
+	 * reaches the screen, and the callback for the clip's last frame can come a display frame late or
+	 * not at all. So it seeks 1.5 to 2.5 display frames before `#outAt`, when the last presented frame
+	 * says the out frame would show. A seek in flight is waited out, so one wrap seeks once.
 	 */
 	#wrap(): void {
-		const tick = () => {
+		this.#outAt = 0;
+		let last = 0;
+		const tick = (now: number) => {
 			const loop = this.#loop;
 			if (!loop || this.transport.kind !== 'forward') return;
-			if (!this.#inFlight && this.frame >= loop.to - 1) this.#moveTo(loop.from);
+			if (last) this.#vsync = Math.min(1000 / 30, Math.max(1000 / 240, 0.9 * this.#vsync + 0.1 * (now - last)));
+			last = now;
+			const due = this.frame >= loop.to - 1 || (this.#outAt > 0 && now >= this.#outAt - 2.5 * this.#vsync);
+			if (!this.#inFlight && due) {
+				this.#outAt = 0;
+				this.#moveTo(loop.from);
+			}
 			this.#raf = requestAnimationFrame(tick);
 		};
 		this.#raf = requestAnimationFrame(tick);
